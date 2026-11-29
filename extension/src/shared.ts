@@ -146,6 +146,8 @@ export interface Settings {
   keys: Record<string, string[]>;
   /** The sites watched on (sites.ts), as shortcuts in the toolbar's popup. */
   sites: string[];
+  /** Whether the anonymous usage counts are sent (usage.ts); on unless turned off. Firefox asks for a permission instead. */
+  usageStats: boolean;
 }
 
 /** The app's own defaults (desktop Settings.kt and KeyMap.kt). */
@@ -187,6 +189,7 @@ export const DEFAULT_SETTINGS: Settings = {
     SeekBack: ['Y', 'Shift+Left'],
     SeekForward: ['O', 'Shift+Right'],
   },
+  usageStats: true,
 };
 
 export async function loadSettings(): Promise<Settings> {

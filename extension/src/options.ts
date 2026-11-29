@@ -12,6 +12,7 @@ import {
 } from './setup';
 import { api, DEFAULT_SETTINGS, loadSettings, saveSettings, Settings } from './shared';
 import { siteLogo, WATCH_SITES } from './sites';
+import { setUsageOn, USAGE_DETAIL, usageOn } from './usage';
 import { PEEKS, Preview, preview } from './previews';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -26,6 +27,8 @@ let pane: Pane = paneNamed(decodeURIComponent(location.hash.slice(1))) ?? 'Gener
 /** The app's version while it answers lookups; undefined while the extension's own engine does. */
 let app: string | undefined;
 let checked = false;
+/** Whether the anonymous usage counts are on (usage.ts). */
+let counting = false;
 
 // ---- the player's settings and keys: the app's while they're shared, else the extension's ---
 
@@ -420,6 +423,14 @@ function general(): Child[] {
       card(row('Peek language',
         peekKey ? ['Hold', keycap(capLabel(peekKey)), 'to show subtitles in this language'] : 'Hold the line to show subtitles in this language',
         select(peek, peekOptions.map(([, name]) => name), (i) => changePlayer({ peekLanguage: peekOptions[i][0] }), 150))),
+    ),
+    section('Privacy', null,
+      card(toggleRow('Send anonymous usage counts', USAGE_DETAIL, counting, (on) => {
+        setUsageOn(on).then((now) => {
+          counting = now;
+          render();
+        });
+      })),
     ),
   ];
 }
@@ -1031,6 +1042,7 @@ function about(): Child[] {
 
 async function start() {
   settings = await loadSettings();
+  counting = await usageOn();
   use(ownPlayer(settings));
   $('version').textContent = `Version ${api.runtime.getManifest().version}`;
   const stored = (await api.storage.local.get(['tutorialSeen', 'view'])) as { tutorialSeen?: boolean; view?: { fill?: boolean; rounded?: boolean } };

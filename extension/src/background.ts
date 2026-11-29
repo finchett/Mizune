@@ -4,6 +4,7 @@
 // the tab's audio).
 import { askEngine, engineReady, engineRunsHere } from './engine-client';
 import { family } from './themes';
+import { countUse } from './usage';
 import { api, encodeStill, FoundShow, FoundTrack, Hello, isGecko, isSitePage, listen, loadSettings, meanLuma, mergeShow, Settings, StillFormat, TabVideo, ToBackground } from './shared';
 
 const HOST = 'app.mizune.host';
@@ -72,6 +73,8 @@ function engineSettings(settings: Settings) {
 
 /** The app when it's installed (unless the options say otherwise), and the extension's engine when not. */
 async function ask(message: Record<string, unknown>): Promise<any> {
+  // a player or a page of the extension's is in use
+  countUse();
   const settings = await loadSettings();
   if (settings.engine !== 'browser' && !appMissing) {
     const reply = await askHost(message);

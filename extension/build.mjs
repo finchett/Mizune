@@ -5,7 +5,8 @@
 // The two differ only in their manifests: manifest.json holds what they share, and its
 // "chrome" and "firefox" parts are merged into each one's own.
 import * as esbuild from 'esbuild';
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,20 @@ const watch = process.argv.includes('--watch');
 const zip = process.argv.includes('--zip');
 // the extension's version follows the app's
 const version = readFileSync(join(here, '../gradle.properties'), 'utf8').match(/^appVersion=(.+)$/m)[1].trim();
+
+// The apps' Google Analytics keys, for the anonymous usage counts (usage.ts), from where Gradle
+// reads them: ORG_GRADLE_PROJECT_ variables, or ~/.gradle/gradle.properties. Without them nothing's sent.
+function gradleProperty(name) {
+  const fromEnv = process.env[`ORG_GRADLE_PROJECT_${name}`];
+  if (fromEnv) return fromEnv;
+  const file = join(process.env.GRADLE_USER_HOME ?? join(homedir(), '.gradle'), 'gradle.properties');
+  if (!existsSync(file)) return '';
+  return readFileSync(file, 'utf8').match(new RegExp(`^${name}=(.*)$`, 'm'))?.[1].trim() ?? '';
+}
+const analytics = {
+  ANALYTICS_MEASUREMENT_ID: JSON.stringify(gradleProperty('analyticsMeasurementId')),
+  ANALYTICS_API_SECRET: JSON.stringify(gradleProperty('analyticsApiSecret')),
+};
 
 const entries = {
   background: 'src/background.ts',
@@ -68,6 +83,7 @@ async function build(target) {
     logLevel: 'warning',
     // core's build imports fflate, which is installed here
     nodePaths: [join(here, 'node_modules')],
+    define: analytics,
   };
   const builds = [
     {

@@ -11,6 +11,7 @@ import {
 } from './setup';
 import { api, loadSettings, saveSettings, Settings } from './shared';
 import { chosenSites, pickTile, siteRow, WATCH_SITES } from './sites';
+import { setUsageOn, USAGE_DETAIL, usageOn, welcomed } from './usage';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -21,6 +22,8 @@ let read: Read;
 let player: PlayerSettings;
 /** The app's version while it answers lookups, undefined while the extension's own engine does; null until asked. */
 let app: string | undefined | null = null;
+/** Whether the anonymous usage counts are on (usage.ts). */
+let counting = false;
 let step: Step = 'welcome';
 
 /** The steps there are: without the app, the extension's own dictionaries and Anki too. */
@@ -471,6 +474,14 @@ function done(): Child[] {
       tip([keyOf('Peek', 'KeyI')], player.peekLanguage ? 'Hold to peek in your language' : 'Peeking is off; turn it on in the settings'),
       cards && tip([keyOf('AddCard', 'KeyA')], 'Turn the word you looked up into an Anki card'),
     )),
+    // the counts start once this is closed, so turning them off here means none are sent
+    h('div', 'gap tight'),
+    box(row('Send anonymous usage counts', USAGE_DETAIL, toggle(counting, (on) => {
+      setUsageOn(on).then((now) => {
+        counting = now;
+        draw();
+      });
+    }))),
     chosenSites(settings.sites).length > 0 && append(h('div', 'sites'), siteRow(chosenSites(settings.sites), (site) => (location.href = site.url))),
   ];
 }
@@ -539,7 +550,7 @@ $('next').addEventListener('click', () => {
     }
   }
   if (step === 'done') {
-    api.tabs.getCurrent().then((tab) => (tab?.id != null ? api.tabs.remove(tab.id) : window.close()));
+    welcomed().finally(() => api.tabs.getCurrent().then((tab) => (tab?.id != null ? api.tabs.remove(tab.id) : window.close())));
     return;
   }
   go(1);
@@ -616,6 +627,7 @@ async function findApp() {
 
 async function start() {
   settings = await loadSettings();
+  counting = await usageOn();
   read = ownPlayer(settings);
   player = read.player;
   systemDark.addEventListener('change', () => drawTheme(read));
