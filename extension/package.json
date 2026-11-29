@@ -2,7 +2,7 @@
   "name": "mizune-extension",
   "private": true,
   "version": "1.0.0",
-  "description": "Mizune's lookups and Anki cards on Netflix, Crunchyroll and other sites",
+  "description": "Mizune's lookups and Anki cards on Netflix, YouTube and other sites",
   "license": "MPL-2.0",
   "type": "module",
   "scripts": {

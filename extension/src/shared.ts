@@ -88,12 +88,12 @@ export interface HostError {
 export const DEFAULT_THEME: NonNullable<Hello['theme']> = { mode: 'auto', family: FAMILIES[0].name, light: FAMILIES[0].light!, dark: FAMILIES[0].dark! };
 
 /** The sites whose players Mizune knows. */
-export type SiteKind = 'netflix' | 'crunchyroll' | 'youtube';
+export type SiteKind = 'netflix' | 'youtube';
 
 /** A subtitle file a site's page script found, before Mizune has parsed it. */
 export interface FoundTrack {
   site: SiteKind;
-  /** The site's ID for the video (Netflix's movie, Crunchyroll's episode), so a track is only used for its own video. */
+  /** The site's ID for the video (Netflix's movie, YouTube's video), so a track is only used for its own video. */
   videoId: string;
   language: string;
   label: string;
@@ -170,7 +170,7 @@ export const DEFAULT_SETTINGS: Settings = {
   audioPadding: 0.3,
   imageHeight: 360,
   imageAnimated: true,
-  sites: ['netflix', 'crunchyroll', 'youtube'],
+  sites: ['netflix', 'youtube'],
   keys: {
     PreviousLine: ['H', 'Left'],
     NextLine: ['L', 'Right'],
@@ -340,7 +340,7 @@ function defined<T extends object>(o: T): Partial<T> {
 export function isSitePage(url: string): boolean {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' && /(^|\.)(netflix|crunchyroll)\.com$/.test(u.hostname);
+    return u.protocol === 'https:' && /(^|\.)netflix\.com$/.test(u.hostname);
   } catch {
     return false;
   }

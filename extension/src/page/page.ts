@@ -1,6 +1,6 @@
 // Runs in the site's own JavaScript world, from before the site's scripts, and picks up the
-// subtitle files Netflix's, Crunchyroll's and YouTube's players get, and the pictures Netflix and
-// Crunchyroll show over their seek bars. What it finds goes to the content script (content/main.ts).
+// subtitle files Netflix's and YouTube's players get, and the pictures Netflix shows over its
+// seek bar. What it finds goes to the content script (content/main.ts).
 // On Netflix and YouTube it also works the player for it, through the site's own player: setting
 // the video's time directly upsets Netflix's, and YouTube's has settings of its own.
 import { isBif } from '../bif';
@@ -318,99 +318,6 @@ function subtitleKind(text: string): 'ttml' | 'vtt' | null {
 
 function answer(id: string, ok: boolean, data?: unknown) {
   window.postMessage({ source: PAGE, kind: 'answer', id, ok, data }, '*');
-}
-
-// ---- Crunchyroll ----------------------------------------------------------------------------
-
-function crunchyroll() {
-  const seen = new Set<string>();
-
-  /** The series whose seasons' episodes the page fetched, and each season's place among them. */
-  const series = new Map<string, FoundShow>();
-  const order = new Map<string, number>();
-  const seasonEpisodes = (url: string) => new URL(url, location.href).pathname.match(/\/cms\/seasons\/([^/]+)\/episodes\/?$/)?.[1] ?? null;
-
-  function onEpisodes(seasonId: string, json: any) {
-    const list: any[] = Array.isArray(json?.data) ? json.data : [];
-    const first = list[0];
-    const seriesId = text(first?.series_id);
-    if (!seriesId) return;
-    const show: FoundShow = series.get(seriesId) ?? {
-      site: 'crunchyroll', id: seriesId, title: text(first.series_title),
-      home: `https://www.crunchyroll.com/series/${seriesId}${first.series_slug_title ? `/${first.series_slug_title}` : ''}`,
-      seasons: [], videoIds: [],
-    };
-    order.set(seasonId, Number(first.season_sequence_number ?? first.season_number ?? 0));
-    const season = {
-      id: seasonId,
-      title: text(first.season_title) || `Season ${first.season_number ?? show.seasons.length + 1}`,
-      episodes: list.filter((e) => e?.id).map((e): FoundEpisode => ({
-        id: text(e.id),
-        number: text(e.episode) || (e.episode_number != null ? text(e.episode_number) : null),
-        title: text(e.title),
-        url: `https://www.crunchyroll.com/watch/${e.id}${e.slug_title ? `/${e.slug_title}` : ''}`,
-        minutes: e.duration_ms ? Math.round(Number(e.duration_ms) / 60000) : undefined,
-        still: smallPicture(e.images?.thumbnail?.[0]),
-      })),
-    };
-    show.seasons = [...show.seasons.filter((s) => s.id !== seasonId), season].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-    series.set(seriesId, show);
-    sendShow(show);
-  }
-
-  function inspect(url: string, json: any) {
-    if (!json || typeof json !== 'object') return;
-    const subtitles = json.subtitles && !Array.isArray(json.subtitles) ? json.subtitles : null;
-    const captions = json.captions && !Array.isArray(json.captions) ? json.captions : null;
-    if (!subtitles && !captions) return;
-    // the play service's URL ends in the episode's ID: /v1/{id}/web/{browser}/play
-    const videoId = new URL(url, location.href).pathname.split('/').find((part) => /^[A-Z0-9]{9,}$/.test(part)) ?? 'unknown';
-    for (const [set, isCaptions] of [[subtitles, false], [captions, true]] as const) {
-      for (const [locale, file] of Object.entries<any>(set ?? {})) {
-        const lang = language(locale);
-        if (!lang || !wanted.includes(lang) || !file?.url) continue;
-        const key = `${videoId}/${lang}/${isCaptions}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const format = String(file.format ?? 'ass').toLowerCase();
-        fetchFirst([file.url]).then((text) => {
-          if (text) send({ site: 'crunchyroll', videoId, language: lang, label: locale, captions: isCaptions, name: `crunchyroll.${lang}.${format}`, text });
-          else seen.delete(key);
-        });
-      }
-    }
-  }
-
-  const originalFetch = window.fetch;
-  window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
-    const response = await originalFetch.call(this, input, init);
-    try {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const json = (response.headers.get('content-type') ?? '').includes('json');
-      const season = seasonEpisodes(url);
-      if (/\/play\b|playback/i.test(url) && json) {
-        response.clone().json().then((json) => inspect(url, json), () => {});
-      } else if (season && json) {
-        response.clone().json().then((json) => onEpisodes(season, json), () => {});
-      }
-    } catch {}
-    return response;
-  };
-  const open = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: any[]) {
-    const href = String(url);
-    const season = seasonEpisodes(href);
-    if (/\/play\b|playback/i.test(href) || season) {
-      this.addEventListener('load', () => {
-        try {
-          const json = this.responseType === 'json' ? this.response : JSON.parse(this.responseText);
-          if (season) onEpisodes(season, json);
-          else inspect(href, json);
-        } catch {}
-      });
-    }
-    return (open as any).call(this, method, url, ...rest);
-  } as typeof XMLHttpRequest.prototype.open;
 }
 
 // ---- YouTube --------------------------------------------------------------------------------
@@ -857,22 +764,12 @@ function youtube() {
   });
 }
 
-async function fetchFirst(urls: string[]): Promise<string | null> {
-  for (const url of urls) {
-    try {
-      const response = await fetch(url, { credentials: 'omit' });
-      if (response.ok) return await response.text();
-    } catch {}
-  }
-  return null;
-}
-
 // ---- the pictures over the seek bar ---------------------------------------------------------
 
 /**
  * The site's player downloads a BIF file of frames to show over its seek bar; Mizune's seek bar,
  * which takes its place, shows them too. They're picked up as the player downloads them, by how
- * they start, and from any address of one in the play service's answer (Crunchyroll's).
+ * they start, and from any address of one in the play service's answer.
  */
 function previews(videoId: () => string | null) {
   const sent = new Set<string>();
@@ -945,9 +842,6 @@ if (!window.__mizunePage) {
   if (location.hostname.endsWith('netflix.com')) {
     netflix();
     previews(() => location.pathname.match(/\/watch\/(\d+)/)?.[1] ?? null);
-  } else if (location.hostname.endsWith('crunchyroll.com')) {
-    crunchyroll();
-    previews(() => location.pathname.match(/\/watch\/([A-Z0-9]+)/)?.[1] ?? null);
   } else if (location.hostname.endsWith('youtube.com')) {
     youtube();
   }

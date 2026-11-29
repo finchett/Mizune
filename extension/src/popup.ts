@@ -51,7 +51,7 @@ let off = false;
 type View =
   | { kind: 'loading' }
   | { kind: 'playing' | 'looking' | 'off'; status: TabStatus }
-  /** On Netflix or Crunchyroll, but not watching anything. */
+  /** On Netflix or YouTube, but not watching anything. */
   | { kind: 'browse'; site: string }
   /** Some other page, with a video Mizune could go over. */
   | { kind: 'page' }
@@ -63,12 +63,11 @@ let view: View = { kind: 'loading' };
 let shownKey = '';
 let belowKey = '';
 
-const SITES: Record<string, string> = { netflix: 'Netflix', crunchyroll: 'Crunchyroll', youtube: 'YouTube' };
+const SITES: Record<string, string> = { netflix: 'Netflix', youtube: 'YouTube' };
 
 function siteOf(url: string | undefined): string | null {
   const host = url ? new URL(url).hostname : '';
   if (host.endsWith('netflix.com')) return 'netflix';
-  if (host.endsWith('crunchyroll.com')) return 'crunchyroll';
   if (host.endsWith('youtube.com')) return 'youtube';
   return null;
 }

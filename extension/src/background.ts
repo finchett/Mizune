@@ -172,7 +172,7 @@ api.tabs.onRemoved.addListener((tabId) => {
 /** Tabs the button was clicked on (its popup opened there): Chrome lets the extension record those tabs' audio. */
 const invoked = new Set<number>();
 
-/** Mizune on or off in [tabId]; on a page that isn't Netflix or Crunchyroll, the click lets it in first. */
+/** Mizune on or off in [tabId]; on a page that isn't Netflix or YouTube, the click lets it in first. */
 async function toggleTab(tabId: number): Promise<boolean> {
   invoked.add(tabId);
   const answered = await api.tabs.sendMessage(tabId, { type: 'toggle' }).catch(() => null);

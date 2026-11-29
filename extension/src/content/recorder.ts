@@ -1,6 +1,6 @@
 // Recording the line for a card's audio. Chrome records the whole tab, from the background
 // (background.ts and offscreen.ts). Firefox can't, so there the video element's own sound is
-// recorded, which works for video without DRM: Netflix and Crunchyroll won't give it up.
+// recorded, which works for video without DRM: Netflix won't give it up.
 import { api, blobBase64, isGecko, TabVideo, ToBackground } from '../shared';
 
 export interface Recording {

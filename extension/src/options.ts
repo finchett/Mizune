@@ -1009,7 +1009,7 @@ function about(): Child[] {
     h('div', 'line', app !== undefined
       ? `Working with the Mizune app ${app}, which looks words up and makes the cards.`
       : checked ? 'Working on its own, with its own dictionaries and Anki through AnkiConnect.' : ''),
-    h('div', 'line', 'Mizune’s player and dictionary, over Netflix and Crunchyroll.'),
+    h('div', 'line', 'Mizune’s player and dictionary, over Netflix and YouTube.'),
   );
   hero.append(icon, words);
   const links = append(h('section', 'about-links'), [
@@ -1021,7 +1021,7 @@ function about(): Child[] {
   const credits = h('section', 'about-credits',
     'Free and open source under the Mozilla Public License 2.0. The built-in dictionary is JMdict, © the Electronic Dictionary '
     + 'Research and Development Group, used under CC BY-SA 4.0 (edrdg.org/edrdg/licence.html), in its Yomitan conversion by '
-    + 'rikaitan-import. The dictionaries you add are their makers’ own. Netflix, Crunchyroll and YouTube are '
+    + 'rikaitan-import. The dictionaries you add are their makers’ own. Netflix and YouTube are '
     + 'trademarks of their owners; their logos here only say which site a shortcut opens. Thank you for using it.');
   credits.dataset.k = 's:about-credits';
   return [hero, links, credits];

@@ -42,7 +42,7 @@ their GPL parts. Everything else it bundles or downloads is listed here.
 
 ## Trademarks
 
-The browser extension shows the Netflix, Crunchyroll and YouTube logos, unaltered, on its
+The browser extension shows the Netflix and YouTube logos, unaltered, on its
 shortcuts to those sites, to say which site each one opens (`extension/public/sites/`). Netflix
-is a trademark of Netflix, Inc., Crunchyroll of Crunchyroll, LLC, and YouTube of Google LLC.
-Mizune isn't made, endorsed or sponsored by any of them.
+is a trademark of Netflix, Inc., and YouTube of Google LLC.
+Mizune isn't made, endorsed or sponsored by either of them.

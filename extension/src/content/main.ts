@@ -232,7 +232,7 @@ class Session {
     this.onDrop = this.onDrop.bind(this);
   }
 
-  /** Netflix, Crunchyroll and YouTube start by themselves once a Japanese file turns up. */
+  /** Netflix and YouTube start by themselves once a Japanese file turns up. */
   get automatic() {
     return this.site.kind !== 'other';
   }
@@ -1627,7 +1627,7 @@ if (!window.__mizuneContent) {
     return undefined;
   });
 
-  /** On Netflix and Crunchyroll, Mizune starts by itself once there's Japanese for the video. */
+  /** On Netflix and YouTube, Mizune starts by itself once there's Japanese for the video. */
   async function startIfJapanese() {
     if (session.running) return session.loadTracks();
     await offRead;

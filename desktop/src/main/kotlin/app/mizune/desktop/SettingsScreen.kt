@@ -479,7 +479,7 @@ private fun BrowserExtensionRow(settings: Settings) {
     Box(Modifier.clickable(enabled = registration.available) { change(!settings.browserExtension) }) {
         SettingRow(
             "Browser extension",
-            "Lets Mizune's extension for Chrome and Firefox look words up and add cards on Netflix, Crunchyroll and other sites. Mizune doesn't need to be open.",
+            "Lets Mizune's extension for Chrome and Firefox look words up and add cards on Netflix, YouTube and other sites. Mizune doesn't need to be open.",
             note = note,
         ) { Toggle(settings.browserExtension && registration.available) { if (registration.available) change(it) } }
     }

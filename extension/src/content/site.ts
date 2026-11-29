@@ -243,17 +243,6 @@ class ElementSite implements Site {
   }
 }
 
-class CrunchyrollSite extends ElementSite {
-  kind: Site['kind'] = 'crunchyroll';
-  videoId() {
-    return location.pathname.match(/\/watch\/([A-Z0-9]+)/)?.[1] ?? null;
-  }
-  title() {
-    const title = document.title.replace(/\s*[-|–]\s*Crunchyroll\s*$/i, '').replace(/^Watch\s+/i, '').trim();
-    return title && !/^crunchyroll$/i.test(title) ? title : null;
-  }
-}
-
 /** Netflix: moved through its own player, by page.ts, since setting the video's time upsets it. */
 class NetflixSite extends ElementSite {
   kind: Site['kind'] = 'netflix';
@@ -767,7 +756,6 @@ class YouTubeControls implements OwnControls {
 
 export function siteFor(hostname: string): Site {
   if (hostname.endsWith('netflix.com')) return new NetflixSite();
-  if (hostname.endsWith('crunchyroll.com')) return new CrunchyrollSite();
   if (hostname.endsWith('youtube.com')) return new YouTubeSite();
   return new ElementSite();
 }

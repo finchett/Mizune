@@ -119,7 +119,7 @@ function welcome(): Child[] {
     mascot(),
     eyebrow('ようこそ'),
     headline('Welcome to Mizune'),
-    body('Watch Netflix and Crunchyroll in Japanese, look up any word with a click, and keep the ones you want as flashcards. A minute of setting up and you’re watching.'),
+    body('Watch Netflix and YouTube in Japanese, look up any word with a click, and keep the ones you want as flashcards. A minute of setting up and you’re watching.'),
     start,
   ];
 }
@@ -170,7 +170,7 @@ function sitesStep(): Child[] {
     body('Pick the sites you watch on. They’re the shortcuts in Mizune’s toolbar button, a click away.'),
     gap(),
     tiles,
-    h('div', 'small-note', 'Mizune reads the Japanese subtitles on Netflix and Crunchyroll, and the Japanese captions on YouTube, itself. Change these any time in the settings.'),
+    h('div', 'small-note', 'Mizune reads the Japanese subtitles on Netflix, and the Japanese captions on YouTube, itself. Change these any time in the settings.'),
   ];
 }
 
