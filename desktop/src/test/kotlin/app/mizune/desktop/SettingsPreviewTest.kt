@@ -9,6 +9,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performMouseInput
@@ -20,6 +21,8 @@ import app.mizune.ui.AppTheme
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -40,7 +43,10 @@ class SettingsPreviewTest {
     private val shots = System.getenv("MIZUNE_TEST_SHOTS")?.let(::File)?.apply { mkdirs() }
     private val node = "app/mizune-test-previews"
 
-    /** AnkiConnect with one deck and a made-up note type, whose cards have a script, furigana and a hint. */
+    /**
+     * AnkiConnect with one deck and a made-up note type, whose cards have a script, furigana and a hint,
+     * and whose styling imports a stylesheet from Anki's media folder.
+     */
     private class FakeAnkiConnect {
         val noteType = "Test sentences"
         val fields = listOf("Sentence", "Word", "Reading", "Meaning", "Picture", "Audio")
@@ -52,6 +58,7 @@ class SettingsPreviewTest {
             <div class="media">{{Picture}}{{Audio}}</div>
             <div class="reading">{{hint:Reading}}</div>"""
         private val css = """
+            @import url("_test_sentences.css");
             :root { --accent: #c2410c; }
             .card { font-family: "Hiragino Mincho ProN", "Yu Mincho", serif; font-size: 22px; text-align: center; color: #222; background-color: #fdfbf5; }
             .card.nightMode { color: #eeeeee; background-color: #20242b; }
@@ -64,6 +71,9 @@ class SettingsPreviewTest {
             .reading { font-size: 14px; margin-top: 8px; }
             a.hint { color: var(--accent); }
         """
+        private val media = mapOf(
+            "_test_sentences.css" to ".reading > a.hint { display: block; border: 1px dashed var(--accent); padding: 6px 10px; margin: 0 auto; max-width: 200px; }",
+        )
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { exchange ->
                 val request = JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8))
@@ -74,6 +84,8 @@ class SettingsPreviewTest {
                     "modelFieldNames" -> JSONArray(fields)
                     "modelTemplates" -> JSONObject().put("Card 1", JSONObject().put("Front", front).put("Back", back))
                     "modelStyling" -> JSONObject().put("css", css)
+                    "retrieveMediaFile" -> media[request.getJSONObject("params").getString("filename")]
+                        ?.let { java.util.Base64.getEncoder().encodeToString(it.toByteArray()) } ?: false
                     else -> error("unexpected ${request.getString("action")}")
                 }
                 val body = JSONObject().put("result", result).put("error", JSONObject.NULL).toString().toByteArray()
@@ -111,6 +123,10 @@ class SettingsPreviewTest {
             waited += 50
         }
     }
+
+    /** Whether the Anki pane's card is drawn with the note type's own look: the only time it has no caption. */
+    private fun ComposeUiTest.ownLook() =
+        has("Front".uppercase()) && !has("Anki's plain look", substring = true) && !has("Choose a note type", substring = true)
 
     private fun ComposeUiTest.has(text: String, substring: Boolean = false) =
         onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
@@ -157,7 +173,7 @@ class SettingsPreviewTest {
                         pane = entry
                         when (entry) {
                             SettingsPane.Dictionaries -> settle { has("Sample terms") && has("Sample counts") }
-                            SettingsPane.Anki -> settle { has("Drawn with", substring = true) && has("Front".uppercase()) }
+                            SettingsPane.Anki -> settle { ownLook() }
                             else -> settle()
                         }
                         // About has nothing to preview
@@ -165,14 +181,16 @@ class SettingsPreviewTest {
                         shots?.let { ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(it, "preview-${entry.name.lowercase()}-${t.name.lowercase()}.png")) }
                     }
                 }
-                // the card's scripts don't run, and its caption says so
+                // the card's drawn without a caption, and its hint is named for its field, as in Anki
                 pane = SettingsPane.Anki
-                settle { has("Drawn with", substring = true) }
-                assertTrue(has("Its scripts don't run in this preview.", substring = true))
-                // a hint opens on a click
-                onNodeWithText("Show Reading", substring = true).performMouseInput { click(center) }
+                settle { ownLook() }
+                assertFalse(has("Drawn with", substring = true))
+                // a hint opens on a click (the pane's field list has the name too, to the left)
+                val named = onAllNodesWithText("Reading").fetchSemanticsNodes().size
+                onAllNodesWithText("Reading").onLast().performMouseInput { click(center) }
                 settle(300)
-                assertTrue(has("てんき", substring = true))
+                // the link gives way to what it hid
+                assertEquals(named - 1, onAllNodesWithText("Reading").fetchSemanticsNodes().size)
                 shots?.let { ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(it, "preview-anki-hint.png")) }
 
                 // a keyboard row pointed at lights its keys, and the caption names them

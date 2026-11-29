@@ -40,6 +40,8 @@ class DesktopApp(
         logError = ::logError,
         asksAboutDuplicates = true,
     )
+    /** Where the settings' card preview puts a card's pages and Anki's media for the system's web engine. */
+    internal val cardPreviewDir = File(cacheDir, "card-preview")
     /** Started by main, so tests never touch the feed. */
     val updater = Updater(cacheDir, dataDir, automatic = { settings.autoUpdate }, logError = ::logError)
     private val usageStats = UsageStats(ANALYTICS_MEASUREMENT_ID, ANALYTICS_API_SECRET)

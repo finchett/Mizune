@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -140,7 +141,8 @@ fun SettingsPreview(app: DesktopApp, pane: SettingsPane, facts: PaneFacts, modif
                                     SettingsPane.Dictionaries -> DictionariesPreview(facts)
                                     SettingsPane.Playback -> PlaybackPreview(app.settings)
                                     SettingsPane.Appearance -> AppearancePreview(app.settings)
-                                    SettingsPane.Anki -> CardPreview(app, facts)
+                                    // a card drawn by the system's web engine isn't faded by Compose, so it's told it's going
+                                    SettingsPane.Anki -> CardPreview(app, facts, leaving = transition.targetState == EnterExitState.PostExit, viewport = viewport)
                                     SettingsPane.Keyboard -> KeyboardPreview(app.settings, facts)
                                     SettingsPane.About -> Unit
                                 }

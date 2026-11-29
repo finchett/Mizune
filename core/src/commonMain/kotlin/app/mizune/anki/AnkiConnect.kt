@@ -1,6 +1,7 @@
 package app.mizune.anki
 
 import app.mizune.boolean
+import app.mizune.isString
 import app.mizune.jsonOf
 import app.mizune.long
 import app.mizune.obj
@@ -67,6 +68,10 @@ class AnkiConnect(
     /** [noteType]'s card CSS. */
     fun styling(noteType: String): String =
         (call("modelStyling", jsonOf("modelName" to noteType)) as? JsonObject)?.string("css").orEmpty()
+
+    /** A file from Anki's media folder, or null when there's none of that name. */
+    fun mediaFile(name: String): ByteArray? =
+        call("retrieveMediaFile", jsonOf("filename" to name))?.takeIf { it.isString() }?.text()?.let { Base64.decode(it) }
 
     /** Saves a file into Anki's media folder and returns the name Anki stored it under. */
     override fun storeMedia(name: String, data: ByteArray): String =
