@@ -151,7 +151,7 @@ function appStep(): Child[] {
         draw();
       }),
     )),
-    app === undefined && h('div', 'small-note', 'Got the app since? Open it, then check again.'),
+    app === undefined && h('div', 'small-note', 'Got the app since? Open it once, then check again. If it’s still not found, turn on Browser extension in its Settings, under General.'),
     app === undefined && link('Get the Mizune app ↗', 'https://mizune.app'),
   ];
 }

@@ -111,8 +111,12 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     /** A new version is shown in the library's header, not only in Settings. */
     var updatesInHeader by mutableStateOf(prefs.getBoolean("updates_in_header", true))
         private set
-    /** Chrome and Firefox may start Mizune for the browser extension ([BrowserRegistration]). */
-    var browserExtension by mutableStateOf(prefs.getBoolean("browser_extension", false))
+    /**
+     * Chrome and Firefox may start Mizune for the browser extension ([BrowserRegistration]). On
+     * from the start, so the extension finds the app once it's been opened, in whichever order
+     * the two were installed.
+     */
+    var browserExtension by mutableStateOf(prefs.getBoolean("browser_extension", true))
         private set
     /**
      * The study panel put away (Full): the video takes the window, the line goes over it, and the
