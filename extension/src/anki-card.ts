@@ -47,7 +47,7 @@ const FILTERS: Record<string, (text: string, field: string) => string> = {
   kana: (text) => text.replace(RUBY, '$2'),
   kanji: (text) => text.replace(RUBY, '$1'),
   // Anki's own markup, so the card's CSS takes it as it would there; its script is handleClicks
-  hint: (text, field) => (text ? `<a class="hint" href="#">Show ${field}</a><div class="hint" style="display: none">${text}</div>` : ''),
+  hint: (text, field) => (text ? `<a class="hint" href="#">${field}</a><div class="hint" style="display: none">${text}</div>` : ''),
   type: () => '<input type="text" id="typeans" disabled>',
   tts: () => '',
 };

@@ -54,9 +54,13 @@ internal object CardTemplates {
         "furigana" to { text, _ -> text.replace(RUBY, "<ruby><rb>$1</rb><rt>$2</rt></ruby>") },
         "kana" to { text, _ -> text.replace(RUBY, "$2") },
         "kanji" to { text, _ -> text.replace(RUBY, "$1") },
-        // Anki's own markup, so the card's CSS takes it as it would there; a click shows what it hides
+        // Anki's own markup, so the card's CSS and scripts take it as they would there; a click shows what it hides
         "hint" to { text, field ->
-            if (text.isEmpty()) "" else "<a class=\"hint\" href=\"#\">Show $field</a><div class=\"hint\" style=\"display: none\">$text</div>"
+            if (text.isEmpty()) "" else {
+                val id = "hint" + Integer.toHexString(text.hashCode())
+                "<a class=\"hint\" href=\"#\" onclick=\"this.style.display='none';document.getElementById('$id').style.display='block';return false;\" draggable=\"false\">$field</a>" +
+                    "<div id=\"$id\" class=\"hint\" style=\"display: none\">$text</div>"
+            }
         },
         "type" to { _, _ -> "<input type=\"text\" id=\"typeans\" disabled>" },
         "tts" to { _, _ -> "" },

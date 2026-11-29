@@ -32,7 +32,9 @@ class CardHtmlTest {
         assertEquals("てんき", render("{{kana:Reading}}"))
         assertEquals("天気", render("{{kanji:Reading}}"))
         assertEquals("", render("{{text:Picture}}"))
-        assertTrue(render("{{hint:Meaning}}").startsWith("<a class=\"hint\" href=\"#\">Show Meaning</a>"))
+        // as Anki writes it: a link named for the field, opening what it hides
+        val hint = render("{{hint:Meaning}}")
+        assertTrue(hint, Regex("""^<a class="hint" href="#" onclick="[^"]*" draggable="false">Meaning</a><div id="(hint\w+)" class="hint" style="display: none">weather</div>$""").matches(hint))
         assertTrue("typeans" in render("{{type:Meaning}}"))
         // filters go from the field outwards, and one Anki has but the preview doesn't is passed over
         assertEquals("てんき", render("{{kana:nonsense:Reading}}"))
