@@ -10,6 +10,10 @@ const channel = new BroadcastChannel(ENGINE_CHANNEL);
 
 let opened: Promise<LocalEngine> | null = null;
 
+// Only the SAH pool is used. SQLite would also set up its other two file-system VFSes, which need
+// a helper worker the extension doesn't ship, and Chrome lists their failure as the extension's error.
+(globalThis as any).sqlite3ApiConfig = { disable: { vfs: { opfs: true, 'opfs-wl': true } } };
+
 function engine(): Promise<LocalEngine> {
   opened ??= (async () => {
     const sqlite3 = await sqlite3InitModule();
