@@ -29,6 +29,10 @@ their GPL parts. Everything else it bundles or downloads is listed here.
   libcrypto (Apache-2.0), and the zlib, bzip2, xz, zstd, lz4, libjpeg, libpng, libtiff, libwebp,
   giflib, OpenJPEG, JBIG-KIT, LERC, libdeflate, libb2, expat and libiconv libraries under their
   own permissive or LGPL licences, and MinGW's runtime (libgcc, libstdc++, winpthreads).
+- **WebView2's loader** (Windows, `WebView2Loader.dll` from Microsoft's
+  [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2)): BSD-3-Clause,
+  © Microsoft Corporation, with its licence beside it. It draws the Anki pane's card with the
+  Edge WebView2 runtime that Windows has; on Linux, the system's WebKitGTK draws it, if it has one.
 - **Tesseract** and its `eng`/`jpn` models from
   [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) (bundled, for picture
   subtitles): Apache-2.0. On Android through

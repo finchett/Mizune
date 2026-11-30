@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.desktop.CardWebView.Box
 import com.sun.jna.Callback
 import com.sun.jna.Library
 import com.sun.jna.Native
@@ -16,7 +17,7 @@ import java.io.File
  * web view inside. Talks to AppKit through the Objective-C runtime, on the main thread, as
  * MacTrafficLights.kt does.
  */
-internal class MacCardWebView(private val onHeight: (Double) -> Unit, private val onUnavailable: () -> Unit = {}) {
+internal class MacCardWebView(private val listener: CardWebView.Listener) : CardWebView {
     // main thread only
     private var clip: Pointer? = null
     private var rounded: Pointer? = null
@@ -28,19 +29,14 @@ internal class MacCardWebView(private val onHeight: (Double) -> Unit, private va
     private var wanted = false
     private var showing = false
 
-    /** Shows [page], a file in [folder], which it may read the rest of the card's files from. */
-    fun load(page: File, folder: File) = onMain {
+    override fun load(page: File, folder: File) = onMain {
         val web = web() ?: return@onMain
         val url = send(cls("NSURL"), "fileURLWithPath:", nsString(page.path))
         val readable = msgSend.invokePointer(arrayOf(cls("NSURL"), sel("fileURLWithPath:isDirectory:"), nsString(folder.path), 1.toByte()))
         send(web, "loadFileURL:allowingReadAccessToURL:", url!!, readable)
     }
 
-    /**
-     * Lays the card over [card] in the window, in points from its top left, showing only what's in
-     * [visible]; [zoom] is CSS px to points, and [radius] rounds the card's corners.
-     */
-    fun place(card: Box, visible: Box, zoom: Double, radius: Double) = onMain {
+    override fun place(card: Box, visible: Box, zoom: Double, radius: Double) = onMain {
         val web = web() ?: return@onMain
         val clip = clip!!
         val rounded = rounded!!
@@ -60,8 +56,7 @@ internal class MacCardWebView(private val onHeight: (Double) -> Unit, private va
         update()
     }
 
-    /** Shows the card once the page has drawn it, fading it in, or hides it. */
-    fun show(shown: Boolean) = onMain {
+    override fun show(shown: Boolean) = onMain {
         wanted = shown
         update()
     }
@@ -87,7 +82,7 @@ internal class MacCardWebView(private val onHeight: (Double) -> Unit, private va
         sendVoid(context, "endGrouping")
     }
 
-    fun close() = onMain {
+    override fun close() = onMain {
         closed = true
         web?.let { web ->
             views.remove(web)
@@ -104,7 +99,7 @@ internal class MacCardWebView(private val onHeight: (Double) -> Unit, private va
         if (closed) return null
         web?.let { return it }
         // no window of the app's to lay it over (a test's drawing has none)
-        val window = appWindow() ?: return null.also { if (!unavailable) { unavailable = true; onUnavailable() } }
+        val window = appWindow() ?: return null.also { if (!unavailable) { unavailable = true; listener.onUnavailable() } }
         val content = send(window, "contentView") ?: return null
         val zero = rect(0.0, 0.0, 0.0, 0.0)
         fun layered(): Pointer {
@@ -132,9 +127,6 @@ internal class MacCardWebView(private val onHeight: (Double) -> Unit, private va
         views[web] = this
         return web
     }
-
-    /** A rectangle in points from the window's top left. */
-    data class Box(val x: Double, val y: Double, val width: Double, val height: Double)
 
     companion object {
         /** The name the card's page reports its height under: `window.webkit.messageHandlers.mizune`. */
@@ -178,7 +170,7 @@ internal class MacCardWebView(private val onHeight: (Double) -> Unit, private va
                 val text = msgSend.invokeString(arrayOf(body, sel("UTF8String")), false) ?: return@runCatching
                 text.toDoubleOrNull()?.let { h ->
                     view.drawn = true
-                    view.onHeight(h)
+                    view.listener.onHeight(h)
                 }
             }
         }

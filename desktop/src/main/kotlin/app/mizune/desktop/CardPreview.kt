@@ -126,7 +126,11 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
     }
     // the sides as pages for the web engine, once what they name is there
     val web = gathered?.takeIf { it === real }
-    val pages by produceState<List<Pair<String, File>>?>(null, web, real, own, dark) {
+    // where the engine can't fade the card itself, the page fades it from what's around it
+    val cover = if (isMac) null else scheme.card.let { c ->
+        "rgb(${(c.red * 255).roundToInt()}, ${(c.green * 255).roundToInt()}, ${(c.blue * 255).roundToInt()})"
+    }
+    val pages by produceState<List<Pair<String, File>>?>(null, web, real, own, dark, cover) {
         if (real == null) {
             value = null
             return@produceState
@@ -139,7 +143,7 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
             dir.listFiles { f -> f.name.startsWith("side-") }?.forEach { it.delete() }
             val stamp = System.nanoTime()
             CardTemplates.sides(web, own).mapIndexed { i, side ->
-                side.name to File(dir, "side-$stamp-$i.html").apply { writeText(CardWebPage.page(side.html, web.css, dark)) }
+                side.name to File(dir, "side-$stamp-$i.html").apply { writeText(CardWebPage.page(side.html, web.css, dark, cover)) }
             }
         }
     }
@@ -216,7 +220,7 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
                             val file = pages?.takeUnless { noEngine }?.firstOrNull { it.first == name }?.second
                             if (file != null) {
                                 CardWebSide(
-                                    file, app.cardPreviewDir, cornerRadius = 10f, shown = !waiting && !leaving, zoom = zoom, modifier = framed,
+                                    file, app.cardPreviewDir, cornerRadius = 10f, behind = scheme.card, shown = !waiting && !leaving, zoom = zoom, modifier = framed,
                                     onUnavailable = { noEngine = true },
                                 ) { h ->
                                     heights[name] = h
