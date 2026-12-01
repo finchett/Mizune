@@ -27,10 +27,15 @@ jobs:
       - name: libmpv
         shell: pwsh
         # zhongfly's LGPL build: mpv and FFmpeg without their GPL parts, so the app isn't bound
-        # to the GPL as a whole (README, Licence)
+        # to the GPL as a whole (README, Licence). zhongfly keeps only the last 30 daily builds,
+        # so this one goes about a month after its date: then pick the newest LGPL x86_64 build
+        # (not -v3) and its SHA-256, which the release's asset list gives.
         run: |
-          $url = "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-10-28-dc4b285c93/mpv-dev-lgpl-x86_64-20261028-git-dc4b285c93.7z"
+          $url = "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-11-28-1eab28e7b5/mpv-dev-lgpl-x86_64-20261128-git-1eab28e7b5.7z"
+          $sha256 = "dea8e927e319983f6fb1d509e58816db64857addc3d4cfe8014e11d06ff3960b"
           Invoke-WebRequest $url -OutFile mpv-dev.7z
+          $got = (Get-FileHash mpv-dev.7z -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $sha256) { throw "mpv-dev.7z is $got, not the build expected ($sha256): gone, or changed" }
           7z x mpv-dev.7z -ompv-dev libmpv-2.dll
           New-Item -ItemType Directory -Force desktop/build/native/windows-x64 | Out-Null
           Copy-Item mpv-dev/libmpv-2.dll desktop/build/native/windows-x64/
