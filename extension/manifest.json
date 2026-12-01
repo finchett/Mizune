@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mizune",
-  "description": "Look words up in Japanese subtitles and add them to Anki, on Netflix, YouTube and other sites. Works with the Mizune app, or on its own.",
+  "description": "Look words up in Japanese subtitles and add them to Anki, on Netflix, YouTube and other sites. With the Mizune app, or on its own.",
   "homepage_url": "https://mizune.app",
   "icons": {
     "16": "icons/16.png",
