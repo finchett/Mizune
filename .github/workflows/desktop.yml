@@ -39,6 +39,18 @@ jobs:
           7z x mpv-dev.7z -ompv-dev libmpv-2.dll
           New-Item -ItemType Directory -Force desktop/build/native/windows-x64 | Out-Null
           Copy-Item mpv-dev/libmpv-2.dll desktop/build/native/windows-x64/
+      - name: WebView2's loader
+        shell: pwsh
+        # Microsoft's WebView2 SDK (BSD-3-Clause): the loader the Anki pane's card is drawn
+        # through, by Edge's runtime (WindowsCardWebView.kt), with its licence beside it
+        run: |
+          $url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4314.35/microsoft.web.webview2.1.0.4314.35.nupkg"
+          Invoke-WebRequest $url -OutFile webview2.zip
+          $hash = (Get-FileHash webview2.zip -Algorithm SHA256).Hash
+          if ($hash -ne "90778DEB1B77E36292828B4B5833C9255C27533F40E0DDD55891AE718944EDC4") { throw "WebView2 SDK checksum: $hash" }
+          Expand-Archive webview2.zip -DestinationPath webview2
+          Copy-Item webview2/runtimes/win-x64/native/WebView2Loader.dll desktop/build/native/windows-x64/
+          Copy-Item webview2/LICENSE.txt desktop/build/native/windows-x64/WebView2Loader-LICENSE.txt
       - name: libmpv plays a video
         shell: bash
         env:
@@ -111,7 +123,8 @@ jobs:
           else
             echo 'Depends: libmpv2 | libmpv1' >> $control
           fi
-          echo 'Recommends: libtesseract5, tesseract-ocr-jpn' >> $control
+          # and WebKitGTK, which draws the Anki pane's card (LinuxCardWebView.kt)
+          echo 'Recommends: libtesseract5, tesseract-ocr-jpn, libwebkit2gtk-4.1-0' >> $control
           cat $control
           dpkg-deb --root-owner-group -b unpacked "dist/Mizune-$version-linux-x64.deb"
       - name: Install it and play something
@@ -123,11 +136,19 @@ jobs:
           sudo apt-get install -yq ./dist/*.deb xvfb ffmpeg imagemagick
           ffmpeg -v error -f lavfi -i testsrc=duration=20:size=640x360:rate=24 -c:v libx264 test.mkv
           # a virtual display and no GPU: the player passes over llvmpipe's emulated OpenGL for
-          # software, so the screenshot shows the test pattern whole, not black or seamed
+          # software, so the screenshot shows the test pattern whole, not black or seamed.
+          # The desktop portal, which comes with WebKitGTK, can't start without a desktop session,
+          # and the window waits half a minute or so for it (Compose asks it whether the system is
+          # light or dark) before it's drawn; so it's screenshot until the video shows, up to 90 s
           xvfb-run -a -s "-screen 0 1280x800x24" bash -c '
             "/opt/mizune/bin/Mizune" "$PWD/test.mkv" > app.log 2>&1 &
-            sleep 25
-            import -window root shot.png
+            for i in $(seq 18); do
+              sleep 5
+              import -window root shot.png
+              convert shot.png -crop 50%x100%+0+0 -colorspace gray -format "%[fx:mean]" info: |
+                awk "{ exit !(\$1 > 0.1) }" && break
+            done
+            echo "screenshot after $((i * 5)) s"
             kill %1' || true
           cat app.log
           grep "^video:" app.log
