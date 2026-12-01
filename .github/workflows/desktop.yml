@@ -131,11 +131,19 @@ jobs:
           sudo apt-get install -yq ./dist/*.deb xvfb ffmpeg imagemagick
           ffmpeg -v error -f lavfi -i testsrc=duration=20:size=640x360:rate=24 -c:v libx264 test.mkv
           # a virtual display and no GPU: the player passes over llvmpipe's emulated OpenGL for
-          # software, so the screenshot shows the test pattern whole, not black or seamed
+          # software, so the screenshot shows the test pattern whole, not black or seamed.
+          # The desktop portal, which comes with WebKitGTK, can't start without a desktop session,
+          # and the window waits half a minute or so for it (Compose asks it whether the system is
+          # light or dark) before it's drawn; so it's screenshot until the video shows, up to 90 s
           xvfb-run -a -s "-screen 0 1280x800x24" bash -c '
             "/opt/mizune/bin/Mizune" "$PWD/test.mkv" > app.log 2>&1 &
-            sleep 25
-            import -window root shot.png
+            for i in $(seq 18); do
+              sleep 5
+              import -window root shot.png
+              convert shot.png -crop 50%x100%+0+0 -colorspace gray -format "%[fx:mean]" info: |
+                awk "{ exit !(\$1 > 0.1) }" && break
+            done
+            echo "screenshot after $((i * 5)) s"
             kill %1' || true
           cat app.log
           grep "^video:" app.log
