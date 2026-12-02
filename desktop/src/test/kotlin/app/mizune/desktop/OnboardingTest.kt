@@ -52,6 +52,7 @@ class OnboardingTest {
             OnboardingStep.Videos to "Where do your videos live?",
             OnboardingStep.Dictionaries to "Choose your dictionaries",
             OnboardingStep.Anki to "Make flashcards with Anki",
+            OnboardingStep.Browser to "Mizune in your browser",
             OnboardingStep.Done to "You're all set!",
         )
         try {

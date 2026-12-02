@@ -88,7 +88,7 @@ import kotlin.random.Random
 
 /**
  * The first launch: a hello, then the few things worth choosing before the first video (a look,
- * the peek language, the video folder, dictionaries, Anki), then a thank-you. Everything here can be changed later in
+ * the peek language, the video folder, dictionaries, Anki, the browser extension), then a thank-you. Everything here can be changed later in
  * Settings, so every step can be skipped.
  */
 @Composable
@@ -102,6 +102,8 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
     val installs by app.catalogInstalls.collectAsState()
     var installed by remember { mutableStateOf<List<DictionaryInfo>>(emptyList()) }
     LaunchedEffect(step, installs) { installed = withContext(Dispatchers.IO) { app.database.dictionaries() } }
+    // a store opened, or the extension already talking to the app
+    var gotExtension by remember { mutableStateOf(BrowserHost.everConnected(app.dataDir)) }
 
     // no header here, so the page itself moves the window where the app draws the frame
     Box(Modifier.fillMaxSize().background(scheme.background).movesWindow()) {
@@ -133,6 +135,7 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                             OnboardingStep.Videos -> VideosStep(app)
                             OnboardingStep.Dictionaries -> DictionariesStep(app, picked.value) { picked.value = it }
                             OnboardingStep.Anki -> AnkiStep(app)
+                            OnboardingStep.Browser -> BrowserStep(onOpened = { gotExtension = true })
                             OnboardingStep.Done -> DoneStep(app)
                         }
                     }
@@ -146,6 +149,7 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                         OnboardingStep.Dictionaries ->
                             if (toInstall(picked.value, installed, installs).isEmpty()) "Continue" else "Install and continue"
                         OnboardingStep.Anki -> if (app.settings.ankiEnabled) "Continue" else "Maybe later"
+                        OnboardingStep.Browser -> if (gotExtension) "Continue" else "Maybe later"
                         OnboardingStep.Done -> "Start watching"
                         else -> "Continue"
                     },
@@ -166,7 +170,7 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
     }
 }
 
-enum class OnboardingStep { Welcome, Look, Peek, Videos, Dictionaries, Anki, Done }
+enum class OnboardingStep { Welcome, Look, Peek, Videos, Dictionaries, Anki, Browser, Done }
 
 /** The ticked dictionaries not installed and not already on their way. */
 private fun toInstall(picked: Set<String>, installed: List<DictionaryInfo>, installs: Map<String, DesktopApp.CatalogInstall>) =
@@ -193,7 +197,7 @@ private fun ColumnScope.WelcomeStep(onStart: () -> Unit) {
 
 @Composable
 private fun ColumnScope.LookStep(app: DesktopApp) {
-    Eyebrow("Step 1 of 5")
+    Eyebrow("Step 1 of 6")
     Headline("Pick a look")
     Spacer(Modifier.height(10.dp))
     Body("Your eyes, your call. Auto follows your computer's light and dark mode.")
@@ -212,7 +216,7 @@ private fun ColumnScope.PeekStep(app: DesktopApp) {
                 ?.let(settings::updatePeekLanguage)
         }
     }
-    Eyebrow("Step 2 of 5")
+    Eyebrow("Step 2 of 6")
     Headline("Peek in your language")
     Spacer(Modifier.height(10.dp))
     Body(
@@ -251,7 +255,7 @@ private fun ColumnScope.VideosStep(app: DesktopApp) {
     val folder = settings.libraryRoot?.let(::File)
     var count by remember(folder) { mutableStateOf<Int?>(null) }
     LaunchedEffect(folder) { if (folder != null) count = withContext(Dispatchers.IO) { countVideos(folder) } }
-    Eyebrow("Step 3 of 5")
+    Eyebrow("Step 3 of 6")
     Headline("Where do your videos live?")
     Spacer(Modifier.height(10.dp))
     Body(
@@ -306,7 +310,7 @@ private fun ColumnScope.DictionariesStep(app: DesktopApp, picked: Set<String>, o
     val setup by app.setupStatus.collectAsState()
     val installs by app.catalogInstalls.collectAsState()
     LaunchedEffect(setup, installs) { installed = withContext(Dispatchers.IO) { app.database.dictionaries() } }
-    Eyebrow("Step 4 of 5")
+    Eyebrow("Step 4 of 6")
     Headline("Choose your dictionaries")
     Spacer(Modifier.height(10.dp))
     Body("JMdict comes built in. These add more, downloaded straight from the people who make them.")
@@ -383,7 +387,7 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
         settings.fillCardFormat(noteType, names)
     }
     val scheme = MaterialTheme.colorScheme
-    Eyebrow("Step 5 of 5 · Optional")
+    Eyebrow("Step 5 of 6 · Optional")
     Headline("Make flashcards with Anki")
     Spacer(Modifier.height(10.dp))
     Body(
@@ -448,6 +452,41 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
         onClick = { openInBrowser(ANKICONNECT_PAGE) },
         color = scheme.primary,
         style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun ColumnScope.BrowserStep(onOpened: () -> Unit) {
+    Eyebrow("Step 6 of 6 · Optional")
+    Headline("Mizune in your browser")
+    Spacer(Modifier.height(10.dp))
+    Body(
+        "The browser extension brings lookups and Anki cards to Netflix and YouTube. With this app " +
+            "on the same computer, it uses the same dictionaries, Anki settings and keys.",
+    )
+    Spacer(Modifier.height(24.dp))
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant)) {
+        listOf(
+            Triple("Chrome", "And Edge, Brave and other browsers built on Chromium.", BrowserHost.CHROME_STORE),
+            Triple("Firefox", "Firefox 128 or newer.", BrowserHost.FIREFOX_STORE),
+        ).forEachIndexed { i, (name, detail, store) ->
+            if (i > 0) Divider()
+            fun open() {
+                openInBrowser(store)
+                onOpened()
+            }
+            DictionaryRow(name = name, detail = detail, badge = null, onClick = ::open) {
+                Text("Get it ↗", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+            }
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    Text(
+        "It's free, like the app. You can get it any time from mizune.app.",
+        style = MaterialTheme.typography.bodySmall,
+        color = scheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
     )
 }
 

@@ -70,6 +70,8 @@ class BrowserHost(
 
     /** Reads messages until the browser closes the pipe. Lookups answer at once; cards queue behind each other. */
     fun serve(input: InputStream, output: OutputStream) {
+        // so What's new doesn't introduce the extension to someone who has it
+        runCatching { File(dataDir, CONNECTED).writeText(System.currentTimeMillis().toString()) }
         val reader = DataInputStream(input.buffered())
         val cards = Executors.newSingleThreadExecutor { Thread(it, "browser-cards").apply { isDaemon = true } }
         fun reply(message: JSONObject) {
@@ -163,6 +165,15 @@ class BrowserHost(
 
         /** The extension's ID in Firefox. */
         const val GECKO_ID = "extension@mizune.app"
+
+        const val CHROME_STORE = "https://chromewebstore.google.com/detail/$CHROMIUM_ID"
+        const val FIREFOX_STORE = "https://addons.mozilla.org/firefox/addon/mizune/"
+
+        /** Left in the data folder once a browser has started the app for the extension. */
+        private const val CONNECTED = "browser-connected"
+
+        /** Whether the extension has ever talked to this app. */
+        fun everConnected(dataDir: File = AppDirs.data): Boolean = File(dataDir, CONNECTED).isFile
 
         /** The player's keys that also work in the browser; the site keeps the rest (play, full screen). */
         val BROWSER_ACTIONS = listOf(
