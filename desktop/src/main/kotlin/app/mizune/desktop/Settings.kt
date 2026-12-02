@@ -262,7 +262,21 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     /** Whether the welcome has run; anyone who'd picked a library before it existed has seen enough. */
     var onboarded by mutableStateOf(prefs.getBoolean("onboarded", libraryRoot != null))
         private set
-    fun finishOnboarding() { onboarded = true; prefs.putBoolean("onboarded", true) }
+    fun finishOnboarding() {
+        onboarded = true
+        prefs.putBoolean("onboarded", true)
+        // someone new has nothing to catch up on
+        updateNotesSeen(APP_VERSION)
+    }
+
+    /**
+     * The latest version whose notes have been shown or read, so the first launch of each newer
+     * one says what's new ([JustUpdated]) however it was installed. None before 1.4.0.
+     */
+    var notesSeen by mutableStateOf(prefs.get("notes_seen", null))
+        private set
+    fun updateNotesSeen(version: String) { notesSeen = version; prefs.put("notes_seen", version) }
+
 
     /** Whether the anonymous usage counts are sent (UsageStats); on unless turned off. */
     var usageStats by mutableStateOf(prefs.getBoolean("usage_stats", true))

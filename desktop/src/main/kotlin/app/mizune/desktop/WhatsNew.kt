@@ -29,6 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,6 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.mizune.ui.ReleaseNotesText
+import app.mizune.update.Updates
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.reflect.KClass
 
 /**
@@ -66,6 +70,7 @@ fun UpdatePill(app: DesktopApp, onRestartToUpdate: () -> Unit, modifier: Modifie
             is UpdateState.Available -> openInBrowser(update.page)
             is UpdateState.Ready -> {
                 app.updater.whatsNew.seen()
+                app.settings.updateNotesSeen(update.version)
                 open = true
             }
             else -> open = true
@@ -129,14 +134,31 @@ private fun pillText(update: UpdateState): String? = when (update) {
     else -> null
 }
 
-/** The first launch after an update: what it brought, once, unless it was read before it went in. */
+/**
+ * The first launch of a newer version: what it brought, once, however it was installed (the
+ * apps that update themselves keep the notes that came with the update; the rest fetch them).
+ * Not if they were read before it went in, and not for someone who has just been welcomed.
+ */
 @Composable
 fun JustUpdated(app: DesktopApp) {
-    var notes by remember { mutableStateOf(app.updater.whatsNew.pending(APP_VERSION)) }
-    val shown = notes ?: return
+    val settings = app.settings
+    val due = settings.onboarded && settings.notesSeen.let { it == null || Updates.isNewer(APP_VERSION, it) }
+    var notes by remember { mutableStateOf<String?>(null) }
+    // decided once, before closing marks the notes seen
+    val extension = remember { introducesExtension(settings.notesSeen, BrowserHost.everConnected(app.dataDir)) }
+    LaunchedEffect(due) {
+        // none to be had (offline, say) waits for the next launch
+        if (due) notes = withContext(Dispatchers.IO) { app.updater.currentNotes() }
+    }
+    val shown = notes?.takeIf { due } ?: return
     fun close() {
         app.updater.whatsNew.seen()
+        settings.updateNotesSeen(APP_VERSION)
         notes = null
+    }
+    if (extension) {
+        ExtensionWhatsNew(APP_VERSION, shown, onClose = ::close)
+        return
     }
     WhatsNewDialog(
         eyebrow = "Just updated",

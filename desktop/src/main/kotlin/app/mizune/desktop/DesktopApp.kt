@@ -25,7 +25,7 @@ import java.io.RandomAccessFile
 
 /** App-wide services: settings, the dictionary, subtitle loading, Anki, updates. */
 class DesktopApp(
-    private val dataDir: File = AppDirs.data,
+    val dataDir: File = AppDirs.data,
     private val cacheDir: File = AppDirs.cache,
     val settings: Settings = Settings(),
 ) {
