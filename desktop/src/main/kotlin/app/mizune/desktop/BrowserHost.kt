@@ -158,8 +158,8 @@ class BrowserHost(
             )
         }
 
-        /** The extension's ID in Chrome and other Chromium browsers, fixed by the key in its manifest. */
-        const val CHROMIUM_ID = "jflnhljpbghcbndkpaaajcblakcndogh"
+        /** The extension's ID in Chrome and other Chromium browsers, the Chrome Web Store's, fixed by the store's public key in its manifest. */
+        const val CHROMIUM_ID = "dednplgialnnobndcihfogimkophlogc"
 
         /** The extension's ID in Firefox. */
         const val GECKO_ID = "extension@mizune.app"

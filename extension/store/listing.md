@@ -149,11 +149,10 @@ is what answers the extension when it's installed.
 
 1. Chrome: add a new item in the developer dashboard and upload the Chrome zip, without
    submitting it. `npm run package` leaves the manifest's `key` out of it, since the store
-   refuses a new item with one. The dashboard shows the item's ID.
-2. If that ID isn't `CHROMIUM_ID` in `desktop/.../BrowserHost.kt` (it won't be, unless the
-   store kept the key), copy the item's public key (Package, View public key) onto one line
-   as `chrome.key` in `manifest.json`, so unpacked builds get the store's ID too, and set
-   `CHROMIUM_ID` to it.
+   refuses a new item with one. Done: the item's ID is `dednplgialnnobndcihfogimkophlogc`.
+2. Copy the item's public key (Package, View public key) onto one line as `chrome.key` in
+   `manifest.json`, so unpacked builds get the store's ID too, and set `CHROMIUM_ID` in
+   `desktop/.../BrowserHost.kt` to the ID. Done.
 3. Firefox: the ID is fixed in the manifest (`extension@mizune.app`), so nothing changes.
 4. Put https://mizune.app/privacy/ live.
 5. Release the app.
