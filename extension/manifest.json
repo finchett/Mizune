@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mizune",
-  "description": "Look words up in Japanese subtitles and add them to Anki, on Netflix, YouTube and other sites. Works with the Mizune app, or on its own.",
+  "description": "Look words up in Japanese subtitles and add them to Anki, on Netflix, YouTube and other sites. With the Mizune app, or on its own.",
   "homepage_url": "https://mizune.app",
   "icons": {
     "16": "icons/16.png",
@@ -77,7 +77,7 @@
     }
   ],
   "chrome": {
-    "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3/iyuP8l0PMn3uaQLni97+Uyffv5w6Mz2I0p5JxKAlW3OO7SjEF6FXOkRBfykej9oFq5QBmoA86JMDZLlaYFV5puyBPSf4lyDhBl/MzIQ7SrxQXmzEkh78sKrV1hTBRby3qfjQWiaMxqI1yrcRufMqgx0WQaAkDauLGFkR7jE4TaYwEJFxqXg9wYR8fUZh00iE3o5gqVCa+hInt3PrO6VKS82/ISgrYIu3oJ4M9j3jgR1I+lYPsWJg39fW7Ugl6mxHZ55Z8I/6u7BpiFS8uB78XaZSzYnZHGC1/wDRmYrKl/7oLJQ8L5n9r+WYZaJAVjgZzG3KyDTSWMC9Sg4dkyJwIDAQAB",
+    "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAos2g/l452Pjvlp1lTaWNVjc2lkVR6qn08wGb1uWlqdAO4/S0CYXHahZLP+uTz0M2G9bocSBDXEqVbDYfdmsfd1+ZVsGLS4x8oD2KLalBOcpjFBNWvTJs/vumfCd3gLGQZvMkv8c8LZyF1khczDJVVgC3ram3IqFldDEudqCY8UcKhgez2IIf3x2B5ImUUcI0MdpbtsVHjYKhy8cB5TGFC3CzpZuaODduGRymm9b4c3TUQ0vsAjulBYnypeXfTG720RElb19xUTyyQwXqE/ttM39jXHsgSyBS+pL5jYokwHoBarz4dvgFHRGe6Oq5e80qx87hQZeliIPsPB8tKZmupQIDAQAB",
     "minimum_chrome_version": "116",
     "sandbox": {
       "pages": [
