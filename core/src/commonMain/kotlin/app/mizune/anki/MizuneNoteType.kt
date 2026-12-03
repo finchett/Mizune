@@ -89,6 +89,36 @@ private const val BACK = """
     </nav>{{/Word}}
   </footer>
 </div>
+
+<script>
+  // Anki doesn't tell a card when its sound plays, so the play button shows it for as long as the
+  // line lasts: from when the back shows (Anki plays it then) and from each click. Mizune names a
+  // card's audio and picture after the line's times, so the length comes from them.
+  (function () {
+    var button = document.querySelector(".mz .audio .replay-button");
+    if (!button) return;
+    var length = 3;
+    var picture = document.querySelector(".mz .picture img");
+    var name = picture ? picture.getAttribute("src") || "" : "";
+    var time = "(?:(\\d+)h)?(\\d+)m(\\d+)s(\\d+)ms";
+    var times = new RegExp(time + "_" + time + "\\.\\w+").exec(name);
+    function seconds(h, m, s, ms) {
+      return Number(h || 0) * 3600 + Number(m) * 60 + Number(s) + Number(ms) / 1000;
+    }
+    // the line's times, and the bit of padding either side Mizune records
+    if (times) length = seconds(times[5], times[6], times[7], times[8]) - seconds(times[1], times[2], times[3], times[4]) + 0.6;
+    var timer;
+    function play() {
+      clearTimeout(timer);
+      button.classList.remove("playing");
+      void button.offsetWidth;
+      button.classList.add("playing");
+      timer = setTimeout(function () { button.classList.remove("playing"); }, length * 1000);
+    }
+    button.addEventListener("click", play);
+    play();
+  })();
+</script>
 """
 
 private const val CSS = """
@@ -260,6 +290,34 @@ hr {
 }
 
 .card .audio .replay-button:active { transform: scale(0.94); }
+
+/* while the line plays: filled in, with a ring going out from it */
+.card .audio .replay-button { position: relative; }
+
+.card .audio .replay-button.playing svg { background: var(--word); }
+
+.card .audio .replay-button.playing svg path {
+  fill: var(--on-word);
+  stroke: var(--on-word);
+}
+
+.card .audio .replay-button.playing::before,
+.card .audio .replay-button.playing::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--word);
+  pointer-events: none;
+  animation: mz-ping 1.4s ease-out infinite;
+}
+
+.card .audio .replay-button.playing::after { animation-delay: 0.7s; }
+
+@keyframes mz-ping {
+  from { transform: scale(1); opacity: 0.6; }
+  to { transform: scale(1.7); opacity: 0; }
+}
 
 .target {
   font-family: var(--serif);
