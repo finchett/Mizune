@@ -74,7 +74,7 @@ async function stop() {
 }
 
 /**
- * Films [video]'s part of the tab's capture, a frame at a time as they come; what it answers
+ * Films [video]'s part of the tab's capture, a frame at a time; what it answers
  * stops it and makes the animation.
  */
 async function film(stream: MediaStream, video: TabVideo): Promise<() => Promise<Blob | null>> {
@@ -84,9 +84,8 @@ async function film(stream: MediaStream, video: TabVideo): Promise<() => Promise
   await player.play();
   const frames = new FrameCollector(ANIMATION.fps, video.height, ANIMATION.quality);
   const started = performance.now();
-  let filming = true;
+  // on a timer: this page is never drawn, so a video in it never says when a frame's come
   const take = () => {
-    if (!filming) return;
     const { videoWidth: width, videoHeight: height } = player;
     if (width && height) {
       // the capture is the page, fitted into the size asked for: where the video is in it
@@ -96,11 +95,10 @@ async function film(stream: MediaStream, video: TabVideo): Promise<() => Promise
       const sx = left + r.x * scale, sy = top + r.y * scale, sw = r.width * scale, sh = r.height * scale;
       frames.add(performance.now() - started, sw, sh, (context, w, h) => context.drawImage(player, sx, sy, sw, sh, 0, 0, w, h));
     }
-    player.requestVideoFrameCallback(take);
   };
-  player.requestVideoFrameCallback(take);
+  const timer = setInterval(take, 1000 / ANIMATION.fps / 2);
   return async () => {
-    filming = false;
+    clearInterval(timer);
     const end = performance.now() - started;
     player.pause();
     player.srcObject = null;
