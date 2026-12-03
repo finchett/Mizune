@@ -167,7 +167,29 @@ class BrowserHost(
         const val GECKO_ID = "extension@mizune.app"
 
         const val CHROME_STORE = "https://chromewebstore.google.com/detail/$CHROMIUM_ID"
-        const val FIREFOX_STORE = "https://addons.mozilla.org/firefox/addon/mizune/"
+        /**
+         * Our own page, which sends people on to Firefox Add-ons once the add-on is listed there.
+         * Released copies keep this link, so the website is where it changes.
+         */
+        const val FIREFOX_STORE = "https://mizune.app/firefox/"
+
+        /** Firefox Add-ons' own record of the add-on: it answers 401 until the add-on is listed, then 200. */
+        private const val FIREFOX_ADDON_API = "https://addons.mozilla.org/api/v5/addons/addon/mizune/"
+
+        /**
+         * Whether Firefox Add-ons still hasn't listed the add-on (Mozilla's review): true only when
+         * it says so. Not knowing (offline, say) counts as listed, as [FIREFOX_STORE] works either way.
+         */
+        fun firefoxInReview(api: String = FIREFOX_ADDON_API): Boolean = runCatching {
+            val connection = java.net.URI(api).toURL().openConnection() as java.net.HttpURLConnection
+            connection.connectTimeout = 8000
+            connection.readTimeout = 8000
+            try {
+                connection.responseCode in 400..499
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(false)
 
         /** Left in the data folder once a browser has started the app for the extension. */
         private const val CONNECTED = "browser-connected"

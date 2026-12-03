@@ -466,18 +466,23 @@ private fun ColumnScope.BrowserStep(onOpened: () -> Unit) {
     )
     Spacer(Modifier.height(24.dp))
     val scheme = MaterialTheme.colorScheme
+    val firefoxInReview = rememberFirefoxInReview()
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant)) {
         listOf(
             Triple("Chrome", "And Edge, Brave and other browsers built on Chromium.", BrowserHost.CHROME_STORE),
-            Triple("Firefox", "Firefox 128 or newer.", BrowserHost.FIREFOX_STORE),
+            // until Firefox Add-ons lists it, nothing to get there
+            Triple("Firefox", if (firefoxInReview) "Waiting for Mozilla's review." else "Firefox 128 or newer.", BrowserHost.FIREFOX_STORE.takeUnless { firefoxInReview }),
         ).forEachIndexed { i, (name, detail, store) ->
             if (i > 0) Divider()
-            fun open() {
-                openInBrowser(store)
-                onOpened()
+            val open = store?.let {
+                {
+                    openInBrowser(it)
+                    onOpened()
+                }
             }
-            DictionaryRow(name = name, detail = detail, badge = null, onClick = ::open) {
-                Text("Get it ↗", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+            DictionaryRow(name = name, detail = detail, badge = null, onClick = open) {
+                if (open != null) Text("Get it ↗", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                else Text("In review", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
             }
         }
     }
