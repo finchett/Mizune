@@ -132,41 +132,31 @@ function welcome(): Child[] {
 function appStep(): Child[] {
   const looking = installed === null;
   const found = typeof installed === 'string';
-  const status = box(row(
+  const status = row(
     looking ? 'Looking for the Mizune app…' : found ? `Mizune ${installed} is on this computer` : 'The Mizune app isn’t on this computer',
     looking || found ? null : 'The extension looks words up itself and adds cards to Anki directly. You’ll set that up next.',
     !looking && !found && action('Check again', findApp),
-  ));
-  status.querySelector('.row')!.prepend(h('i', looking ? 'dot looking' : found ? 'dot on' : 'dot off'));
+  );
+  status.prepend(h('i', looking ? 'dot looking' : found ? 'dot on' : 'dot off'));
   const withApp = app !== undefined && app !== null;
   return [
     stepOf(),
     headline('With the app, or on its own'),
     body('Mizune works in the browser by itself. With the Mizune app installed, the extension can use the app’s dictionaries and Anki settings, so both look words up the same way.'),
     gap(),
-    status,
-    found && h('div', 'gap'),
-    found && box(
-      append(
-        row('Look up words and make cards with the app', withApp
-          ? 'With its dictionaries and Anki settings.'
-          : 'Off, the extension uses its own dictionaries and adds cards to Anki itself. You’ll set those up next.'),
-        toggle(settings.engine !== 'browser', async (on) => {
-          settings = await saveSettings({ engine: on ? 'auto' : 'browser' });
-          api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {});
-          await findApp();
-        }),
-      ),
-      // the player's settings are only the app's while the app answers lookups
-      withApp && append(
-        row('Share settings with the app', 'The player’s look, keys and peek language stay the same in both.'),
-        toggle(settings.syncWithApp, async (on) => {
-          settings = await saveSettings({ syncWithApp: on });
-          api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {});
-          read = await readPlayer(settings, app ?? undefined);
-          player = read.player;
-          draw();
-        }),
+    box(
+      status,
+      // one switch here for what the settings split in two: who looks words up and makes the
+      // cards, and whose player settings they are
+      found && append(
+      row('Use the Mizune app', withApp
+        ? 'Words are looked up and cards made with its dictionaries and Anki settings, and the player’s look and keys are the same in both.'
+        : 'The extension keeps its own dictionaries, Anki settings and player settings. You’ll set those up next.'),
+      toggle(settings.engine !== 'browser', async (on) => {
+        settings = await saveSettings(on ? { engine: 'auto', syncWithApp: true } : { engine: 'browser' });
+        api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {});
+        await findApp();
+      }),
       ),
     ),
     !looking && !found && h('div', 'small-note', 'Got the app since? Open it once, then check again. If it’s still not found, turn on Browser extension in its Settings, under General.'),
