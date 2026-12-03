@@ -168,6 +168,7 @@ api.tabs.onRemoved.addListener((tabId) => {
   tracksByTab.delete(tabId);
   showsByTab.delete(tabId);
   invoked.delete(tabId);
+  audioWanted.delete(tabId);
 });
 
 // ---- the toolbar button and its shortcut ---------------------------------------------------------
@@ -192,8 +193,38 @@ async function toggleTab(tabId: number): Promise<boolean> {
 api.commands.onCommand.addListener(async (command, tab) => {
   if (command !== 'toggle') return;
   const id = tab?.id ?? (await api.tabs.query({ active: true, currentWindow: true }))[0]?.id;
-  if (id != null) await toggleTab(id);
+  if (id == null) return;
+  // the shortcut lets the page record as the button does: a card waiting for its audio gets it, and Mizune stays on
+  if (audioWanted.has(id)) {
+    invoked.add(id);
+    recordWanted(id);
+  } else {
+    await toggleTab(id);
+  }
 });
+
+// ---- a card's audio, after the button's click (Chrome) -------------------------------------------
+
+/** Tabs with a card waiting for its audio, and its word: the button shows ♪ there till it's in. */
+const audioWanted = new Map<number, string>();
+
+function wantAudio(tabId: number, word: string) {
+  audioWanted.set(tabId, word);
+  api.action.setBadgeText({ tabId, text: '♪' }).catch(() => {});
+  api.action.setBadgeBackgroundColor?.({ tabId, color: '#507D71' })?.catch?.(() => {});
+}
+
+/** The click's let the page record: it does, and says when it's done (audioDone). */
+function recordWanted(tabId: number) {
+  api.tabs.sendMessage(tabId, { type: 'recordAudio' }).catch(() => {});
+}
+
+function audioDone(tabId: number, message: { ok: boolean; message: string; skipped?: boolean }) {
+  audioWanted.delete(tabId);
+  api.action.setBadgeText({ tabId, text: '' }).catch(() => {});
+  // the popup, if it's open on the tab, says how it went
+  api.runtime.sendMessage({ type: 'audioRecorded', tabId, ...message }).catch(() => {});
+}
 
 /** Every tab Mizune's playing in takes up changed settings. */
 async function settingsChanged() {
@@ -216,9 +247,22 @@ listen<ToBackground>((message, sender) => {
       return ask(message.message);
     case 'engine':
       return whichEngine();
-    case 'popupOpened':
+    case 'popupOpened': {
       invoked.add(message.tabId);
+      const word = audioWanted.get(message.tabId);
+      if (word) recordWanted(message.tabId);
+      return Promise.resolve({ ok: true, recording: word ?? null });
+    }
+    case 'audioWanted':
+      if (tabId != null) wantAudio(tabId, message.word);
       return Promise.resolve({ ok: true });
+    case 'audioDone':
+      if (tabId != null) audioDone(tabId, message);
+      return Promise.resolve({ ok: true });
+    case 'pinned':
+      return Promise.resolve((api.action as any).getUserSettings?.())
+        .then((s: any) => ({ pinned: typeof s?.isOnToolbar === 'boolean' ? s.isOnToolbar : null }))
+        .catch(() => ({ pinned: null }));
     case 'toggleTab':
       return toggleTab(message.tabId).then((ok) => ({ ok }));
     case 'settingsChanged':

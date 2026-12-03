@@ -2,11 +2,12 @@
 // video, looks words up in Mizune, and makes Anki cards with the line's audio and a picture.
 // Lines move as in the app (PlayerSession.kt): previous, next, replay, and stopping at a line's end.
 import { FrameCollector } from '../animated-webp';
-import { ANIMATION, api, blobBase64, isOff, Colors, Cue, DEFAULT_THEME, encodeStill, Entry, FoundShow, FoundTrack, Hello, isGecko, listen, LookupResult, meanLuma, mergeShow, PAGE, StillFormat, TabStatus, TabVideo, showHas, toBase64, ToBackground, ToContent } from '../shared';
+import { ANIMATION, api, blobBase64, isOff, Colors, Cue, DEFAULT_THEME, encodeStill, Entry, FoundShow, FoundTrack, Hello, isGecko, listen, LookupResult, meanLuma, mergeShow, PAGE, quietHelp, saveSettings, setQuietHelp, StillFormat, TabStatus, TabVideo, showHas, toBase64, ToBackground, ToContent } from '../shared';
 import { Controls, ICONS, LineStop } from './controls';
 import { Episodes } from './episodes';
 import { Menu, MenuItem } from './menu';
 import { actionFor, isTyping } from './keys';
+import * as help from './card-help';
 import { Overlay } from './overlay';
 import { Previews } from './previews';
 import { CARD_GAP, clampFraction, DEFAULT_FRACTION, Panel } from './panel';
@@ -333,6 +334,7 @@ class Session {
 
   stop() {
     this.on = false;
+    this.ankiWait?.stop();
     cancelAnimationFrame(this.frame);
     removeEventListener('keydown', this.onKeyDown, true);
     removeEventListener('keyup', this.onKeyUp, true);
@@ -1302,9 +1304,22 @@ class Session {
 
   // ---- cards --------------------------------------------------------------------------------
 
-  private async addCard(entry: Entry, from: Lookup | null = this.lookup, anyway = false) {
-    if (!this.hello || !from || this.busy) return;
-    if (!this.hello.anki) return this.cardStatus('Turn on Anki cards in Mizune’s settings first', 'failed');
+  /** Cards waiting for Anki to open (or let this browser in), and how to stop waiting. */
+  private ankiWait: { cards: (() => Promise<void>)[]; stop: () => void; more: () => void } | null = null;
+  /** A card in Anki without its audio, till the toolbar button's clicked and lets the page record (Chrome). */
+  private pendingAudio: { noteId: number; cue: Cue; card: Record<string, unknown>; word: string } | null = null;
+
+  private async addCard(entry: Entry, from: Lookup | null = this.lookup, anyway = false): Promise<void> {
+    if (!this.hello || !from) return;
+    const retry = () => this.addCard(entry, from, anyway);
+    // Anki's being waited for: this one goes in with the others once it's up
+    if (this.ankiWait) {
+      this.ankiWait.cards.push(retry);
+      this.ankiWait.more();
+      return;
+    }
+    if (this.busy) return;
+    if (!this.hello.anki) return this.cardProblem({ problem: 'cardsOff', message: '' }, entry.expression, {}, retry);
     const cue = this.primary?.cues[from.lineIndex];
     if (!cue) return;
     const card = {
@@ -1323,26 +1338,27 @@ class Session {
       this.cardStatus(`Adding ${entry.expression} to Anki…`, 'working');
       // a duplicate or a closed Anki shows before the line is played again for its audio
       const check = await host({ type: 'checkCard', ...card });
-      if (check?.type === 'duplicate') return this.duplicate(entry, from, cue, check);
+      if (check?.type === 'duplicate') return void this.duplicate(entry, from, cue, check);
+      if (check?.type === 'error' && check.problem) return this.cardProblem(check, entry.expression, card, retry);
       if (check?.type !== 'canAdd') return this.cardStatus(check?.message ?? 'Anki refused the card', 'failed');
       const media = await this.media(cue, { audio: check.audio, image: check.image });
-      if (media.needsClick) {
-        this.cardStatus(`To record the line, ${media.needsClick}, then add the card again`, 'failed');
-        return;
-      }
       const reply = await host({
         type: 'addCard', ...card,
         audio: media.audio ?? '', audioType: media.audioType ?? '', image: media.image ?? '', imageType: media.imageType ?? '',
       });
       if (reply?.type === 'added') {
         this.notes.set(noteKey(entry, cue.text), reply.noteId);
+        // in now, and its audio once the toolbar button lets the page record
+        if (media.needsClick) return void this.wantAudio(reply.noteId, cue, card, entry.expression);
         // the app says what the card's missing; the page knows why
         const message: string = reply.message;
         this.cardStatus(!media.note ? message
           : message.endsWith(')') ? `${message.slice(0, -1)}: ${media.note})`
           : `${message} (no audio: ${media.note})`, 'done');
       } else if (reply?.type === 'duplicate') {
-        this.duplicate(entry, from, cue, reply);
+        void this.duplicate(entry, from, cue, reply);
+      } else if (reply?.type === 'error' && reply.problem) {
+        this.cardProblem(reply, entry.expression, card, retry);
       } else {
         this.cardStatus(reply?.message ?? 'Anki refused the card', 'failed');
       }
@@ -1352,19 +1368,216 @@ class Session {
     }
   }
 
-  private duplicate(entry: Entry, from: Lookup, cue: Cue, reply: { noteId?: number; message: string }) {
-    if (reply.noteId) this.notes.set(noteKey(entry, cue.text), reply.noteId);
-    // asked over the video, where its button is
-    this.panel?.clearStatus();
-    this.overlay.notice(reply.message, { action: { label: 'Add anyway', run: () => this.addCard(entry, from, true) } });
+  private closeDialog = () => this.overlay.closePrompt();
+
+  /** Something the person can put right: a dialog saying how, and the card goes in once it is ([retry]). */
+  private cardProblem(reply: { problem: string; message: string }, word: string, card: Record<string, unknown>, retry: () => Promise<void>) {
+    this.overlay.closeNotice();
+    switch (reply.problem) {
+      case 'cardsOff':
+        return this.overlay.dialog(help.cardsOff(word, {
+          notNow: this.closeDialog,
+          turnOn: () => {
+            this.closeDialog();
+            void this.turnCardsOn(retry);
+          },
+        }));
+      case 'setup':
+        return this.overlay.dialog(help.setUp(reply.message, {
+          close: this.closeDialog,
+          open: () => {
+            this.closeDialog();
+            background({ type: 'openOptions' });
+          },
+        }));
+      case 'ankiNotAllowed':
+        return void this.askAnki(retry);
+      case 'ankiClosed':
+        return void this.waitForAnki(word, card, retry);
+      default:
+        this.cardStatus(reply.message, 'failed');
+    }
+  }
+
+  /** Cards on: the extension's own setting, or the app's, and then the card. */
+  private async turnCardsOn(retry: () => Promise<void>) {
+    if (this.hello?.local) {
+      await saveSettings({ anki: true });
+    } else {
+      const reply = await host({ type: 'enableCards' }).catch(() => null);
+      if (!reply?.enabled) return this.cardStatus('Turn on Anki cards in Mizune’s settings', 'failed');
+    }
+    await this.settingsChanged();
+    background({ type: 'settingsChanged' }).catch(() => {});
+    await retry();
+  }
+
+  /** AnkiConnect turned this browser away: Anki asks whether to let it in, and the card goes in if it does. */
+  private async askAnki(retry: () => Promise<void>) {
+    let cancelled = false;
+    this.overlay.dialog(help.notAllowed({
+      cancel: () => {
+        cancelled = true;
+        this.closeDialog();
+      },
+    }));
+    const reply = await host({ type: 'ankiPermission' }).catch(() => null);
+    if (cancelled || !this.on) return;
+    this.closeDialog();
+    if (reply?.granted) return retry();
+    this.overlay.dialog(help.refused({ close: this.closeDialog, again: () => void this.askAnki(retry) }));
   }
 
   /**
-   * What a card is doing, or how it went: in the panel's bottom row, or over the
-   * video while the panel's put away.
+   * Anki isn't answering. The app opens it; the extension on its own asks for it to be opened.
+   * Either way it waits, trying the card now and then, and adds it (and any added meanwhile)
+   * once Anki's up. A running Anki that still doesn't answer needs AnkiConnect.
    */
+  private async waitForAnki(word: string, card: Record<string, unknown>, retry: () => Promise<void>) {
+    let stopped = false;
+    const cancel = () => {
+      stopped = true;
+      this.ankiWait = null;
+      this.closeDialog();
+      this.overlay.closeNotice();
+    };
+    const wait = { cards: [retry], stop: cancel, more: () => {} };
+    this.ankiWait = wait;
+    const cancelButton = { label: 'Cancel', main: false, run: cancel };
+    const waiting = (text: string) => this.overlay.notice(text, { stay: true, spinner: true, action: cancelButton });
+    const quiet = (await quietHelp()).includes('ankiClosed');
+    const queued = () => (wait.cards.length > 1 ? `${wait.cards.length} cards` : word);
+    const ankiConnect = () => this.overlay.dialog(help.ankiConnect(word, { cancel }));
+    const askToOpen = () => (quiet
+      ? waiting(`Adding ${queued()} once Anki’s open`)
+      : this.overlay.dialog(help.ankiClosed(word, { quiet: (q) => void setQuietHelp('ankiClosed', q), cancel, setUp: ankiConnect })));
+    wait.more = () => {
+      if (!this.overlay.promptOpen) waiting(`Adding ${queued()} once Anki’s open`);
+    };
+
+    // the app starts Anki; on its own, the extension can't
+    const open = async (): Promise<string> =>
+      this.hello?.local ? 'unsupported' : (await host({ type: 'openAnki' }).catch(() => null))?.state ?? 'unsupported';
+    const state = await open();
+    if (stopped) return;
+    if (state === 'notFound') {
+      cancel();
+      return this.overlay.dialog(help.notFound({ close: this.closeDialog }));
+    }
+    if (state === 'opening') waiting('Opening Anki…');
+    else if (state === 'running') waiting('Waiting for Anki…');
+    else askToOpen();
+
+    const started = Date.now();
+    // a moment for Anki to start (or load its profile) before saying more
+    let said = state === 'unsupported';
+    while (!stopped) {
+      await sleep(1500);
+      if (stopped) return;
+      const probe = await host({ type: 'checkCard', ...card }).catch(() => null);
+      if (stopped) return;
+      if (probe?.problem !== 'ankiClosed') break;
+      const waited = Date.now() - started;
+      if (!said && waited > (state === 'opening' ? 45_000 : 10_000)) {
+        said = true;
+        if ((await open()) === 'running') ankiConnect();
+        else askToOpen();
+      }
+      if (waited > 5 * 60_000) {
+        cancel();
+        return this.cardStatus('Mizune stopped waiting for Anki', 'failed');
+      }
+    }
+    if (stopped) return;
+    this.ankiWait = null;
+    this.closeDialog();
+    this.overlay.closeNotice();
+    for (const next of wait.cards) await next();
+  }
+
+  private async duplicate(entry: Entry, from: Lookup, cue: Cue, reply: { noteId?: number; message: string }) {
+    if (reply.noteId) this.notes.set(noteKey(entry, cue.text), reply.noteId);
+    const anyway = () => void this.addCard(entry, from, true);
+    if ((await quietHelp()).includes('duplicate')) {
+      // asked over the video, where its button is
+      this.overlay.notice(reply.message, { action: { label: 'Add anyway', run: anyway } });
+      return;
+    }
+    this.overlay.closeNotice();
+    this.overlay.dialog(help.duplicate(entry.expression, {
+      quiet: (q) => void setQuietHelp('duplicate', q),
+      cancel: this.closeDialog,
+      anyway: () => {
+        this.closeDialog();
+        anyway();
+      },
+    }));
+  }
+
+  /**
+   * The card's in without its audio: Chrome lets the page record the tab once the toolbar
+   * button's been clicked there. The button shows ♪ till then, and its click records the line.
+   */
+  private async wantAudio(noteId: number, cue: Cue, card: Record<string, unknown>, word: string) {
+    this.pendingAudio = { noteId, cue, card, word };
+    background({ type: 'audioWanted', word }).catch(() => {});
+    if ((await quietHelp()).includes('audioClick')) {
+      this.overlay.notice(`Added ${word} · click Mizune’s button for its audio`, { long: true });
+      return;
+    }
+    const pinned = (await background({ type: 'pinned' }).catch(() => null))?.pinned !== false;
+    const show = (fullscreen: boolean) => {
+      if (this.pendingAudio?.noteId !== noteId) return;
+      this.overlay.closeNotice();
+      this.overlay.dialog(help.audioClick(word, {
+        pinned,
+        fullscreen,
+        quiet: (q) => void setQuietHelp('audioClick', q),
+        skip: () => {
+          this.closeDialog();
+          this.pendingAudio = null;
+          background({ type: 'audioDone', ok: false, message: '', skipped: true }).catch(() => {});
+        },
+        leaveFullscreen: () => {
+          document.exitFullscreen().then(() => show(false), () => {});
+        },
+      }));
+    };
+    show(!!document.fullscreenElement);
+  }
+
+  get wantsAudio() {
+    return !!this.pendingAudio;
+  }
+
+  /** The toolbar button was clicked: the waiting card's line is recorded, and its audio goes in. */
+  async recordAudio() {
+    const pending = this.pendingAudio;
+    if (!pending) return;
+    this.pendingAudio = null;
+    this.closeDialog();
+    await until(() => !this.busy, 30_000);
+    this.busy = true;
+    let ok = false, message: string;
+    try {
+      this.cardStatus(`Recording ${pending.word}’s line…`, 'working');
+      const media = await this.media(pending.cue, { audio: true, image: false });
+      if (media.audio) {
+        const reply = await host({ type: 'addAudio', ...pending.card, noteId: pending.noteId, audio: media.audio, audioType: media.audioType ?? '' });
+        ok = reply?.type === 'audioAdded' && !!reply.added;
+        message = reply?.message ?? 'Anki refused the audio';
+      } else {
+        message = media.needsClick ? 'Chrome didn’t let Mizune record the line' : `No audio: ${media.note ?? 'nothing was recorded'}`;
+      }
+    } finally {
+      this.busy = false;
+    }
+    this.cardStatus(message, ok ? 'done' : 'failed');
+    background({ type: 'audioDone', ok, message }).catch(() => {});
+  }
+
+  /** What a card is doing, or how it went, over the video: with the panel out too, so nothing in it moves. */
   private cardStatus(text: string, state: 'working' | 'done' | 'failed') {
-    if (this.panelOut) return this.panel!.setStatus(text, state);
     this.overlay.notice(text, { error: state === 'failed', stay: state === 'working' });
   }
 
@@ -1425,7 +1638,7 @@ class Session {
     } catch (e) {
       // the picture as it was, if it was only the picture being filmed
       if (!wanted.audio) return { image, imageType };
-      if (e instanceof NoAudio) return e.needsClick ? { needsClick: e.message } : { image, imageType, note: e.message };
+      if (e instanceof NoAudio) return e.needsClick ? { image, imageType, needsClick: e.message } : { image, imageType, note: e.message };
       return { image, imageType, note: String((e as Error)?.message ?? e) };
     } finally {
       stopFilming();
@@ -1557,6 +1770,8 @@ function indexAt(cues: Cue[], time: number): number {
   return found;
 }
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 function until(done: () => boolean, timeoutMs: number): Promise<void> {
   const deadline = performance.now() + timeoutMs;
   return new Promise((resolve) => {
@@ -1606,6 +1821,11 @@ if (!window.__mizuneContent) {
       // only the frame with the video answers; the first answer wins
       if (!largestVideo()) return undefined;
       return offRead.then(() => (off ? { ok: false } : session.toggle().then(() => ({ ok: true }))));
+    }
+    if (message.type === 'recordAudio') {
+      // the frame with the card waiting answers
+      if (!session.running || !session.wantsAudio) return undefined;
+      return session.recordAudio().then(() => ({ ok: true }));
     }
     if (message.type === 'status') {
       if (!largestVideo()) return undefined;

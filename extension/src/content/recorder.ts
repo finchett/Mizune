@@ -1,6 +1,7 @@
 // Recording the line for a card's audio. Chrome records the whole tab, from the background
-// (background.ts and offscreen.ts). Firefox can't, so there the video element's own sound is
-// recorded, which works for video without DRM: Netflix won't give it up.
+// (background.ts and offscreen.ts), once the toolbar button's been clicked on it; till then, and
+// in Firefox, which can't record the tab, the video element's own sound is recorded, which
+// works for video without DRM (YouTube): Netflix won't give it up.
 import { api, blobBase64, isGecko, TabVideo, ToBackground } from '../shared';
 
 export interface Recording {
@@ -30,7 +31,17 @@ export async function startRecording(video: HTMLVideoElement, tabVideo?: TabVide
   if (isGecko) return startElementRecording(video);
   const started: any = await send({ type: 'recordStart', video: tabVideo });
   if (started?.type === 'error') {
-    if (started.message === 'needsClick') throw new NoAudio("click Mizune's toolbar button once on this tab so it can record", true);
+    if (started.message === 'needsClick') {
+      // without the button's say-so: the video itself, if it lets itself be recorded
+      if (!tabVideo && !video.mediaKeys) {
+        try {
+          return await startElementRecording(video);
+        } catch {
+          // as if it had been asked for the tab
+        }
+      }
+      throw new NoAudio("click Mizune's toolbar button once on this tab so it can record", true);
+    }
     throw new NoAudio(started.message);
   }
   return {

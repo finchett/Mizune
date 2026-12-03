@@ -32,6 +32,25 @@ export interface PromptButton {
   run?: () => void;
 }
 
+/** A dialog about a card: what's wrong, how to put it right, and what it's waiting for meanwhile. */
+export interface DialogSpec {
+  title: string;
+  body: string;
+  /** A line with a spinner under the body: what it's waiting for. */
+  waiting?: string;
+  /** Something to copy, such as an add-on's code. */
+  code?: { label: string; value: string };
+  /** The steps "Show me how" opens to, each words or words and a picture. */
+  steps?: (string | Node | (string | Node)[])[];
+  /** "Don't show this again", which calls this as it's ticked or unticked. */
+  quiet?: (quiet: boolean) => void;
+  /** Hung at the top right, under the browser's toolbar, rather than in the middle. */
+  corner?: boolean;
+  /** With [corner]: how far from its right edge its arrow points up. */
+  arrow?: number;
+  buttons: PromptButton[];
+}
+
 export const POPUP_MESSAGES = {
   noDictionaries: 'No dictionaries yet. Import a Yomitan dictionary in Mizune, under Settings › Dictionaries.',
   noLocalDictionaries: 'No dictionaries yet. Add one in the extension’s options.',
@@ -299,9 +318,10 @@ export class Overlay {
 
   /**
    * Says what a key or a card just did, as the app's notice: it fades in, stays a moment and fades
-   * away. An error stays to be read, and one with a button for long enough to press it.
+   * away. An error stays to be read, and one with a button for long enough to press it. With
+   * [spinner], it's something still going on.
    */
-  notice(text: string, options: { error?: boolean; action?: PromptButton; stay?: boolean } = {}) {
+  notice(text: string, options: { error?: boolean; action?: PromptButton; stay?: boolean; spinner?: boolean; long?: boolean } = {}) {
     clearTimeout(this.noticeTimer);
     if (this.noticeEl.hidden) {
       // from nothing, so it has something to fade in from
@@ -312,8 +332,9 @@ export class Overlay {
     this.noticeEl.classList.remove('fading');
     this.noticeEl.classList.toggle('error', !!options.error);
     this.noticeEl.replaceChildren(h('span', undefined, text));
+    if (options.spinner) this.noticeEl.prepend(h('span', 'spin'));
     if (options.action) {
-      const button = h('button', undefined, options.action.label);
+      const button = h('button', options.action.main === false ? 'plain' : undefined, options.action.label);
       button.addEventListener('click', () => {
         this.noticeEl.hidden = true;
         options.action!.run?.();
@@ -324,7 +345,7 @@ export class Overlay {
     this.noticeTimer = window.setTimeout(() => {
       this.noticeEl.classList.add('fading');
       this.noticeTimer = window.setTimeout(() => (this.noticeEl.hidden = true), MOTION.noticeOut);
-    }, options.action ? 7000 : options.error ? 4000 : MOTION.noticeStays);
+    }, options.action || options.long ? 7000 : options.error ? 4000 : MOTION.noticeStays);
   }
 
   prompt(title: string, body: string, buttons: PromptButton[], chooseFile = false) {
@@ -358,11 +379,93 @@ export class Overlay {
       }
     }
     this.promptEl.replaceChildren(heading, text, row);
+    this.promptEl.classList.remove('toolbar-side');
+    this.promptEl.style.left = this.promptEl.style.top = '';
     this.promptEl.hidden = false;
+  }
+
+  /** Puts the notice away now, if it's the one saying [text] (or any, without [text]). */
+  closeNotice(text?: string) {
+    if (text != null && this.noticeEl.textContent !== text && !this.noticeEl.textContent?.startsWith(text)) return;
+    clearTimeout(this.noticeTimer);
+    this.noticeEl.hidden = true;
   }
 
   closePrompt() {
     this.promptEl.hidden = true;
+    this.promptEl.classList.remove('toolbar-side');
+    this.promptEl.style.left = this.promptEl.style.top = '';
+  }
+
+  get promptOpen() {
+    return !this.promptEl.hidden;
+  }
+
+  /** A card's dialog ([DialogSpec]), in the prompt's place; it grows to fit, and never scrolls. */
+  dialog(spec: DialogSpec) {
+    const parts: Node[] = [h('h2', undefined, spec.title), h('p', undefined, spec.body)];
+    if (spec.code) {
+      const code = h('div', 'code');
+      const copy = h('button', undefined, 'Copy');
+      copy.addEventListener('click', () => {
+        navigator.clipboard.writeText(spec.code!.value).then(() => (copy.textContent = 'Copied'), () => {});
+      });
+      code.append(h('span', 'label', spec.code.label), h('span', 'value', spec.code.value), copy);
+      parts.push(code);
+    }
+    if (spec.waiting) {
+      const waiting = h('div', 'waiting');
+      waiting.append(h('span', 'spin'), h('span', undefined, spec.waiting));
+      parts.push(waiting);
+    }
+    if (spec.steps?.length) {
+      const how = h('details', 'how');
+      const list = h('ol');
+      for (const step of spec.steps) {
+        const item = h('li');
+        const words = h('div');
+        words.append(...(Array.isArray(step) ? step : [step]));
+        item.append(words);
+        list.append(item);
+      }
+      how.append(h('summary', undefined, 'Show me how'), list);
+      parts.push(how);
+    }
+    const row = h('div', 'buttons');
+    if (spec.quiet) {
+      const label = h('label', 'tick');
+      const box = h('input');
+      box.type = 'checkbox';
+      box.addEventListener('change', () => spec.quiet!(box.checked));
+      label.append(box, 'Don’t show this again');
+      row.append(label);
+    }
+    for (const b of spec.buttons) {
+      if (b.href) {
+        const a = h('a', b.main ? 'button main' : 'button', b.label);
+        a.href = b.href;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        if (b.run) a.addEventListener('click', () => b.run!());
+        row.append(a);
+      } else {
+        const button = h('button', b.main ? 'main' : undefined, b.label);
+        button.addEventListener('click', () => b.run?.());
+        row.append(button);
+      }
+    }
+    parts.push(row);
+    this.promptEl.replaceChildren(...parts);
+    this.promptEl.classList.toggle('toolbar-side', !!spec.corner);
+    this.promptEl.style.left = this.promptEl.style.top = '';
+    this.promptEl.hidden = false;
+    this.promptEl.style.setProperty('--arrow', `${spec.arrow ?? 36}px`);
+    if (spec.corner) {
+      // the window's top right, wherever the overlay is
+      const box = this.root.getBoundingClientRect();
+      this.promptEl.style.left = `${px(Math.max(8, innerWidth - 14 - 340) - box.left)}px`;
+      this.promptEl.style.top = `${px(10 - box.top)}px`;
+    }
   }
 
   showDrop(on: boolean) {

@@ -29,6 +29,8 @@ function reveal() {
   if (!document.body.classList.contains('waiting')) return;
   document.documentElement.style.height = '';
   document.body.classList.remove('waiting');
+  // the short confirmation's height isn't the popup's own
+  if (document.body.classList.contains('confirming')) return;
   try {
     localStorage.setItem(HEIGHT, String(drawnHeight()));
   } catch {
@@ -280,6 +282,30 @@ function drawState() {
   $('power').replaceChildren(power);
 }
 
+// ---- a card's audio -------------------------------------------------------------------------------
+
+/**
+ * The click was for a card waiting for its audio (Chrome): only that, while the page records the
+ * line, then the popup closes itself. If it didn't work, it says why and becomes the popup.
+ */
+function confirmRecording(word: string, tabId: number) {
+  document.body.classList.add('confirming');
+  const mark = h('span', 'spin');
+  const text = h('span', undefined, `Recording ${word}’s line…`);
+  const box = h('div', 'card confirm');
+  box.append(mark, text);
+  document.querySelector('header')!.after(box);
+  reveal();
+  api.runtime.onMessage.addListener((message: any) => {
+    if (message?.type !== 'audioRecorded' || message.tabId !== tabId || message.skipped) return;
+    mark.className = message.ok ? 'mark done' : 'mark failed';
+    mark.textContent = message.ok ? '✓' : '!';
+    text.textContent = message.ok ? `Added the audio to ${word}` : message.message || 'There’s no audio';
+    if (message.ok) setTimeout(() => window.close(), 1200);
+    else setTimeout(() => document.body.classList.remove('confirming'), 2500);
+  });
+}
+
 // ---- starting ------------------------------------------------------------------------------------
 
 async function start() {
@@ -292,7 +318,12 @@ async function start() {
   drawTheme(read);
   [tab] = await api.tabs.query({ active: true, currentWindow: true });
   // the popup opening counts as the button's click there, which lets Mizune record its audio
-  if (tab?.id != null) api.runtime.sendMessage({ type: 'popupOpened', tabId: tab.id }).catch(() => {});
+  if (tab?.id != null) {
+    const tabId = tab.id;
+    api.runtime.sendMessage({ type: 'popupOpened', tabId }).then((opened: any) => {
+      if (opened?.recording) confirmRecording(opened.recording, tabId);
+    }, () => {});
+  }
   // what's in the tab, while the app's asked
   const looked = refresh();
   const [version, answer] = await Promise.all([

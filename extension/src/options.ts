@@ -10,7 +10,7 @@ import {
   ANKI_CONNECTING, AnkiState, askAnki, BUILT_IN, builtInInstalled, CatalogEntry, connectAnki as connect, Dictionary, DOWNLOAD_ORIGINS, downloadZip,
   engine as askOwnEngine, importDictionary, installBuiltIn, LANGUAGES, SENTENCES_DECK_URL, SENTENCES_SOURCE_URL, themePicker as picker,
 } from './setup';
-import { api, DEFAULT_SETTINGS, loadSettings, saveSettings, Settings } from './shared';
+import { api, DEFAULT_SETTINGS, loadSettings, QuietHelp, quietHelp, saveSettings, Settings, showAllHelp } from './shared';
 import { siteLogo, WATCH_SITES } from './sites';
 import { setUsageOn, USAGE_DETAIL, usageOn } from './usage';
 import { PEEKS, Preview, preview } from './previews';
@@ -727,11 +727,26 @@ function noteTypeSource(inCollection: boolean): HTMLElement {
 
 const seconds = (value: number) => `${value} s`;
 
+/** The card dialogs hidden with "Don't show this again". */
+let quiet: QuietHelp[] = [];
+
+/** The hidden card dialogs back, while any are. */
+function helpSection(): Child {
+  if (!quiet.length) return null;
+  const which = quiet.length === 1 ? 'one of the dialogs' : `${quiet.length} of the dialogs`;
+  return section('Help with cards', null, card(row('Card help', `You’ve hidden ${which} that explain what a card needs`,
+    smallButton('Show them again', async () => {
+      await showAllHelp();
+      quiet = [];
+      render();
+    }))));
+}
+
 function ankiPane(): Child[] {
   if (app !== undefined) {
     return [section('Anki cards', null,
       card(row('From the Mizune app', 'Cards are made by the app, with its own Anki settings. Change them in its settings'))),
-    ];
+    helpSection()];
   }
   const on = settings.anki;
   const failed = on && anki && !anki.connected && anki.status !== 'Connecting…';
@@ -749,7 +764,7 @@ function ankiPane(): Child[] {
       failed && !anki!.refused && below('Cards are added through Anki, so it has to be open, with the AnkiConnect add-on (code 2055492159, under Tools › Add-ons › Get Add-ons).'),
     ),
   ];
-  if (!on || !anki?.connected) return out;
+  if (!on || !anki?.connected) return [...out, helpSection()];
   const { decks, noteTypes } = anki;
   out.push(
     section('Cards', null, card(
@@ -793,7 +808,7 @@ function ankiPane(): Child[] {
         select(`${settings.imageHeight} px`, HEIGHTS.map((px) => `${px} px`), (i) => changeAnki({ imageHeight: HEIGHTS[i] }), 100)),
     )),
   );
-  return out;
+  return [...out, helpSection()];
 }
 
 const PADDINGS = [0, 0.15, 0.3, 0.5, 0.75];
@@ -1047,6 +1062,7 @@ async function start() {
   $('version').textContent = `Version ${api.runtime.getManifest().version}`;
   const stored = (await api.storage.local.get(['tutorialSeen', 'view'])) as { tutorialSeen?: boolean; view?: { fill?: boolean; rounded?: boolean } };
   tutorialSeen = !!stored.tutorialSeen;
+  quiet = await quietHelp();
   fill = !!stored.view?.fill;
   rounded = !!stored.view?.rounded;
   render();

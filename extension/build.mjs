@@ -122,6 +122,8 @@ async function build(target) {
     nodePaths: [join(here, 'node_modules')],
     define: analytics,
     plugins: [steadyKotlin],
+    // the toolbar button's icon, drawn in the page's dialogs, which can't load the extension's files
+    loader: { '.png': 'dataurl' },
   };
   const builds = [
     {

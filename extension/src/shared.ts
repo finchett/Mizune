@@ -369,10 +369,37 @@ export type ToBackground =
   | { type: 'popupOpened'; tabId: number }
   | { type: 'toggleTab'; tabId: number }
   /** The player's settings changed: the tabs playing take them up. */
-  | { type: 'settingsChanged' };
+  | { type: 'settingsChanged' }
+  /** A card of [word] went in without its audio: the toolbar button's click will let the page record it (Chrome). */
+  | { type: 'audioWanted'; word: string }
+  /** The audio's in, or not ([ok]), or it's been let go ([skipped]): the button's badge goes. */
+  | { type: 'audioDone'; ok: boolean; message: string; skipped?: boolean }
+  /** Whether Mizune's button is out on the toolbar, where the browser can say. */
+  | { type: 'pinned' };
 
 /** Messages from the background script to the page's frames. */
-export type ToContent = { type: 'toggle' } | { type: 'tracksChanged' } | { type: 'showsChanged' } | { type: 'status' } | { type: 'settingsChanged' };
+export type ToContent = { type: 'toggle' } | { type: 'tracksChanged' } | { type: 'showsChanged' } | { type: 'status' } | { type: 'settingsChanged' }
+  /** The toolbar button was clicked: the card waiting for its audio can have it recorded now. */
+  | { type: 'recordAudio' };
+
+/**
+ * The card dialogs hidden with "Don't show this again", which show as a notice instead:
+ * "ankiClosed", "audioClick", "duplicate". Kept apart from the settings, which the app can share.
+ */
+export type QuietHelp = 'ankiClosed' | 'audioClick' | 'duplicate';
+
+export async function quietHelp(): Promise<QuietHelp[]> {
+  return ((await api.storage.local.get('quietHelp').catch(() => ({}))) as { quietHelp?: QuietHelp[] }).quietHelp ?? [];
+}
+
+export async function setQuietHelp(kind: QuietHelp, quiet: boolean) {
+  const now = (await quietHelp()).filter((k) => k !== kind);
+  await api.storage.local.set({ quietHelp: quiet ? [...now, kind] : now });
+}
+
+export async function showAllHelp() {
+  await api.storage.local.set({ quietHelp: [] });
+}
 
 /** What Mizune's doing in a tab, for the toolbar's popup: answered by the frame with the video. */
 export interface TabStatus {
