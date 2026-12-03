@@ -142,39 +142,58 @@ private const val CSS = """
   color: var(--muted);
 }
 
+/*
+ * Anki's hint: a link that hides itself when clicked and shows the translation after it. Here
+ * both always take up the same place, so the box is as tall as the translation will be and
+ * showing it moves nothing; whichever Anki has hidden is only made invisible.
+ */
 .translation {
+  display: grid;
   margin-top: 10px;
   text-align: center;
   color: var(--muted);
 }
 
-/* Anki's hint link, as a quiet box until it's clicked */
-.translation a.hint {
-  display: block;
-  transition: border-color 0.2s ease, background-color 0.2s ease;
-  font-size: 0;
-  text-decoration: none;
-  border: 1px dashed var(--line);
+.translation > .hint {
+  grid-area: 1 / 1;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
   border-radius: var(--radius);
   padding: 8px 12px;
 }
 
-.translation a.hint::after {
+.translation > .hint[style*="none"] {
+  visibility: hidden;
+}
+
+/* a quiet box until it's clicked */
+.translation > a.hint {
+  font-size: 0;
+  text-decoration: none;
+  border: 1px dashed var(--line);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.translation > a.hint::after {
   content: "Show translation";
   font-size: 14px;
   color: var(--muted);
   transition: color 0.2s ease;
 }
 
-.translation a.hint:hover { border-color: var(--link); background: var(--panel); }
+.translation > a.hint:hover { border-color: var(--link); background: var(--panel); }
+.translation > a.hint:hover::after { color: var(--link); }
 
 /* the translation, once shown, rises in where the box was */
-.translation div.hint {
-  padding: 8px 12px;
+.translation > div.hint {
   color: var(--text);
+}
+
+.translation > div.hint:not([style*="none"]) {
   animation: mz-rise 0.3s ease-out both;
 }
-.translation a.hint:hover::after { color: var(--link); }
 
 hr {
   border: 0;
