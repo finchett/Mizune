@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.mizune.anki.AnkiBackend
 import app.mizune.anki.AnkiException
+import app.mizune.anki.AnkiUnreachable
+import app.mizune.browser.ExtensionEngine.AnkiStart
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardMedia
 import app.mizune.anki.CardTarget
@@ -64,6 +66,8 @@ class AnkiCards(
     private val logError: (String, Throwable) -> Unit,
     /** Whether the app shows [duplicate] for the user to answer; otherwise a card Anki has is just refused. */
     private val asksAboutDuplicates: Boolean = false,
+    /** Starts Anki when a card finds it closed, where the app can (on a computer). */
+    private val startAnki: (() -> AnkiStart)? = null,
 ) {
     sealed class Status(val message: String) {
         class Working(message: String) : Status(message)
@@ -128,7 +132,7 @@ class AnkiCards(
                 clearJob?.cancel()
                 _status.value = Status.Working(working)
                 _status.value = try {
-                    Status.Done(work())
+                    Status.Done(withAnkiOpen(work))
                 } catch (e: AnkiException) {
                     Status.Failed(e.message ?: "Anki refused the card")
                 } catch (e: Exception) {
@@ -140,6 +144,35 @@ class AnkiCards(
                     _status.value = null
                 }
             }
+        }
+    }
+
+    /** [work], and if Anki isn't running, again once [startAnki] has started it and it answers. */
+    private suspend fun withAnkiOpen(work: () -> String): String {
+        try {
+            return work()
+        } catch (e: AnkiUnreachable) {
+            val start = startAnki ?: throw e
+            val state = start()
+            when (state) {
+                AnkiStart.NotFound -> throw AnkiException("Mizune couldn't find Anki to open. It's free from apps.ankiweb.net")
+                AnkiStart.Unsupported -> throw e
+                else -> Unit
+            }
+            // Anki takes a while to start; a running one that doesn't answer may be loading its profile
+            _status.value = Status.Working(if (state == AnkiStart.Opening) "Opening Anki…" else "Waiting for Anki…")
+            val until = System.currentTimeMillis() + if (state == AnkiStart.Opening) 60_000 else 15_000
+            while (System.currentTimeMillis() < until) {
+                delay(1_500)
+                try {
+                    return work()
+                } catch (_: AnkiUnreachable) {
+                }
+            }
+            throw AnkiException(
+                if (start() == AnkiStart.Running) "Anki's open, but AnkiConnect isn't answering. Is the add-on installed?"
+                else "Anki didn't open",
+            )
         }
     }
 

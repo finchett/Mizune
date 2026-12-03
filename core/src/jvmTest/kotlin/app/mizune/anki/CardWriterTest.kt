@@ -24,6 +24,9 @@ class CardWriterTest {
         override fun addNote(deck: String, noteType: String, fields: Map<String, String>, tags: List<String>, allowDuplicate: Boolean): Long =
             (notes.size + 1L).also { notes[it] = fields }
         override fun deleteNotes(ids: List<Long>) { ids.forEach(notes::remove) }
+        override fun updateFields(noteId: Long, fields: Map<String, String>) {
+            notes[noteId] = notes.getValue(noteId) + fields
+        }
     }
 
     private val word = MinedWord(
@@ -62,6 +65,18 @@ class CardWriterTest {
 
         writer.remove(added.noteId)
         assertTrue(anki.notes.isEmpty())
+    }
+
+    @Test fun addsTheAudioToACardThatWentInWithoutIt() {
+        val anki = FakeAnki()
+        val writer = CardWriter(anki)
+        val added = writer.add(word, target, Media(audioWorks = false))
+        val before = anki.notes.getValue(added.noteId)
+        assertTrue(writer.addAudio(added.noteId, word, target, Media(audioWorks = true)))
+        val after = anki.notes.getValue(added.noteId)
+        assertEquals("[sound:Show_01_00m10s000ms_00m12s000ms.ogg]", after["SentAudio"])
+        assertEquals("only the audio changes", before - "SentAudio", after - "SentAudio")
+        assertTrue("no audio, nothing changed", !writer.addAudio(added.noteId, word, target, Media(audioWorks = false)))
     }
 
     @Test fun addsTheDuplicateWhenAllowed() {

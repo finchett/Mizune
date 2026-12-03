@@ -38,6 +38,7 @@ class BrowserHost(
     private val settings: () -> Settings = { Settings() },
     private val anki: (Settings) -> AnkiBackend = { AnkiConnect(it.ankiUrl) },
     private val media: (Settings, Attachments) -> CardMedia = { s, a -> BrowserMedia(s, a, File(AppDirs.cache, "browser")) },
+    private val openAnki: () -> ExtensionEngine.AnkiStart = AnkiLauncher::open,
 ) {
     private val database = DictionaryDatabase { JdbcSql("jdbc:sqlite:" + File(dataDir, "dictionaries.db").path) }
 
@@ -50,6 +51,12 @@ class BrowserHost(
         override fun cardTarget() = s.cardTarget()
         override fun anki() = anki(s)
         override fun media(attachments: Attachments) = media(s, attachments)
+        override fun openAnki() = this@BrowserHost.openAnki()
+        override fun enableCards(): Boolean {
+            s.updateAnkiEnabled(true)
+            runCatching { java.util.prefs.Preferences.userRoot().flush() }
+            return true
+        }
         override fun hello() = mapOf(
             "version" to APP_VERSION,
             "theme" to mapOf(

@@ -40,10 +40,13 @@ class BrowserHostTest {
     private class FakeAnki : AnkiBackend {
         val notes = mutableMapOf<Long, Map<String, String>>()
         val media = mutableListOf<String>()
+        /** Anki closed: nothing answers. */
+        var closed = false
         override fun noteTypes() = listOf("Japanese sentences+")
         override fun fieldNames(noteType: String) = CardFormats.JapaneseSentencesPlus.fields.keys.toList()
-        override fun decks() = listOf("Mining")
+        override fun decks() = if (closed) throw app.mizune.anki.AnkiUnreachable() else listOf("Mining")
         override fun findNotes(deck: String, field: String, value: String) = notes.filterValues { it[field] == value }.keys.toList()
+        override fun updateFields(noteId: Long, fields: Map<String, String>) { notes[noteId] = notes.getValue(noteId) + fields }
         override fun storeMedia(name: String, data: ByteArray): String = name.also { media += it }
         override fun addNote(deck: String, noteType: String, fields: Map<String, String>, tags: List<String>, allowDuplicate: Boolean): Long =
             (notes.size + 1L).also { notes[it] = fields }
@@ -76,8 +79,11 @@ class BrowserHostTest {
             settings = { Settings(node) },
             anki = { anki },
             media = { _, attachments -> media.also { it.audio = attachments.audio } },
+            openAnki = { opened++; app.mizune.browser.ExtensionEngine.AnkiStart.Opening },
         )
     }
+
+    private var opened = 0
 
     private fun dictionary(): ByteArray {
         val out = ByteArrayOutputStream()
@@ -252,4 +258,45 @@ class BrowserHostTest {
         app.mizune.dictionary.TermEntry("駅", "えき", 1, emptyList(), emptyList(), emptyList(), emptyList()),
         null, "Made-up Show", 0.0, 1.0,
     )
+
+    private fun cardMessage(type: String) = JSONObject().put("type", type)
+        .put("line", JSONObject().put("text", "駅まで食べさせられなかった").put("start", 12.0).put("end", 14.5))
+        .put("start", 3).put("expression", "食べる").put("reading", "たべる")
+        .put("title", "Made-up Show: Episode 1")
+
+    @Test fun addsTheAudioOnceTheCardIsIn() {
+        val host = host()
+        val added = host.handle(cardMessage("addCard"))
+        assertEquals("added", added.getString("type"))
+        val noteId = added.getLong("noteId")
+        // as a card added before the toolbar button let the page record
+        anki.notes[noteId] = anki.notes.getValue(noteId) + ("SentAudio" to "")
+
+        val reply = host.handle(cardMessage("addAudio").put("noteId", noteId)
+            .put("audio", Base64.getEncoder().encodeToString(byteArrayOf(4, 5))).put("audioType", "audio/webm"))
+        assertEquals("audioAdded", reply.getString("type"))
+        assertTrue(reply.getBoolean("added"))
+        assertTrue(anki.notes.getValue(noteId).getValue("SentAudio").startsWith("[sound:"))
+    }
+
+    @Test fun saysWhatsWrongSoThePageCanHelp() {
+        val off = host(ankiOn = false)
+        assertEquals("cardsOff", off.handle(cardMessage("checkCard")).getString("problem"))
+
+        val host = host()
+        anki.closed = true
+        val closed = host.handle(cardMessage("checkCard"))
+        assertEquals("error", closed.getString("type"))
+        assertEquals("ankiClosed", closed.getString("problem"))
+        assertEquals("opening", host.handle(JSONObject().put("type", "openAnki")).getString("state"))
+        assertEquals(1, opened)
+        anki.closed = false
+        assertEquals("canAdd", host.handle(cardMessage("checkCard")).getString("type"))
+    }
+
+    @Test fun turnsCardsOnFromTheDialog() {
+        val host = host(ankiOn = false)
+        assertTrue(host.handle(JSONObject().put("type", "enableCards")).getBoolean("enabled"))
+        assertTrue(Settings(node).ankiEnabled)
+    }
 }

@@ -39,6 +39,7 @@ class DesktopApp(
         mediaDir = File(cacheDir, "anki"),
         logError = ::logError,
         asksAboutDuplicates = true,
+        startAnki = AnkiLauncher::open,
     )
     /** Where the settings' card preview puts a card's pages and Anki's media for the system's web engine. */
     internal val cardPreviewDir = File(cacheDir, "card-preview")

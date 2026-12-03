@@ -2,6 +2,8 @@ package app.mizune.browser
 
 import app.mizune.anki.AnkiBackend
 import app.mizune.anki.AnkiException
+import app.mizune.anki.AnkiNotAllowed
+import app.mizune.anki.AnkiUnreachable
 import app.mizune.anki.CardMedia
 import app.mizune.anki.CardSource
 import app.mizune.anki.CardTarget
@@ -56,6 +58,25 @@ class ExtensionEngine(
 
         /** The rest of what "hello" says: version, theme, keys and the player settings. */
         fun hello(): Map<String, Any?>
+
+        /** Starts Anki, where this runtime can: the app can, the extension on its own can't. */
+        fun openAnki(): AnkiStart = AnkiStart.Unsupported
+
+        /** Turns Anki cards on, from the dialog that says they're off; false if it can't here. */
+        fun enableCards(): Boolean = false
+    }
+
+    /** What [Setup.openAnki] did, as the page is told it ("opening", "notFound"…). */
+    enum class AnkiStart(val wire: String) {
+        /** Anki's starting: AnkiConnect should answer once it's up. */
+        Opening("opening"),
+
+        /** Anki's running already, so if nothing answers, it's AnkiConnect that's missing. */
+        Running("running"),
+
+        /** No Anki where it's usually installed. */
+        NotFound("notFound"),
+        Unsupported("unsupported"),
     }
 
     /** What the page sent for a card: the line's audio as the browser recorded it, and a still. */
@@ -84,6 +105,9 @@ class ExtensionEngine(
         "checkCard" -> checkCard(message, setup(message))
         "addCard" -> addCard(message, setup(message))
         "removeCard" -> removeCard(message["noteId"].long() ?: 0, setup(message))
+        "addAudio" -> addAudio(message, setup(message))
+        "openAnki" -> jsonOf("type" to "openAnki", "state" to setup(message).openAnki().wire)
+        "enableCards" -> jsonOf("type" to "enableCards", "enabled" to setup(message).enableCards())
         else -> failure("Mizune doesn't know \"$type\"; it may need updating")
     }
 
@@ -151,11 +175,13 @@ class ExtensionEngine(
 
     /** The [Card] the message names; throws [Refused] with the failure to answer with. */
     private fun card(message: JsonObject, setup: Setup): Card {
-        if (!setup.ankiEnabled) throw Refused(failure("Turn on Anki cards in Mizune's settings first"))
+        if (!setup.ankiEnabled) throw Refused(failure("Turn on Anki cards in Mizune's settings first", "cardsOff"))
         val target = try {
             setup.cardTarget().let { if (message["anyway"].boolean() == true) it.copy(allowDuplicates = true) else it }
         } catch (e: AnkiException) {
-            throw Refused(failure(e.message ?: "Anki isn't set up in Mizune yet"))
+            // reaching Anki for the note type's fields: said as the card's own would be
+            if (e is AnkiUnreachable || e is AnkiNotAllowed) throw e
+            throw Refused(failure(e.message ?: "Anki isn't set up in Mizune yet", "setup"))
         }
         val line = message.obj("line") ?: throw Refused(failure("The card has no line"))
         val sentence = line.string("text")
@@ -184,17 +210,22 @@ class ExtensionEngine(
         "message" to "${card.expression} with this sentence is in Anki already",
     )
 
-    /** Runs [block] for the card [message] names, answering Anki's refusals as the page expects them. */
+    /**
+     * Runs [block] for the card [message] names, answering Anki's refusals as the page expects
+     * them: with a "problem" when the page can help ("ankiClosed", "ankiNotAllowed", "cardsOff", "setup").
+     */
     private fun withCard(message: JsonObject, setup: Setup, block: (Card) -> JsonObject): JsonObject {
-        val card = try {
-            card(message, setup)
-        } catch (e: Refused) {
-            return e.reply
-        }
+        var card: Card? = null
         return try {
-            block(card)
+            block(card(message, setup).also { card = it })
+        } catch (e: Refused) {
+            e.reply
         } catch (e: CardWriter.Duplicate) {
-            duplicate(e, card)
+            duplicate(e, card!!)
+        } catch (e: AnkiUnreachable) {
+            failure(e.message!!, "ankiClosed")
+        } catch (e: AnkiNotAllowed) {
+            failure(e.message!!, "ankiNotAllowed")
         } catch (e: AnkiException) {
             failure(e.message ?: "Anki refused the card")
         }
@@ -222,9 +253,26 @@ class ExtensionEngine(
         jsonOf("type" to "added", "noteId" to added.noteId, "message" to "Added ${card.expression} to Anki" + (missing?.let { " (no $it)" } ?: ""))
     }
 
+    /** The line's audio for a card that went in without it, the toolbar button having let the page record it (Chrome). */
+    private fun addAudio(message: JsonObject, setup: Setup) = withCard(message, setup) { card ->
+        val noteId = message["noteId"].long() ?: return@withCard failure("Which card?")
+        val attachments = Attachments(
+            audio = message.string("audio").ifEmpty { null }?.let { Base64.decode(it) },
+            audioType = message.string("audioType").ifEmpty { null },
+            image = null, imageType = null,
+        )
+        val added = CardWriter(setup.anki()).addAudio(noteId, card.word, card.target, setup.media(attachments))
+        jsonOf(
+            "type" to "audioAdded", "added" to added,
+            "message" to if (added) "Added the audio to ${card.expression}" else "${card.expression} has no field for audio",
+        )
+    }
+
     private fun removeCard(noteId: Long, setup: Setup): JsonObject = try {
         CardWriter(setup.anki()).remove(noteId)
         jsonOf("type" to "removed", "message" to "Removed the card from Anki")
+    } catch (e: AnkiUnreachable) {
+        failure(e.message!!, "ankiClosed")
     } catch (e: AnkiException) {
         failure(e.message ?: "Anki refused")
     }
@@ -236,8 +284,11 @@ class ExtensionEngine(
         const val PROTOCOL = 1
 
         /** Card work waits for Anki and video tools; the app answers lookups beside it. */
-        val SLOW = setOf("checkCard", "addCard", "removeCard")
+        val SLOW = setOf("checkCard", "addCard", "removeCard", "addAudio", "openAnki", "enableCards")
 
-        fun failure(message: String): JsonObject = jsonOf("type" to "error", "message" to message)
+        /** An error, with what kind of [problem] it is when the page shows its own help for it. */
+        fun failure(message: String, problem: String? = null): JsonObject =
+            if (problem == null) jsonOf("type" to "error", "message" to message)
+            else jsonOf("type" to "error", "message" to message, "problem" to problem)
     }
 }

@@ -14,8 +14,10 @@ actual fun defaultAnkiTransport(): AnkiTransport = AnkiTransport { url, body ->
         request.send(body)
     } catch (e: Throwable) {
         // the browser says only that the request failed: nothing listening, or blocked
-        throw AnkiException("Anki isn't running, or AnkiConnect isn't installed", e)
+        throw AnkiUnreachable(e)
     }
+    // AnkiConnect's answer to an origin it hasn't been told to trust
+    if (request.status.toInt() == 403) throw AnkiNotAllowed()
     if (request.status.toInt() !in 200..299) throw AnkiException("Couldn't reach Anki: ${request.status} ${request.statusText}")
     request.responseText
 }
