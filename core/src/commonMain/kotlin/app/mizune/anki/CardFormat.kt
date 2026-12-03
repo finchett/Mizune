@@ -10,6 +10,7 @@ enum class CardSource(val label: String) {
     None("Nothing"),
     Sentence("Sentence"),
     SentenceBold("Sentence, word in bold"),
+    SentenceFurigana("Sentence, word in bold with its reading"),
     Translation("Translation (peek language)"),
     SentenceAudio("Sentence audio"),
     Screenshot("Screenshot"),

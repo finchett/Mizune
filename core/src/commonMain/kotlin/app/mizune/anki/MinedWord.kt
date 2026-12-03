@@ -37,6 +37,12 @@ data class MinedWord(
             escape(sentence.substring(0, from)) + "<b>" + escape(sentence.substring(from, to)) + "</b>" +
                 escape(sentence.substring(to))
         }
+        CardSource.SentenceFurigana -> {
+            val from = wordStart.coerceIn(0, sentence.length)
+            val to = (wordStart + wordLength).coerceIn(from, sentence.length)
+            escape(sentence.substring(0, from)) + "<b>" + Furigana.asSeen(sentence.substring(from, to), entry.expression, entry.reading) +
+                "</b>" + escape(sentence.substring(to))
+        }
         CardSource.Translation -> translation?.let(::escape).orEmpty()
         CardSource.SentenceAudio -> audioFile?.let { "[sound:$it]" }.orEmpty()
         CardSource.Screenshot -> imageFile?.let { "<img alt=\"snapshot\" src=\"${escape(it)}\">" }.orEmpty()
@@ -139,6 +145,21 @@ object Furigana {
             }
         }
         return out.toString()
+    }
+
+    /**
+     * [seen], the word as the line has it, with [reading] as furigana over its kanji, as Anki
+     * writes it. A word the line inflects keeps its own ending: 食べた, looked up as 食べる, is
+     * 食[た]べた. Spelt otherwise than [expression] (in kana, say), it has none.
+     */
+    fun asSeen(seen: String, expression: String, reading: String): String {
+        val written = anki(expression, reading)
+        val end = written.lastIndexOf(']')
+        if (end < 0) return GlossaryHtml.escape(seen)
+        // the expression up to the end of its last kanji, and that part with its readings
+        val stem = written.substring(0, end + 1).replace(Regex("""\[[^\]]*\]| """), "")
+        if (!seen.startsWith(stem)) return GlossaryHtml.escape(seen)
+        return written.substring(0, end + 1) + GlossaryHtml.escape(seen.substring(stem.length))
     }
 
     private fun isKana(text: String) = text.all { it in 'ぁ'..'ゖ' || it in 'ァ'..'ヺ' || it == 'ー' }

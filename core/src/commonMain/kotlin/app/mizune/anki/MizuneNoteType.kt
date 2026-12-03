@@ -3,8 +3,9 @@ package app.mizune.anki
 /**
  * Mizune's own note type and deck, where cards go unless another note type or deck is chosen.
  * Both are made in Anki the first time they're needed. The card is after Ajatt-Tools' Japanese
- * sentences: the line on the front; on the back its audio and translation, then the word with its
- * pitch and meaning, the picture and where the line is from. Light, and dark in Anki's night mode.
+ * sentences: the line on the front; on the back the line with the word's reading over it and its
+ * translation, then the word with the line's audio, its pitch and meaning, the picture and where
+ * the line is from. Light, and dark in Anki's night mode.
  */
 object MizuneNoteType {
     const val NAME = "Mizune"
@@ -17,6 +18,7 @@ object MizuneNoteType {
             "Word" to CardSource.Word,
             "Reading" to CardSource.WordFurigana,
             "Sentence" to CardSource.SentenceBold,
+            "SentenceFurigana" to CardSource.SentenceFurigana,
             "Translation" to CardSource.Translation,
             "Audio" to CardSource.SentenceAudio,
             "Picture" to CardSource.Screenshot,
@@ -52,24 +54,26 @@ object MizuneNoteType {
 }
 
 private const val FRONT = """
-<div class="mz">
+<div class="mz front">
   <div class="sentence" lang="ja">{{Sentence}}</div>
 </div>
 """
 
 private const val BACK = """
-<div class="mz">
-  <div class="sentence" lang="ja">{{Sentence}}</div>
-  <div class="line">
-    {{#Audio}}<div class="audio">{{Audio}}</div>{{/Audio}}
-    {{#Translation}}<div class="translation">{{hint:Translation}}</div>{{/Translation}}
-  </div>
+<div class="mz back">
+  <div class="sentence" lang="ja">{{#SentenceFurigana}}{{furigana:SentenceFurigana}}{{/SentenceFurigana}}{{^SentenceFurigana}}{{Sentence}}{{/SentenceFurigana}}</div>
+  {{#Translation}}<div class="translation">{{hint:Translation}}</div>{{/Translation}}
 
   <hr id="answer">
 
   <section class="word">
-    <div class="target" lang="ja">{{#Reading}}{{kanji:Reading}}{{/Reading}}{{^Reading}}{{Word}}{{/Reading}}</div>
-    <div class="reading" lang="ja">{{#Pitch}}{{Pitch}}{{/Pitch}}{{^Pitch}}{{kana:Reading}}{{/Pitch}}</div>
+    <div class="headword">
+      {{#Audio}}<div class="audio">{{Audio}}</div>{{/Audio}}
+      <div>
+        <div class="target" lang="ja">{{#Reading}}{{kanji:Reading}}{{/Reading}}{{^Reading}}{{Word}}{{/Reading}}</div>
+        <div class="reading" lang="ja">{{#Pitch}}{{Pitch}}{{/Pitch}}{{^Pitch}}{{kana:Reading}}{{/Pitch}}</div>
+      </div>
+    </div>
     {{#Definition}}<div class="definition">{{Definition}}</div>{{/Definition}}
   </section>
 
@@ -133,19 +137,13 @@ private const val CSS = """
   font-weight: 600;
 }
 
-.line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
+.sentence ruby rt {
+  font-size: 0.42em;
+  color: var(--muted);
 }
 
-.audio { flex: none; line-height: 0; }
-.audio .replay-button { margin: 0; }
-.audio .replay-button svg { width: 34px; height: 34px; }
-
 .translation {
-  flex: 1;
+  margin-top: 10px;
   text-align: center;
   color: var(--muted);
 }
@@ -153,6 +151,7 @@ private const val CSS = """
 /* Anki's hint link, as a quiet box until it's clicked */
 .translation a.hint {
   display: block;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
   font-size: 0;
   text-decoration: none;
   border: 1px dashed var(--line);
@@ -164,9 +163,10 @@ private const val CSS = """
   content: "Show translation";
   font-size: 14px;
   color: var(--muted);
+  transition: color 0.2s ease;
 }
 
-.translation a.hint:hover { border-color: var(--link); }
+.translation a.hint:hover { border-color: var(--link); background: var(--panel); }
 .translation a.hint:hover::after { color: var(--link); }
 
 hr {
@@ -182,6 +182,16 @@ hr {
   border-radius: var(--radius);
   padding: 14px 18px;
 }
+
+.headword {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.audio { flex: none; line-height: 0; }
+.audio .replay-button { margin: 0; }
+.audio .replay-button svg { width: 38px; height: 38px; }
 
 .target {
   font-family: var(--serif);
@@ -214,6 +224,12 @@ hr {
   width: 100%;
   height: auto;
   border-radius: var(--radius);
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.picture img:hover {
+  transform: scale(1.02);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
 }
 
 .notes {
@@ -232,14 +248,45 @@ footer {
 }
 
 footer nav { display: flex; gap: 12px; }
-footer a { color: var(--link); text-decoration: none; }
+footer a { color: var(--link); text-decoration: none; transition: color 0.2s ease; }
 footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 ruby rt { font-size: 0.45em; }
 
+/* the front's line rises into place; on the back it stays put and the rest follows it in */
+@keyframes mz-rise {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: none; }
+}
+
+.front .sentence,
+.back > :not(.sentence) {
+  animation: mz-rise 0.3s ease-out both;
+}
+
+.back > .translation { animation-delay: 0.03s; }
+.back > hr { animation-delay: 0.06s; }
+.back > .word { animation-delay: 0.09s; }
+.back > .picture { animation-delay: 0.12s; }
+.back > .notes, .back > footer { animation-delay: 0.15s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mz * { animation: none !important; transition: none !important; }
+}
+
 @media (max-width: 480px) {
   .card { font-size: 16px; }
   .sentence { font-size: 26px; }
-  .target { font-size: 26px; }
+  .headword {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.audio { flex: none; line-height: 0; }
+.audio .replay-button { margin: 0; }
+.audio .replay-button svg { width: 38px; height: 38px; }
+
+.target { font-size: 26px; }
 }
 """

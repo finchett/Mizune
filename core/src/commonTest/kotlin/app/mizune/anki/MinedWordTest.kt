@@ -81,6 +81,17 @@ class MinedWordTest {
         assertEquals("テレビ", Furigana.anki("テレビ", "てれび"))
     }
 
+    @Test fun furiganaOnTheWordAsTheLineHasIt() {
+        assertEquals("初日[しょにち]", Furigana.asSeen("初日", "初日", "しょにち"))
+        // inflected in the line: the kanji's reading, the line's own ending
+        assertEquals("食[た]べた", Furigana.asSeen("食べた", "食べる", "たべる"))
+        assertEquals("お 茶[ちゃ]を", Furigana.asSeen("お茶を", "お茶", "おちゃ"))
+        // spelt in kana, or all kana already: nothing to add
+        assertEquals("たべた", Furigana.asSeen("たべた", "食べる", "たべる"))
+        assertEquals("すごい", Furigana.asSeen("すごい", "すごい", "すごい"))
+        assertEquals("<b>初日[しょにち]</b>はこんなもんでしょ", word.field(CardSource.SentenceFurigana))
+    }
+
     @Test fun pitchGraphs() {
         assertEquals(listOf("ショ", "ニ", "チ"), PitchAccent.morae("ショニチ"))
         assertEquals(
