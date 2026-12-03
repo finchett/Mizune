@@ -294,6 +294,15 @@ class BrowserHostTest {
         assertEquals("canAdd", host.handle(cardMessage("checkCard")).getString("type"))
     }
 
+    @Test fun aClosedAnkiComesBeforeWhatsStillToChoose() {
+        val host = host(ankiOn = false)
+        Settings(node).apply { updateAnkiEnabled(true) }
+        anki.closed = true
+        assertEquals("ankiClosed", host.handle(cardMessage("checkCard")).getString("problem"))
+        anki.closed = false
+        assertEquals("setup", host.handle(cardMessage("checkCard")).getString("problem"))
+    }
+
     @Test fun turnsCardsOnFromTheDialog() {
         val host = host(ankiOn = false)
         assertTrue(host.handle(JSONObject().put("type", "enableCards")).getBoolean("enabled"))

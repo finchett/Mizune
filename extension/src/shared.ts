@@ -354,7 +354,8 @@ export type ToBackground =
   | { type: 'host'; message: Record<string, unknown> }
   | { type: 'engine' }
   | { type: 'keepAlive' }
-  | { type: 'openOptions' }
+  /** The settings, at [pane] ("Anki") if it's given. */
+  | { type: 'openOptions'; pane?: string }
   | { type: 'trackFound'; track: FoundTrack }
   | { type: 'tracks' }
   | { type: 'showFound'; show: FoundShow }

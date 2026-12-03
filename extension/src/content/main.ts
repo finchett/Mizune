@@ -1383,11 +1383,13 @@ class Session {
           },
         }));
       case 'setup':
-        return this.overlay.dialog(help.setUp(reply.message, {
+        return this.overlay.dialog(help.setUp(word, {
+          app: !this.hello?.local,
+          message: reply.message,
           close: this.closeDialog,
           open: () => {
             this.closeDialog();
-            background({ type: 'openOptions' });
+            background({ type: 'openOptions', pane: 'Anki' });
           },
         }));
       case 'ankiNotAllowed':

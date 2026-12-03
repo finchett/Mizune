@@ -181,6 +181,8 @@ class ExtensionEngine(
         } catch (e: AnkiException) {
             // reaching Anki for the note type's fields: said as the card's own would be
             if (e is AnkiUnreachable || e is AnkiNotAllowed) throw e
+            // a closed Anki first: choosing a note type and deck needs it open anyway
+            setup.anki().decks()
             throw Refused(failure(e.message ?: "Anki isn't set up in Mizune yet", "setup"))
         }
         val line = message.obj("line") ?: throw Refused(failure("The card has no line"))

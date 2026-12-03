@@ -226,6 +226,18 @@ function audioDone(tabId: number, message: { ok: boolean; message: string; skipp
   api.runtime.sendMessage({ type: 'audioRecorded', tabId, ...message }).catch(() => {});
 }
 
+/** The settings at [pane], in their tab if they're open already. */
+async function openOptionsAt(pane: string) {
+  const url = api.runtime.getURL(`options.html#${pane}`);
+  const [open] = await api.tabs.query({ url: api.runtime.getURL('options.html*') }).catch(() => []);
+  if (open?.id != null) {
+    await api.tabs.update(open.id, { url, active: true });
+    if (open.windowId != null) await api.windows.update(open.windowId, { focused: true });
+  } else {
+    await api.tabs.create({ url });
+  }
+}
+
 /** Every tab Mizune's playing in takes up changed settings. */
 async function settingsChanged() {
   for (const tab of await api.tabs.query({})) {
@@ -271,7 +283,7 @@ listen<ToBackground>((message, sender) => {
       // a page waiting on the engine (Firefox): it wakes this page, and keeps it from stopping
       return startEngine().then(() => ({ ok: true }));
     case 'openOptions':
-      return api.runtime.openOptionsPage().then(() => ({ ok: true }));
+      return (message.pane ? openOptionsAt(message.pane) : api.runtime.openOptionsPage()).then(() => ({ ok: true }));
     case 'trackFound':
       if (tabId != null) addTrack(tabId, message.track);
       return Promise.resolve({ ok: true });
