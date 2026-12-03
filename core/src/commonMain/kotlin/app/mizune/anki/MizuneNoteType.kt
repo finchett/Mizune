@@ -100,9 +100,8 @@ private const val CSS = """
   --line: #e7e5e4;
   --link: #6366f1;
   --word: #db2777;
-  --disc-from: #f472b6;
-  --disc-to: #be185d;
-  --glow: rgba(219, 39, 119, 0.35);
+  --tint: rgba(219, 39, 119, 0.1);
+  --on-word: #ffffff;
   --radius: 10px;
   --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif;
   --serif: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif CJK JP", "Noto Serif JP", "IPAexMincho", serif;
@@ -121,9 +120,8 @@ private const val CSS = """
   --line: #57534e;
   --link: #a5b4fc;
   --word: #f472b6;
-  --disc-from: #f9a8d4;
-  --disc-to: #db2777;
-  --glow: rgba(244, 114, 182, 0.3);
+  --tint: rgba(244, 114, 182, 0.14);
+  --on-word: #1c1917;
 }
 
 .mz {
@@ -221,46 +219,47 @@ hr {
   gap: 14px;
 }
 
-/* the line's play button: a glossy disc in the word's colour, which lifts under the pointer */
+/* the line's play button: a soft disc in the word's colour, filled in under the pointer */
 .audio { flex: none; line-height: 0; }
 
 .card .audio .replay-button {
   margin: 0;
   border-radius: 50%;
-  transition: transform 0.2s ease, filter 0.2s ease;
-  filter: drop-shadow(0 3px 8px var(--glow));
+  transition: transform 0.15s ease;
 }
 
 .card .audio .replay-button svg {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background:
-    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.45), transparent 46%),
-    linear-gradient(145deg, var(--disc-from), var(--disc-to));
+  background: var(--tint);
+  transition: background-color 0.2s ease;
 }
 
 .card .audio .replay-button svg circle {
   fill: transparent;
-  stroke: rgba(255, 255, 255, 0.35);
-  stroke-width: 1.5;
+  stroke: none;
 }
 
+/* the triangle smaller, its corners rounded */
 .card .audio .replay-button svg path {
-  fill: #fff;
-  transform: scale(0.5);
+  fill: var(--word);
+  stroke: var(--word);
+  stroke-width: 9;
+  stroke-linejoin: round;
+  transform: scale(0.46);
   transform-origin: 35px 32px;
+  transition: fill 0.2s ease, stroke 0.2s ease;
 }
 
-.card .audio .replay-button:hover {
-  transform: translateY(-1px) scale(1.06);
-  filter: drop-shadow(0 6px 14px var(--glow));
+.card .audio .replay-button:hover svg { background: var(--word); }
+
+.card .audio .replay-button:hover svg path {
+  fill: var(--on-word);
+  stroke: var(--on-word);
 }
 
-.card .audio .replay-button:active {
-  transform: scale(0.94);
-  filter: drop-shadow(0 1px 4px var(--glow));
-}
+.card .audio .replay-button:active { transform: scale(0.94); }
 
 .target {
   font-family: var(--serif);
@@ -340,53 +339,6 @@ ruby rt { font-size: 0.45em; }
 @media (max-width: 480px) {
   .card { font-size: 16px; }
   .sentence { font-size: 26px; }
-  .headword {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-/* the line's play button: a glossy disc in the word's colour, which lifts under the pointer */
-.audio { flex: none; line-height: 0; }
-
-.card .audio .replay-button {
-  margin: 0;
-  border-radius: 50%;
-  transition: transform 0.2s ease, filter 0.2s ease;
-  filter: drop-shadow(0 3px 8px var(--glow));
-}
-
-.card .audio .replay-button svg {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.45), transparent 46%),
-    linear-gradient(145deg, var(--disc-from), var(--disc-to));
-}
-
-.card .audio .replay-button svg circle {
-  fill: transparent;
-  stroke: rgba(255, 255, 255, 0.35);
-  stroke-width: 1.5;
-}
-
-.card .audio .replay-button svg path {
-  fill: #fff;
-  transform: scale(0.5);
-  transform-origin: 35px 32px;
-}
-
-.card .audio .replay-button:hover {
-  transform: translateY(-1px) scale(1.06);
-  filter: drop-shadow(0 6px 14px var(--glow));
-}
-
-.card .audio .replay-button:active {
-  transform: scale(0.94);
-  filter: drop-shadow(0 1px 4px var(--glow));
-}
-
-.target { font-size: 26px; }
+  .target { font-size: 26px; }
 }
 """
