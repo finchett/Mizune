@@ -167,6 +167,13 @@ private const val CSS = """
 }
 
 .translation a.hint:hover { border-color: var(--link); background: var(--panel); }
+
+/* the translation, once shown, rises in where the box was */
+.translation div.hint {
+  padding: 8px 12px;
+  color: var(--text);
+  animation: mz-rise 0.3s ease-out both;
+}
 .translation a.hint:hover::after { color: var(--link); }
 
 hr {
@@ -224,12 +231,6 @@ hr {
   width: 100%;
   height: auto;
   border-radius: var(--radius);
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
-}
-
-.picture img:hover {
-  transform: scale(1.02);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
 }
 
 .notes {
