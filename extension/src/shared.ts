@@ -375,6 +375,7 @@ export type ToBackground =
   /** The tab goes to [url], one of [isSitePage]'s: an episode from the list, or the show's page. */
   | { type: 'openPage'; url: string }
   | { type: 'still'; rect: { x: number; y: number; width: number; height: number }; viewportWidth: number; format: StillFormat }
+  | { type: 'canRecord' }
   | { type: 'recordStart'; video?: TabVideo }
   | { type: 'recordStop' }
   | { type: 'fetchText'; url: string }

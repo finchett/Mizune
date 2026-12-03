@@ -10,7 +10,10 @@ export const STYLES = `
   pointer-events: none; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
   color: var(--onSurface); -webkit-font-smoothing: antialiased;
 }
-.root.capturing { visibility: hidden; }
+.root { transition: opacity 0.25s ${EASE}; }
+/* out of the tab's picture while it's filmed: faded for a card's take, at once for a still */
+.root.capturing { opacity: 0; }
+.root.capturing.instant { transition: none; visibility: hidden; }
 .root.in-card { border-radius: ${CARD_RADIUS}px; overflow: hidden; }
 /* the gutter around the video's card: everything but a rounded hole over the card, which the page shows through */
 .frame {
@@ -107,6 +110,10 @@ export const STYLES = `
 }
 .notice button.plain { background: rgba(255, 255, 255, 0.16); color: #fff; }
 .notice .spin { border-color: rgba(255, 255, 255, 0.3); border-top-color: #fff; }
+/* the line's being recorded */
+.notice .rec { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #ff4b3e; animation: mz-rec 1.2s ease-in-out infinite; }
+@keyframes mz-rec { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .notice .rec { animation: none; } }
 
 /* asking for a subtitle file, or saying what to set up */
 .prompt {

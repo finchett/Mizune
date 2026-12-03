@@ -61,8 +61,9 @@ class BrowserHostTest {
 
     private class Media : CardMedia {
         var audio: ByteArray? = null
+        var image: ByteArray? = null
         override fun audio(word: MinedWord): ByteArray = "ogg".encodeToByteArray()
-        override fun image(word: MinedWord): Picture? = null
+        override fun image(word: MinedWord): Picture? = image?.let { Picture("webp", it) }
     }
 
     private val anki = FakeAnki()
@@ -86,7 +87,7 @@ class BrowserHostTest {
             cacheDir = File(dir, "cache"),
             settings = { Settings(node) },
             anki = { anki },
-            media = { _, attachments -> media.also { it.audio = attachments.audio } },
+            media = { _, attachments -> media.also { it.audio = attachments.audio; it.image = attachments.image } },
             openAnki = { opened++; app.mizune.browser.ExtensionEngine.AnkiStart.Opening },
         )
     }
@@ -261,6 +262,16 @@ class BrowserHostTest {
         assertTrue(avif != null && avif.readBytes().take(32).toByteArray().toString(Charsets.ISO_8859_1).contains("ftypavif"))
     }
 
+    @Test fun aMovingPictureGoesInAsItCame() {
+        // the head of an animated WebP: RIFF, size, WEBP, VP8X with the animation flag
+        val webp = "RIFF\u0000\u0000\u0000\u0000WEBPVP8X".encodeToByteArray() + byteArrayOf(10, 0, 0, 0, 0x02, 0, 0, 0)
+        val media = BrowserMedia(Settings(node), app.mizune.browser.ExtensionEngine.Attachments(null, null, webp, "image/webp"), File(dir, "work"))
+        val out = media.image(dummyWord, File(dir, "card"))
+        assertEquals("webp", out?.extension)
+        assertTrue(out!!.readBytes().contentEquals(webp))
+        assertTrue(!isAnimatedWebp(webp.copyOf().also { it[20] = 0 }))
+    }
+
     private val dummyWord = MinedWord(
         "駅", 0, 1,
         app.mizune.dictionary.TermEntry("駅", "えき", 1, emptyList(), emptyList(), emptyList(), emptyList()),
@@ -285,6 +296,13 @@ class BrowserHostTest {
         assertEquals("audioAdded", reply.getString("type"))
         assertTrue(reply.getBoolean("added"))
         assertTrue(anki.notes.getValue(noteId).getValue("SentAudio").startsWith("[sound:"))
+        assertEquals("Added 食べる’s line", reply.getString("message"))
+
+        val moving = host.handle(cardMessage("addAudio").put("noteId", noteId)
+            .put("audio", Base64.getEncoder().encodeToString(byteArrayOf(4, 5))).put("audioType", "audio/webm")
+            .put("image", Base64.getEncoder().encodeToString(byteArrayOf(6, 7))).put("imageType", "image/webp"))
+        assertEquals("Added 食べる’s line and a moving picture", moving.getString("message"))
+        assertTrue(anki.notes.getValue(noteId).values.any { "_moving.webp" in it })
     }
 
     @Test fun saysWhatsWrongSoThePageCanHelp() {

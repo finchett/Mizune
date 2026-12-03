@@ -304,7 +304,8 @@ function confirmRecording(word: string, tabId: number) {
     if (message?.type !== 'audioRecorded' || message.tabId !== tabId || message.skipped) return;
     mark.className = message.ok ? 'mark done' : 'mark failed';
     mark.textContent = message.ok ? '✓' : '!';
-    text.textContent = message.ok ? `Added the audio to ${word}` : message.message || 'There’s no audio';
+    // what went in: the line's audio, and its moving picture if it was filmed
+    text.textContent = message.ok ? message.message || `Added ${word}’s line` : message.message || 'There’s no audio';
     if (message.ok) setTimeout(() => window.close(), 1200);
     else setTimeout(() => document.body.classList.remove('confirming'), 2500);
   });

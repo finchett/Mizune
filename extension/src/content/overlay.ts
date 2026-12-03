@@ -14,6 +14,9 @@ import { TUTORIAL_STYLES } from './tutorial';
 import { h } from '../dom';
 import { luminance } from '../themes';
 
+/** How long the overlay takes to fade out of a card's take (styles.ts .root), and a little more. */
+const CAPTURE_FADE = 280;
+
 export interface OverlayEvents {
   /** The pointer came onto a character of the line (or was clicked or dragged there). */
   point(index: number): void;
@@ -235,9 +238,14 @@ export class Overlay {
     this.host.style.setProperty('--raised', `color-mix(in srgb, ${colors.surface} ${dark ? 95 : 40}%, #fff)`);
   }
 
-  /** Hidden for a moment while the tab is captured for a card's picture. */
-  setCapturing(on: boolean) {
+  /**
+   * Out of the way while the tab is captured for a card's picture: at once for a still, or with
+   * [fade] for a line's take, answering once it's faded.
+   */
+  setCapturing(on: boolean, fade = false): Promise<void> {
+    this.root.classList.toggle('instant', !fade);
     this.root.classList.toggle('capturing', on);
+    return fade ? new Promise((resolve) => setTimeout(resolve, CAPTURE_FADE)) : Promise.resolve();
   }
 
   // ---- the line -----------------------------------------------------------------------------
@@ -321,7 +329,7 @@ export class Overlay {
    * away. An error stays to be read, and one with a button for long enough to press it. With
    * [spinner], it's something still going on.
    */
-  notice(text: string, options: { error?: boolean; action?: PromptButton; stay?: boolean; spinner?: boolean; long?: boolean } = {}) {
+  notice(text: string, options: { error?: boolean; action?: PromptButton; stay?: boolean; spinner?: boolean; recording?: boolean; long?: boolean } = {}) {
     clearTimeout(this.noticeTimer);
     if (this.noticeEl.hidden) {
       // from nothing, so it has something to fade in from
@@ -333,6 +341,7 @@ export class Overlay {
     this.noticeEl.classList.toggle('error', !!options.error);
     this.noticeEl.replaceChildren(h('span', undefined, text));
     if (options.spinner) this.noticeEl.prepend(h('span', 'spin'));
+    if (options.recording) this.noticeEl.prepend(h('span', 'rec'));
     if (options.action) {
       const button = h('button', options.action.main === false ? 'plain' : undefined, options.action.label);
       button.addEventListener('click', () => {

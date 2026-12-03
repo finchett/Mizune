@@ -317,6 +317,8 @@ listen<ToBackground>((message, sender) => {
       return api.tabs.update(tabId, { url: message.url }).then(() => ({ ok: true }));
     case 'still':
       return sender.tab ? still(sender.tab, message.rect, message.viewportWidth, message.format) : undefined;
+    case 'canRecord':
+      return tabId != null ? canRecord(tabId).then((ok) => ({ ok })) : Promise.resolve({ ok: false });
     case 'recordStart':
       return tabId != null ? recordStart(tabId, message.video) : undefined;
     case 'recordStop':
@@ -353,6 +355,27 @@ async function still(tab: chrome.tabs.Tab, rect: { x: number; y: number; width: 
 // ---- the tab's audio (Chrome) ---------------------------------------------------------------
 // Firefox has no tabCapture: there the content script records the video element itself.
 
+/**
+ * Whether Chrome lets [tabId] be recorded now: after the toolbar button (or its shortcut) there.
+ * Asked before a line's replayed, so a card that can't have its take yet isn't played for nothing.
+ * The background forgets the clicks when Chrome puts it to sleep, so it asks Chrome then; the
+ * stream it gets goes unused, and Chrome drops it after a few seconds.
+ */
+async function canRecord(tabId: number): Promise<boolean> {
+  if (isGecko || !api.tabCapture?.getMediaStreamId) return false;
+  if (invoked.has(tabId)) return true;
+  try {
+    await api.tabCapture.getMediaStreamId({ targetTabId: tabId });
+    invoked.add(tabId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The tab being recorded: its button says REC meanwhile. */
+let recording: number | null = null;
+
 async function recordStart(tabId: number, video?: TabVideo) {
   if (isGecko || !api.tabCapture?.getMediaStreamId) return { type: 'error', message: 'unsupported' };
   let streamId: string;
@@ -363,10 +386,21 @@ async function recordStart(tabId: number, video?: TabVideo) {
     return { type: 'error', message: invoked.has(tabId) ? String(e) : 'needsClick' };
   }
   await offscreenDocument();
-  return api.runtime.sendMessage({ target: 'offscreen', type: 'start', streamId, video });
+  const started = await api.runtime.sendMessage({ target: 'offscreen', type: 'start', streamId, video });
+  if (started?.type !== 'error') {
+    recording = tabId;
+    api.action.setBadgeText({ tabId, text: 'REC' }).catch(() => {});
+    api.action.setBadgeBackgroundColor?.({ tabId, color: '#D93025' })?.catch?.(() => {});
+  }
+  return started;
 }
 
 async function recordStop() {
   if (isGecko) return { type: 'error', message: 'unsupported' };
-  return api.runtime.sendMessage({ target: 'offscreen', type: 'stop' });
+  try {
+    return await api.runtime.sendMessage({ target: 'offscreen', type: 'stop' });
+  } finally {
+    if (recording != null) api.action.setBadgeText({ tabId: recording, text: '' }).catch(() => {});
+    recording = null;
+  }
 }

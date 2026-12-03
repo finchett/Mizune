@@ -51,10 +51,11 @@ class CardWriterTest {
 
     private val dir: File = Files.createTempDirectory("cards").toFile()
 
-    private inner class Media(val audioWorks: Boolean) : FileCardMedia(dir) {
+    private inner class Media(val audioWorks: Boolean, val picture: Boolean = true) : FileCardMedia(dir) {
         var made = 0
         override fun audio(word: MinedWord, out: File) = audioWorks.also { if (it) { out.writeText("ogg"); made++ } }
-        override fun image(word: MinedWord, base: File) = File(base.path + ".webp").also { it.writeText("img"); made++ }
+        override fun image(word: MinedWord, base: File) =
+            if (picture) File(base.path + ".webp").also { it.writeText("img"); made++ } else null
     }
 
     private val target = CardTarget(CardFormats.JapaneseSentencesPlus, "Mining", listOf("mizune"))
@@ -86,11 +87,24 @@ class CardWriterTest {
         val writer = CardWriter(anki)
         val added = writer.add(word, target, Media(audioWorks = false))
         val before = anki.notes.getValue(added.noteId)
-        assertTrue(writer.addAudio(added.noteId, word, target, Media(audioWorks = true)))
+        assertTrue(writer.addAudio(added.noteId, word, target, Media(audioWorks = true, picture = false)))
         val after = anki.notes.getValue(added.noteId)
         assertEquals("[sound:Show_01_00m10s000ms_00m12s000ms.ogg]", after["SentAudio"])
         assertEquals("only the audio changes", before - "SentAudio", after - "SentAudio")
         assertTrue("no audio, nothing changed", !writer.addAudio(added.noteId, word, target, Media(audioWorks = false)))
+    }
+
+    @Test fun thePictureFilmedWithTheAudioTakesTheStillsPlace() {
+        val anki = FakeAnki()
+        val writer = CardWriter(anki)
+        val added = writer.add(word, target, Media(audioWorks = false))
+        val picture = target.format.fields.filterValues { it == CardSource.Screenshot }.keys.single()
+        val still = anki.notes.getValue(added.noteId).getValue(picture)
+        assertTrue(writer.addAudio(added.noteId, word, target, Media(audioWorks = true)))
+        val after = anki.notes.getValue(added.noteId)
+        assertEquals("[sound:Show_01_00m10s000ms_00m12s000ms.ogg]", after["SentAudio"])
+        assertEquals("<img alt=\"snapshot\" src=\"Show_01_00m10s000ms_00m12s000ms_moving.webp\">", after[picture])
+        assertTrue(still != after[picture])
     }
 
     @Test fun addsTheDuplicateWhenAllowed() {

@@ -113,17 +113,26 @@ class CardWriter(private val anki: AnkiBackend) {
     fun remove(noteId: Long) = anki.deleteNotes(listOf(noteId))
 
     /**
-     * The line's audio for a card that went in without it ([noteId], added from [word]): true if
-     * it's in now, false if there was no audio to add or no field for it.
+     * The line's audio for a card that went in without it ([noteId], added from [word]), and the
+     * picture filmed while it was recorded, in place of the card's still, if there is one: true
+     * if the audio's in now, false if there was no audio to add or no field for it.
      */
     fun addAudio(noteId: Long, word: MinedWord, target: CardTarget, media: CardMedia): Boolean {
         val format = target.format
-        val fields = format.fields.filterValues { it == CardSource.SentenceAudio }.keys
-        if (fields.isEmpty()) return false
+        val audioFields = format.fields.filterValues { it == CardSource.SentenceAudio }.keys
+        if (audioFields.isEmpty()) return false
         val data = media.audio(word)?.takeIf { it.isNotEmpty() } ?: return false
-        val name = anki.storeMedia("${word.mediaBaseName()}.ogg", data)
-        val value = word.copy(audioFile = name).field(CardSource.SentenceAudio)
-        anki.updateFields(noteId, fields.associateWith { value })
+        val base = word.mediaBaseName()
+        val name = anki.storeMedia("$base.ogg", data)
+        val values = audioFields.associateWith { word.copy(audioFile = name).field(CardSource.SentenceAudio) }.toMutableMap()
+        val pictureFields = format.fields.filterValues { it == CardSource.Screenshot }.keys
+        val picture = if (pictureFields.isEmpty()) null else media.image(word)?.takeIf { it.data.isNotEmpty() }
+        if (picture != null) {
+            // a name of its own, so Anki shows the new one rather than the still it has by that name
+            val image = anki.storeMedia("${base}_moving.${picture.extension}", picture.data)
+            pictureFields.forEach { values[it] = word.copy(imageFile = image).field(CardSource.Screenshot) }
+        }
+        anki.updateFields(noteId, values)
         return true
     }
 

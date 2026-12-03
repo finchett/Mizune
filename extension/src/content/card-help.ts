@@ -130,21 +130,27 @@ export function notFound(o: { close: () => void }): DialogSpec {
 /** Where Mizune's button is from the dialog's right edge, for its arrow: left of the puzzle piece, or the piece. */
 export const arrowFor = (pinned: boolean) => (pinned ? 94 : 64);
 
-/** Chrome lets the page record the tab only after the toolbar button's clicked there (Netflix). */
-export function audioClick(word: string, o: Quiet & { pinned: boolean; fullscreen: boolean; skip: () => void; leaveFullscreen: () => void }): DialogSpec {
+/**
+ * Chrome lets the page record the tab only after the toolbar button's clicked there (Netflix).
+ * The card's in with a still; the click records the line, with a moving picture if they move.
+ */
+export function audioClick(word: string, o: Quiet & { pinned: boolean; fullscreen: boolean; moving: boolean; skip: () => void; leaveFullscreen: () => void }): DialogSpec {
   const where = o.pinned ? 'click Mizune’s button at the top right' : 'click the puzzle piece at the top right, then Mizune';
-  const buttons: PromptButton[] = [{ label: 'Skip the audio', run: o.skip }];
+  const what = o.moving ? 'its audio and a moving picture' : 'its audio';
+  const buttons: PromptButton[] = [{ label: 'Skip', run: o.skip }];
   if (o.fullscreen) buttons.push({ label: 'Leave full screen', main: true, run: o.leaveFullscreen });
   return {
-    title: 'One click for the audio',
+    title: 'One click to record the line',
     body: o.fullscreen
-      ? `${word} is in Anki. For its audio, leave full screen and ${where}. Chrome asks for this once a tab.`
-      : `${word} is in Anki. For its audio, ${where}. Chrome asks for this once a tab.`,
+      ? `${word} is in Anki. For ${what}, leave full screen and ${where}. Chrome asks for this once a tab.`
+      : `${word} is in Anki. For ${what}, ${where}. Chrome asks for this once a tab.`,
     steps: [
       o.pinned
         ? ['Click Mizune’s button, beside the address bar.', minibar(true)]
         : ['Click the puzzle piece, beside the address bar, then Mizune in its list.', minibar(false), minilist()],
-      'Mizune plays the line again and adds its audio to the card.',
+      o.moving
+        ? 'Mizune steps out of the picture, plays the line again and records it. The card’s still becomes the moving picture.'
+        : 'Mizune plays the line again and adds its audio to the card.',
       o.pinned ? 'Chrome remembers until you close the tab, so the next cards here won’t ask.' : 'To keep the button in view, click the pin beside Mizune.',
     ],
     quiet: o.quiet,

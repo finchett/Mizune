@@ -261,12 +261,19 @@ class ExtensionEngine(
         val attachments = Attachments(
             audio = message.string("audio").ifEmpty { null }?.let { Base64.decode(it) },
             audioType = message.string("audioType").ifEmpty { null },
-            image = null, imageType = null,
+            // filmed as the line was recorded, in place of the card's still
+            image = message.string("image").ifEmpty { null }?.let { Base64.decode(it) },
+            imageType = message.string("imageType").ifEmpty { null },
         )
         val added = CardWriter(setup.anki()).addAudio(noteId, card.word, card.target, setup.media(attachments))
+        val moving = attachments.image != null
         jsonOf(
             "type" to "audioAdded", "added" to added,
-            "message" to if (added) "Added the audio to ${card.expression}" else "${card.expression} has no field for audio",
+            "message" to when {
+                !added -> "${card.expression} has no field for audio"
+                moving -> "Added ${card.expression}’s line and a moving picture"
+                else -> "Added ${card.expression}’s line"
+            },
         )
     }
 

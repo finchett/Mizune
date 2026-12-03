@@ -1351,7 +1351,7 @@ class Session {
       if (check?.type === 'duplicate') return void this.duplicate(entry, from, cue, check);
       if (check?.type === 'error' && check.problem) return this.cardProblem(check, entry.expression, card, retry);
       if (check?.type !== 'canAdd') return this.cardStatus(check?.message ?? 'Anki refused the card', 'failed');
-      const media = await this.media(cue, { audio: check.audio, image: check.image });
+      const media = await this.media(cue, { audio: check.audio, image: check.image }, { word: entry.expression, next: `Adding ${entry.expression} to Anki…` });
       const reply = await host({
         type: 'addCard', ...card,
         audio: media.audio ?? '', audioType: media.audioType ?? '', image: media.image ?? '', imageType: media.imageType ?? '',
@@ -1533,8 +1533,14 @@ class Session {
   private async wantAudio(noteId: number, cue: Cue, card: Record<string, unknown>, word: string) {
     this.pendingAudio = { noteId, cue, card, word };
     background({ type: 'audioWanted', word }).catch(() => {});
+    const skip = () => {
+      this.closeDialog();
+      this.pendingAudio = null;
+      background({ type: 'audioDone', ok: false, message: '', skipped: true }).catch(() => {});
+    };
     if ((await quietHelp()).includes('audioClick')) {
-      this.overlay.notice(`Added ${word} · click Mizune’s button for its audio`, { long: true });
+      // till the click, or Skip: gone after a few seconds, it was too easy to miss
+      this.overlay.notice(`Added ${word} · click Mizune’s button to record its line`, { stay: true, action: { label: 'Skip', main: false, run: skip } });
       return;
     }
     const pinned = (await background({ type: 'pinned' }).catch(() => null))?.pinned !== false;
@@ -1544,12 +1550,9 @@ class Session {
       this.overlay.dialog(help.audioClick(word, {
         pinned,
         fullscreen,
+        moving: this.animated,
         quiet: (q) => void setQuietHelp('audioClick', q),
-        skip: () => {
-          this.closeDialog();
-          this.pendingAudio = null;
-          background({ type: 'audioDone', ok: false, message: '', skipped: true }).catch(() => {});
-        },
+        skip,
         leaveFullscreen: () => {
           document.exitFullscreen().then(() => show(false), () => {});
         },
@@ -1572,10 +1575,14 @@ class Session {
     this.busy = true;
     let ok = false, message: string;
     try {
-      this.cardStatus(`Recording ${pending.word}’s line…`, 'working');
-      const media = await this.media(pending.cue, { audio: true, image: false });
+      this.overlay.closeNotice();
+      // filmed again too, now the tab can be: the card's still becomes the moving picture
+      const media = await this.media(pending.cue, { audio: true, image: false, film: true }, { word: pending.word, next: `Adding ${pending.word}’s line to Anki…` });
       if (media.audio) {
-        const reply = await host({ type: 'addAudio', ...pending.card, noteId: pending.noteId, audio: media.audio, audioType: media.audioType ?? '' });
+        const reply = await host({
+          type: 'addAudio', ...pending.card, noteId: pending.noteId, audio: media.audio, audioType: media.audioType ?? '',
+          ...(media.moving ? { image: media.image, imageType: media.imageType } : {}),
+        });
         ok = reply?.type === 'audioAdded' && !!reply.added;
         message = reply?.message ?? 'Anki refused the audio';
       } else {
@@ -1607,57 +1614,84 @@ class Session {
     this.renderLookup();
   }
 
+  /** Whether a card's picture moves: the extension's own setting, or the app's (which older apps don't send). */
+  private get animated(): boolean {
+    return this.hello?.local ? this.hello.imageAnimated !== false : this.hello?.imageAnimated === true;
+  }
+
   /**
    * The picture as it is now, then the line played again from its start (with the app's padding)
-   * while it's recorded, and back to where it was. With the extension's own engine, the picture
-   * can move: filmed over the replay, from the video itself, or else from the tab's capture.
+   * while it's recorded, and back to where it was. The picture can move: filmed over the replay,
+   * from the video itself, or else from the tab's capture. With [wanted].film the replay's filmed
+   * without a still first (the card has one).
+   *
+   * The replay is a take, and looks like one: "● Recording", and when the tab's filmed, Mizune
+   * fades out of the picture first and back in after. The toolbar button says REC meanwhile. A
+   * take the tab can't have yet (Chrome wants the button's click) isn't played at all.
    */
-  private async media(cue: Cue, wanted: { audio: boolean; image: boolean }): Promise<Media> {
+  private async media(cue: Cue, wanted: { audio: boolean; image: boolean; film?: boolean }, say: { word: string; next: string }): Promise<Media> {
     const video = this.site.video();
     if (!video) return { note: 'no video' };
     const still = wanted.image ? await this.still(video) : undefined;
     let image = still?.image, imageType = still?.imageType;
-    const animate = !!still && this.hello?.local === true && this.hello.imageAnimated !== false;
+    const source = still?.from ?? (wanted.film && this.animated ? await this.pictureSource(video) : undefined);
+    const animate = !!source && this.animated;
     // where the frames come from: the video while the page lets it be read, else the tab (Chrome)
-    const own = animate && still.from === 'video' ? new FrameCollector(ANIMATION.fps, this.hello?.imageHeight ?? 360, ANIMATION.quality) : null;
-    const fromTab = animate && still.from === 'tab' && !isGecko;
+    const own = animate && source === 'video' ? new FrameCollector(ANIMATION.fps, this.hello?.imageHeight ?? 360, ANIMATION.quality) : null;
+    const fromTab = animate && source === 'tab' && !isGecko;
     if (!wanted.audio && !own && !fromTab) return { image, imageType };
     if (isGecko && video.mediaKeys) return { image, imageType, note: 'Firefox can’t record video with DRM' };
+    if (fromTab && !(await background({ type: 'canRecord' }).catch(() => null))?.ok) {
+      return wanted.audio ? { image, imageType, needsClick: 'click Mizune’s toolbar button once on this tab so it can record' } : { image, imageType };
+    }
 
     const padding = this.hello?.audioPadding ?? 0.3;
     const from = Math.max(0, cue.start + this.offset - padding);
     const to = cue.end + this.offset + padding;
     const was = { time: video.currentTime, paused: video.paused };
     let stopFilming = () => {};
+    let moving = false;
+    this.overlay.notice(`Recording ${say.word}’s line`, { recording: true, stay: true });
     try {
       this.site.pause();
+      if (fromTab) {
+        // long enough to read, then out of the picture
+        await sleep(TAKE_PREROLL);
+        await this.overlay.setCapturing(true, true);
+      }
       await this.site.seek(from);
       const recorder = wanted.audio || fromTab ? await startRecording(video, fromTab ? this.tabVideo(video) : undefined) : null;
-      // the tab's filmed as it's shown: without Mizune over the video
-      if (fromTab) this.overlay.setCapturing(true);
       if (own) stopFilming = filmVideo(video, own);
       await this.site.play();
       await until(() => video.currentTime >= to || video.ended, (to - from) * 1000 * 3 + 5000);
       this.site.pause();
       stopFilming();
       const recording = recorder ? await recorder.stop() : null;
-      const moving = own ? await own.finish(to * 1000).catch(() => null) : null;
-      if (moving) [image, imageType] = [await blobBase64(moving), moving.type];
-      else if (recording?.image) [image, imageType] = [recording.image, recording.imageType];
-      if (!wanted.audio || !recording) return { image, imageType };
-      if (recording.peak < 0.0005) return { image, imageType, note: 'the recording was silent' };
-      return { image, imageType, audio: recording.audio, audioType: recording.audioType };
+      const filmed = own ? await own.finish(to * 1000).catch(() => null) : null;
+      if (filmed) [image, imageType, moving] = [await blobBase64(filmed), filmed.type, true];
+      else if (recording?.image) [image, imageType, moving] = [recording.image, recording.imageType, true];
+      if (!wanted.audio || !recording) return { image, imageType, moving };
+      if (recording.peak < 0.0005) return { image, imageType, moving, note: 'the recording was silent' };
+      return { image, imageType, moving, audio: recording.audio, audioType: recording.audioType };
     } catch (e) {
       // the picture as it was, if it was only the picture being filmed
-      if (!wanted.audio) return { image, imageType };
+      if (!wanted.audio) return { image, imageType, moving };
       if (e instanceof NoAudio) return e.needsClick ? { image, imageType, needsClick: e.message } : { image, imageType, note: e.message };
       return { image, imageType, note: String((e as Error)?.message ?? e) };
     } finally {
       stopFilming();
-      if (fromTab) this.overlay.setCapturing(false);
+      this.overlay.notice(say.next, { stay: true, spinner: true });
+      if (fromTab) void this.overlay.setCapturing(false, true);
       await this.site.seek(was.time);
       if (!was.paused) await this.site.play();
     }
+  }
+
+  /** Where a picture of [video] would come from: the video itself, if the page lets it be read, else the tab. */
+  private async pictureSource(video: HTMLVideoElement): Promise<'video' | 'tab' | undefined> {
+    if (await frame(video, { type: 'image/png' })) return 'video';
+    // only the top frame knows where it is in the tab
+    return window === window.top ? 'tab' : undefined;
   }
 
   /** Where [video] is in the tab, for filming it from the tab's capture. */
@@ -1698,6 +1732,8 @@ interface Media {
   imageType?: string;
   audio?: string;
   audioType?: string;
+  /** Filmed over the line, not a still. */
+  moving?: boolean;
   /** Why there's no audio. */
   note?: string;
   /** Chrome wants the toolbar button first; the card waits for it. */
@@ -1781,6 +1817,9 @@ function indexAt(cues: Cue[], time: number): number {
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** How long "● Recording" shows before Mizune fades out of the tab's picture for a take. */
+const TAKE_PREROLL = 700;
 
 /**
  * Where [video]'s picture is on the page: its box, less the bars it's letterboxed with there
