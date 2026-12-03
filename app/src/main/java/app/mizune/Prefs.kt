@@ -6,6 +6,7 @@ import app.mizune.anki.AnkiException
 import app.mizune.anki.CardFormat
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardTarget
+import app.mizune.anki.MizuneNoteType
 import app.mizune.library.RecentVideos
 import org.json.JSONObject
 
@@ -172,12 +173,13 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean("anki_enabled", false)
         set(value) = prefs.edit { putBoolean("anki_enabled", value) }
 
-    var ankiDeck: String?
-        get() = prefs.getString("anki_deck", null)
+    /** Mizune's own deck and note type (made in AnkiDroid when first needed) until others are chosen. */
+    var ankiDeck: String
+        get() = prefs.getString("anki_deck", null) ?: MizuneNoteType.DECK
         set(value) = prefs.edit { putString("anki_deck", value) }
 
-    var ankiNoteType: String?
-        get() = prefs.getString("anki_note_type", null)
+    var ankiNoteType: String
+        get() = prefs.getString("anki_note_type", null) ?: MizuneNoteType.NAME
         set(value) = prefs.edit { putString("anki_note_type", value) }
 
     /** Tags for new cards, separated by spaces. */
@@ -205,8 +207,10 @@ class Prefs(context: Context) {
         get() = runCatching { JSONObject(prefs.getString("anki_formats", "{}")!!) }.getOrElse { JSONObject() }
         set(value) = prefs.edit { putString("anki_formats", value.toString()) }
 
+    /** [noteType]'s fields as saved; Mizune's own as they come until changed. */
     fun cardFormat(noteType: String): CardFormat? =
         ankiFormats.optJSONObject(noteType)?.let { CardFormats.upgrade(CardFormat.fromJson(noteType, it.toString())) }
+            ?: MizuneNoteType.FORMAT.takeIf { noteType == MizuneNoteType.NAME }
 
     fun saveCardFormat(format: CardFormat) {
         ankiFormats = ankiFormats.put(format.noteType, JSONObject(format.toJson()))
@@ -222,9 +226,8 @@ class Prefs(context: Context) {
 
     /** Where new cards go, or an [AnkiException] saying what still has to be chosen. */
     fun cardTarget(): CardTarget {
-        val format = ankiNoteType?.let(::cardFormat) ?: throw AnkiException("Choose a note type in settings, under Anki")
-        val deck = ankiDeck ?: throw AnkiException("Choose a deck in settings, under Anki")
-        return CardTarget(format, deck, ankiTags.split(' ', '\u3000').filter { it.isNotBlank() })
+        val format = cardFormat(ankiNoteType) ?: throw AnkiException("Set up the fields of $ankiNoteType in settings, under Anki")
+        return CardTarget(format, ankiDeck, ankiTags.split(' ', '\u3000').filter { it.isNotBlank() })
     }
 
     /** Position a library thumbnail, kept under [key] in the thumbnail store, was taken at, to know when to refresh it. */

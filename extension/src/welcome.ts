@@ -6,10 +6,10 @@ import { capLabel } from './content/keys';
 import { h } from './dom';
 import { appVersion, changePlayer, drawTheme, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
 import {
-  ANKI_CONNECTING, AnkiState, ANKICONNECT_PAGE, askAnki, BUILT_IN, builtInInstalled, CatalogEntry, connectAnki, DOWNLOAD_ORIGINS, downloadZip,
+  ANKI_CONNECTING, AnkiState, askAnki, BUILT_IN, builtInInstalled, CatalogEntry, connectAnki, DOWNLOAD_ORIGINS, downloadZip,
   engine, importDictionary, installBuiltIn, LANGUAGES, NATIVE, themePicker,
 } from './setup';
-import { api, loadSettings, saveSettings, Settings } from './shared';
+import { ANKI_DOWNLOAD, ANKICONNECT_CODE, api, loadSettings, MIZUNE_DECK, saveSettings, Settings } from './shared';
 import { chosenSites, pickTile, siteRow, WATCH_SITES } from './sites';
 import { setUsageOn, USAGE_DETAIL, usageOn, welcomed } from './usage';
 
@@ -345,31 +345,53 @@ async function checkAnki() {
   draw();
 }
 
-function choice(title: string, value: string, options: string[], choose: (value: string) => void): HTMLElement {
-  const select = h('select');
-  if (!value) select.append(h('option', undefined, 'Choose…'));
-  for (const option of options) {
-    const o = h('option', undefined, option);
-    o.selected = option === value;
-    select.append(o);
+/** While Anki isn't answering on the Anki step, it's asked again every couple of seconds. */
+setInterval(async () => {
+  if (step !== 'anki' || !anki || anki.connected || anki.refused || anki.status === ANKI_CONNECTING.status) return;
+  const now = await connectAnki(settings);
+  if (step !== 'anki') return;
+  if (now.connected || now.refused || now.status !== anki.status) {
+    anki = now;
+    draw();
   }
-  select.addEventListener('change', () => choose(select.value));
-  return row(title, null, select);
+}, 2000);
+
+/** One step of setting Anki up: its number, what to do, and something to do it with. */
+function setupRow(number: number, text: string, ...trailing: Child[]): HTMLElement {
+  const r = row(text, null, ...trailing);
+  r.classList.add('setup');
+  r.prepend(h('span', 'number', String(number)));
+  return r;
+}
+
+/** AnkiConnect's code, copied with a click. */
+function codeChip(code: string): HTMLButtonElement {
+  const chip = h('button', 'code-chip');
+  const copy = h('span', 'copy', 'Copy');
+  chip.append(h('code', undefined, code), copy);
+  chip.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(code).catch(() => {});
+    copy.textContent = 'Copied';
+    setTimeout(() => (copy.textContent = 'Copy'), 1500);
+  });
+  return chip;
 }
 
 function ankiStep(): Child[] {
   const looking = !anki || anki.status === ANKI_CONNECTING.status;
   const running = anki?.connected;
+  const deck = settings.deck || MIZUNE_DECK;
   const status = row(
     looking ? 'Looking for Anki…' : running ? 'Anki is open and ready' : anki!.refused ? 'Anki hasn’t allowed this browser yet' : 'Anki isn’t answering',
-    looking ? null
-      : !running ? (anki!.refused ? 'Allow it, and answer the question Anki asks.' : 'Cards need Anki open with the AnkiConnect add-on. Or set it up later in the settings.')
+    looking ? 'Cards go into Anki, a free flashcard app.'
+      : !running ? (anki!.refused ? 'Allow it, and answer the question Anki asks.' : 'Cards need Anki open, with the AnkiConnect add-on. Or set it up later in the settings.')
       : !settings.anki ? 'Turn cards on to start making them.'
-      : !settings.noteType ? 'Cards are on. Pick a note type and the deck they go in.'
-      : !settings.deck ? 'Cards are on. Pick the deck they go in.'
-      : 'Cards are on. Fields, tags and media are in the settings.',
+      : deck === MIZUNE_DECK ? 'Cards are on. They go in the Mizune deck.'
+      : `Cards are on. They go in ${deck}.`,
     running && toggle(settings.anki, async (on) => {
       settings = await saveSettings({ anki: on });
+      // turned on: Anki is asked again, which makes Mizune's deck and note type there
+      if (on) return checkAnki();
       draw();
     }),
     !looking && !running && anki!.refused && action('Allow in Anki', async () => {
@@ -380,10 +402,10 @@ function ankiStep(): Child[] {
       anki = { ...anki!, status: reply.message ?? 'Anki didn’t allow it' };
       draw();
     }),
-    !looking && !running && !anki!.refused && action('Check again', checkAnki),
   );
   status.prepend(h('i', looking ? 'dot looking' : running ? 'dot on' : 'dot off'));
-  const connected = running && settings.anki;
+  // the first time: Anki, then AnkiConnect, then Anki again so the add-on starts
+  const setup = !looking && !running && !anki!.refused;
   return [
     stepOf(),
     headline('Make flashcards with Anki'),
@@ -391,17 +413,11 @@ function ankiStep(): Child[] {
     gap(),
     box(
       status,
-      connected && choice('Note type', settings.noteType, anki!.noteTypes, async (noteType) => {
-        settings = await saveSettings({ noteType });
-        draw();
-      }),
-      connected && choice('Deck', settings.deck, anki!.decks, async (deck) => {
-        settings = await saveSettings({ deck });
-        draw();
-      }),
+      setup && setupRow(1, 'Get Anki, if you haven’t already. It’s free.', link('apps.ankiweb.net ↗', ANKI_DOWNLOAD)),
+      setup && setupRow(2, 'In Anki, choose Tools › Add-ons › Get Add-ons…, paste this code and click OK.', codeChip(ANKICONNECT_CODE)),
+      setup && setupRow(3, 'Close Anki and open it again. This step notices once it’s ready.'),
     ),
-    h('div', 'gap'),
-    link('Get AnkiConnect ↗', ANKICONNECT_PAGE),
+    h('div', 'small-note', 'Cards go in a deck called Mizune, with Mizune’s own note type, both made in Anki for you. Choose others in the settings.'),
   ];
 }
 

@@ -152,8 +152,6 @@ export interface AnkiState {
   refused?: boolean;
   decks: string[];
   noteTypes: string[];
-  /** The note type to start with, a known one, if the collection has it. */
-  pick?: string | null;
   /** The chosen note type's fields, in Anki's order, and what fills each (a source's name). */
   fields?: string[] | null;
   format?: Record<string, string> | null;
@@ -174,8 +172,8 @@ export const ANKI_CONNECTING: AnkiState = { connected: false, status: 'Connectin
 export async function connectAnki(settings: Settings, translation = ''): Promise<AnkiState> {
   const reply = await engine(settings, { type: 'anki', noteType: settings.noteType, translation });
   if (reply?.type === 'anki') {
-    const { decks, noteTypes, pick, fields, format, suggested, preset, sources, look } = reply;
-    return { connected: true, status: 'Connected', decks, noteTypes, pick, fields, format, suggested, preset, sources, look };
+    const { decks, noteTypes, fields, format, suggested, preset, sources, look } = reply;
+    return { connected: true, status: 'Connected', decks, noteTypes, fields, format, suggested, preset, sources, look };
   }
   const message: string = reply?.message ?? 'Couldn’t connect';
   // AnkiConnect refuses an origin it hasn't been told to trust
@@ -189,7 +187,3 @@ export async function askAnki(settings: Settings): Promise<{ granted: boolean; m
   return { granted: !!reply?.granted, message: reply?.message };
 }
 
-export const ANKICONNECT_PAGE = 'https://ankiweb.net/shared/info/2055492159';
-/** Japanese sentences, the note type cards are set up for: AnkiWeb's example deck brings it, and its source. */
-export const SENTENCES_DECK_URL = 'https://ankiweb.net/shared/info/1557722832';
-export const SENTENCES_SOURCE_URL = 'https://github.com/Ajatt-Tools/AnkiNoteTypes/tree/main/templates/Japanese%20sentences';

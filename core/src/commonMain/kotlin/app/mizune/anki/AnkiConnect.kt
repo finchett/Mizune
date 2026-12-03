@@ -60,6 +60,15 @@ class AnkiConnect(
 
     override fun noteTypes(): List<String> = strings(call("modelNames"))
 
+    override fun createNoteType(name: String, fields: List<String>, css: String, templates: List<CardTemplate>) {
+        val cards = templates.map { mapOf("Name" to it.name, "Front" to it.front, "Back" to it.back) }
+        call("createModel", jsonOf("modelName" to name, "inOrderFields" to fields, "css" to css, "isCloze" to false, "cardTemplates" to cards))
+    }
+
+    override fun createDeck(name: String) {
+        call("createDeck", jsonOf("deck" to name))
+    }
+
     override fun fieldNames(noteType: String): List<String> =
         strings(call("modelFieldNames", jsonOf("modelName" to noteType)))
 

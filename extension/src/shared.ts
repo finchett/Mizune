@@ -150,6 +150,14 @@ export interface Settings {
   usageStats: boolean;
 }
 
+/** Mizune's own deck and note type (MizuneNoteType.kt), made in Anki when they're first needed. */
+export const MIZUNE_DECK = 'Mizune';
+export const MIZUNE_NOTE_TYPE = 'Mizune';
+
+/** AnkiConnect's code on AnkiWeb, and where Anki comes from. */
+export const ANKICONNECT_CODE = '2055492159';
+export const ANKI_DOWNLOAD = 'https://apps.ankiweb.net';
+
 /** The app's own defaults (desktop Settings.kt and KeyMap.kt). */
 export const DEFAULT_SETTINGS: Settings = {
   engine: 'auto',
@@ -158,8 +166,8 @@ export const DEFAULT_SETTINGS: Settings = {
   themeMode: 'auto',
   anki: false,
   ankiUrl: 'http://127.0.0.1:8765',
-  deck: '',
-  noteType: '',
+  deck: MIZUNE_DECK,
+  noteType: MIZUNE_NOTE_TYPE,
   cardFormats: {},
   tags: 'mizune',
   warnDuplicates: true,

@@ -8,9 +8,9 @@ import { h } from './dom';
 import { appVersion, changePlayer as changeSettings, drawTheme, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
 import {
   ANKI_CONNECTING, AnkiState, askAnki, BUILT_IN, builtInInstalled, CatalogEntry, connectAnki as connect, Dictionary, DOWNLOAD_ORIGINS, downloadZip,
-  engine as askOwnEngine, importDictionary, installBuiltIn, LANGUAGES, SENTENCES_DECK_URL, SENTENCES_SOURCE_URL, themePicker as picker,
+  engine as askOwnEngine, importDictionary, installBuiltIn, LANGUAGES, themePicker as picker,
 } from './setup';
-import { api, DEFAULT_SETTINGS, loadSettings, QuietHelp, quietHelp, saveSettings, Settings, showAllHelp } from './shared';
+import { ANKICONNECT_CODE, api, DEFAULT_SETTINGS, loadSettings, MIZUNE_DECK, MIZUNE_NOTE_TYPE, QuietHelp, quietHelp, saveSettings, Settings, showAllHelp } from './shared';
 import { siteLogo, WATCH_SITES } from './sites';
 import { setUsageOn, USAGE_DETAIL, usageOn } from './usage';
 import { PEEKS, Preview, preview } from './previews';
@@ -667,11 +667,6 @@ async function connectAnki(quietly = false) {
     render();
   }
   anki = await connect(settings, PEEKS[settings.peekLanguage] ?? '');
-  // the first time, a known note type if the collection has one, as the app does
-  if (anki.connected && !settings.noteType && anki.pick) {
-    settings = await saveSettings({ noteType: anki.pick });
-    anki = await connect(settings, PEEKS[settings.peekLanguage] ?? '');
-  }
   await keepFormat();
   render();
 }
@@ -706,23 +701,6 @@ async function changeAnki(change: Partial<Settings>, reconnect: boolean | 'quiet
   settings = await saveSettings(change);
   if (reconnect) await connectAnki(reconnect === 'quietly');
   else render();
-}
-
-/** Under the cards: the note type they're set up for, and where to get it. */
-function noteTypeSource(inCollection: boolean): HTMLElement {
-  const link = (text: string, url: string) => {
-    const a = h('a', undefined, text);
-    a.href = url;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    return a;
-  };
-  const text = below(inCollection
-    ? 'Cards are set up for Japanese sentences, the mpvacious note type.'
-    : 'Cards are set up for Japanese sentences, the mpvacious note type, which isn’t in your collection.');
-  text.append(' Get it with the ', link('example deck on AnkiWeb', SENTENCES_DECK_URL), ' (importing the deck adds the note type), or from ',
-    link('its source', SENTENCES_SOURCE_URL), '.');
-  return text;
 }
 
 const seconds = (value: number) => `${value} s`;
@@ -761,23 +739,25 @@ function ankiPane(): Child[] {
           anki?.refused && smallButton('Allow in Anki', allowInAnki),
           smallButton('Retry', connectAnki)),
       ),
-      failed && !anki!.refused && below('Cards are added through Anki, so it has to be open, with the AnkiConnect add-on (code 2055492159, under Tools › Add-ons › Get Add-ons).'),
+      failed && !anki!.refused && below(`Cards are added through Anki, so it has to be open, with the AnkiConnect add-on (code ${ANKICONNECT_CODE}, under Tools › Add-ons › Get Add-ons).`),
     ),
   ];
   if (!on || !anki?.connected) return [...out, helpSection()];
-  const { decks, noteTypes } = anki;
+  // Mizune's own are offered before they're in Anki; choosing one makes it there
+  const decks = [...new Set([...anki.decks, MIZUNE_DECK])];
+  const noteTypes = [...new Set([...anki.noteTypes, MIZUNE_NOTE_TYPE])];
   out.push(
     section('Cards', null, card(
-      row('Note type', null, select(settings.noteType || 'Choose…', noteTypes, (i) => {
+      row('Note type', null, select(settings.noteType || MIZUNE_NOTE_TYPE, noteTypes, (i) => {
         // the old note type's fields go until the new one's come
         anki = { ...anki!, fields: null, format: null, suggested: null };
         changeAnki({ noteType: noteTypes[i] }, 'quietly');
-      }, 220, !settings.noteType)),
-      row('Deck', null, select(settings.deck || 'Choose…', decks, (i) => changeAnki({ deck: decks[i] }), 220, !settings.deck)),
+      }, 220)),
+      row('Deck', null, select(settings.deck || MIZUNE_DECK, decks, (i) => changeAnki({ deck: decks[i] }, !anki!.decks.includes(decks[i]) && 'quietly'), 220)),
       row('Tags', 'Separated by spaces', textInput('tags', settings.tags, (tags) => changeAnki({ tags: tags.trim() }), 220)),
       toggleRow('Warn about duplicates', 'Ask before adding a card the deck already has. Off, it’s added again',
         settings.warnDuplicates, (warn) => changeAnki({ warnDuplicates: warn })),
-    ), noteTypeSource(!!anki.pick)),
+    ), below('Mizune makes its own deck and note type in Anki for cards, unless you choose others. Japanese sentences, Lapis, JP Mining Note and Senren are known field by field too.')),
   );
   // what goes into each of the note type's fields, as in the app
   const { fields, format, suggested } = anki;

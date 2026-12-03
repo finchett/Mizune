@@ -9,6 +9,7 @@ import app.mizune.anki.CardSource
 import app.mizune.anki.CardMedia
 import app.mizune.anki.CardTarget
 import app.mizune.anki.MinedWord
+import app.mizune.anki.MizuneNoteType
 import app.mizune.anki.OggOpus
 import app.mizune.anki.Picture
 import app.mizune.boolean
@@ -56,8 +57,10 @@ class LocalEngine(db: dynamic) {
         override fun anki(): AnkiBackend = AnkiConnect(settings.string("ankiUrl").ifEmpty { AnkiConnect.DEFAULT_URL })
 
         override fun cardTarget(): CardTarget {
-            val noteType = settings.string("noteType").ifEmpty { throw AnkiException("Choose a note type in Mizune's options") }
-            val deck = settings.string("deck").ifEmpty { throw AnkiException("Choose a deck in Mizune's options") }
+            val noteType = settings.string("noteType").ifEmpty { MizuneNoteType.NAME }
+            val deck = settings.string("deck").ifEmpty { MizuneNoteType.DECK }
+            // Mizune's own, made in Anki the first time they're needed
+            MizuneNoteType.ensure(anki(), noteType, deck)
             val format = cardFormat(settings, noteType, anki().fieldNames(noteType))
             val tags = settings.string("tags", "mizune").split(' ', '　').filter { it.isNotBlank() }
             return CardTarget(format, deck, tags, allowDuplicates = settings["warnDuplicates"].boolean() == false)
@@ -142,19 +145,21 @@ class LocalEngine(db: dynamic) {
     }
 
     /**
-     * Anki's decks and note types, the note type to start with if none's chosen, and [noteType]'s
-     * fields with what fills each, for the options page.
+     * Anki's decks and note types, and the chosen note type's fields with what fills each, for the
+     * options page. With cards on, Mizune's own note type and deck are made first if they're chosen
+     * and missing.
      */
-    private fun anki(anki: AnkiConnect, settings: JsonObject, noteType: String, translation: String): JsonObject {
+    private fun anki(anki: AnkiConnect, settings: JsonObject, chosen: String, translation: String): JsonObject {
+        val noteType = chosen.ifEmpty { MizuneNoteType.NAME }
+        if (settings["anki"].boolean() == true) MizuneNoteType.ensure(anki, noteType, settings.string("deck").ifEmpty { MizuneNoteType.DECK })
         val noteTypes = anki.noteTypes()
-        val fields = noteType.ifEmpty { null }?.let { anki.fieldNames(it) }
+        val fields = noteType.takeIf { it in noteTypes }?.let { anki.fieldNames(it) }
         val format = fields?.let { cardFormat(settings, noteType, it) }
         return jsonOf(
             "type" to "anki",
             "version" to anki.version(),
             "decks" to anki.decks(),
             "noteTypes" to noteTypes,
-            "pick" to CardFormats.pick(noteTypes),
             "fields" to fields,
             "format" to format?.fields?.mapValues { it.value.name },
             "preset" to fields?.let { names -> CardFormats.known(names) != null },

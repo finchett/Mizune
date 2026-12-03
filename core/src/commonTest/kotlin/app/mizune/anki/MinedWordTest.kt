@@ -129,9 +129,8 @@ class MinedWordTest {
         // imported from AnkiWeb it's plain "Japanese sentences": the same fields, so the same preset
         val imported = CardFormats.forNoteType("Japanese sentences", CardFormats.JapaneseSentencesPlus.fields.keys.toList())
         assertEquals(CardSource.ShortDefinition, imported.fields["VocabDef"])
-        assertEquals("Japanese sentences+", CardFormats.pick(listOf("Basic", "Japanese sentences", "Japanese sentences+")))
-        assertEquals("Japanese sentences", CardFormats.pick(listOf("Basic", "Japanese sentences")))
-        assertEquals(null, CardFormats.pick(listOf("Basic")))
+        // Mizune's own note type is known by its fields, as made in Anki
+        assertEquals(MizuneNoteType.FORMAT, CardFormats.forNoteType(MizuneNoteType.NAME, MizuneNoteType.fields))
 
         val guessed = CardFormats.forNoteType(
             "Mining",

@@ -4,6 +4,7 @@ import app.mizune.anki.AnkiBackend
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardMedia
 import app.mizune.anki.MinedWord
+import app.mizune.anki.MizuneNoteType
 import app.mizune.anki.Picture
 import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.JdbcSql
@@ -42,9 +43,14 @@ class BrowserHostTest {
         val media = mutableListOf<String>()
         /** Anki closed: nothing answers. */
         var closed = false
-        override fun noteTypes() = listOf("Japanese sentences+")
-        override fun fieldNames(noteType: String) = CardFormats.JapaneseSentencesPlus.fields.keys.toList()
-        override fun decks() = if (closed) throw app.mizune.anki.AnkiUnreachable() else listOf("Mining")
+        val types = mutableListOf("Japanese sentences+")
+        val deckNames = mutableListOf("Mining")
+        override fun noteTypes() = if (closed) throw app.mizune.anki.AnkiUnreachable() else types.toList()
+        override fun fieldNames(noteType: String) =
+            if (noteType == MizuneNoteType.NAME) MizuneNoteType.fields else CardFormats.JapaneseSentencesPlus.fields.keys.toList()
+        override fun decks() = if (closed) throw app.mizune.anki.AnkiUnreachable() else deckNames.toList()
+        override fun createNoteType(name: String, fields: List<String>, css: String, templates: List<app.mizune.anki.CardTemplate>) { types += name }
+        override fun createDeck(name: String) { deckNames += name }
         override fun findNotes(deck: String, field: String, value: String) = notes.filterValues { it[field] == value }.keys.toList()
         override fun updateFields(noteId: Long, fields: Map<String, String>) { notes[noteId] = notes.getValue(noteId) + fields }
         override fun storeMedia(name: String, data: ByteArray): String = name.also { media += it }
@@ -294,13 +300,15 @@ class BrowserHostTest {
         assertEquals("canAdd", host.handle(cardMessage("checkCard")).getString("type"))
     }
 
-    @Test fun aClosedAnkiComesBeforeWhatsStillToChoose() {
+    @Test fun nothingChosenGoesInMizunesOwnOnceAnkiIsOpen() {
         val host = host(ankiOn = false)
         Settings(node).apply { updateAnkiEnabled(true) }
         anki.closed = true
         assertEquals("ankiClosed", host.handle(cardMessage("checkCard")).getString("problem"))
         anki.closed = false
-        assertEquals("setup", host.handle(cardMessage("checkCard")).getString("problem"))
+        assertEquals("canAdd", host.handle(cardMessage("checkCard")).getString("type"))
+        assertTrue(MizuneNoteType.NAME in anki.types)
+        assertTrue(MizuneNoteType.DECK in anki.deckNames)
     }
 
     @Test fun turnsCardsOnFromTheDialog() {

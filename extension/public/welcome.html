@@ -52,6 +52,15 @@
   .box .words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .box .title { font-size: 14px; line-height: 20px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
   .box .detail { font-size: 12px; line-height: 17px; color: var(--onSurfaceVariant); }
+  .box .row.setup { padding: 12px 18px; }
+  .box .row.setup .title { font-size: 12px; line-height: 17px; font-weight: 400; }
+  .box .number { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 11px; font-weight: 500; color: var(--onSurfaceVariant); background: color-mix(in srgb, var(--onSurface) 8%, transparent); }
+  .box .link { font-size: 12px; white-space: nowrap; }
+  .code-chip { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 0; border-radius: 8px; cursor: pointer;
+    font: inherit; color: var(--onSurface); background: color-mix(in srgb, var(--onSurface) 6%, transparent); }
+  .code-chip code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .code-chip .copy { font-size: 12px; font-weight: 500; color: var(--primary); }
   .badge { font-size: 10px; line-height: 14px; font-weight: 600; padding: 2px 7px; border-radius: 10px; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: color-mix(in srgb, var(--onSurfaceVariant) 25%, transparent); }
   .dot.on { background: var(--primary); }

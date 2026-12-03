@@ -181,7 +181,7 @@ object CardFormats {
         ),
     )
 
-    val presets = listOf(JapaneseSentencesPlus, Lapis, JpMiningNote, Senren)
+    val presets = listOf(MizuneNoteType.FORMAT, JapaneseSentencesPlus, Lapis, JpMiningNote, Senren)
 
     /** Presets as earlier versions had them, so a setup nobody changed follows the new ones. */
     private val formerPresets = listOf(
@@ -194,20 +194,6 @@ object CardFormats {
         val former = formerPresets.firstOrNull { it.fields == saved.fields } ?: return saved
         return presets.first { it.noteType == former.noteType }.copy(noteType = saved.noteType)
     }
-
-    /**
-     * Where to get Japanese sentences(+): Ajatt-Tools' example deck on AnkiWeb, which brings the
-     * note type with it (named "Japanese sentences"), and the note type's own page.
-     */
-    const val SENTENCES_DECK_URL = "https://ankiweb.net/shared/info/1557722832"
-    const val SENTENCES_SOURCE_URL = "https://github.com/Ajatt-Tools/AnkiNoteTypes/tree/main/templates/Japanese%20sentences"
-
-    /** Names the presets go by: mpvacious users often keep a "+" copy of Japanese sentences. */
-    private val presetNames = listOf("Japanese sentences+", "Japanese sentences")
-
-    /** The note type to start with: a known one if the collection has it. */
-    fun pick(noteTypes: List<String>): String? =
-        presetNames.firstNotNullOfOrNull { name -> noteTypes.firstOrNull { it.equals(name, ignoreCase = true) } }
 
     /**
      * The preset for a note type with [fieldNames], whatever it's called: one whose first field is

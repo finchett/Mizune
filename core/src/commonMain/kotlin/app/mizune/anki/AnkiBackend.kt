@@ -20,6 +20,12 @@ interface AnkiBackend {
 
     fun deleteNotes(ids: List<Long>)
 
+    /** Makes a note type of [fields], with [css] and a card for each of [templates]. */
+    fun createNoteType(name: String, fields: List<String>, css: String, templates: List<CardTemplate>): Unit =
+        throw AnkiException("This Anki can't make note types")
+
+    fun createDeck(name: String): Unit = throw AnkiException("This Anki can't make decks")
+
     /** Sets some of a note's fields, leaving the others as they are. */
     fun updateFields(noteId: Long, fields: Map<String, String>): Unit =
         throw AnkiException("This Anki can't change a card once it's in")
@@ -90,6 +96,8 @@ class CardWriter(private val anki: AnkiBackend) {
     /** Throws [Duplicate] if Anki has the card already (unless that's allowed), or why it can't be added. */
     fun check(word: MinedWord, target: CardTarget) {
         val format = target.format
+        // Mizune's own note type and deck, on the first card that goes into them
+        MizuneNoteType.ensure(anki, format.noteType, target.deck)
         val textFields = word.fields(format)
         anki.cannotAdd(target.deck, format.noteType, textFields)?.let { reason ->
             if (AnkiBackend.DUPLICATE in reason || "duplicate" in reason) {

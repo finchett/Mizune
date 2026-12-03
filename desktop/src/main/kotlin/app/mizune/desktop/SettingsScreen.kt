@@ -88,12 +88,12 @@ import androidx.compose.ui.unit.sp
 import app.mizune.anki.AnkiConnect
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardSource
+import app.mizune.anki.MizuneNoteType
 import app.mizune.dictionary.DictionaryInfo
 import app.mizune.dictionary.YomitanImporter
 import app.mizune.subs.ImageSubtitles
 import app.mizune.subs.SubtitleFiles
 import app.mizune.ui.AppTheme
-import app.mizune.ui.NoteTypeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -759,16 +759,13 @@ private fun AnkiPane(app: DesktopApp) {
             runCatching {
                 val anki = AnkiConnect(settings.ankiUrl)
                 anki.version()
+                // Mizune's own note type and deck, when they're the ones chosen and Anki hasn't got them
+                runCatching { MizuneNoteType.ensure(anki, settings.ankiNoteType, settings.ankiDeck) }
                 AnkiCollection(anki.noteTypes(), anki.decks())
             }
         }
         collection = result
         facts.ankiConnected = result.isSuccess
-        // first time: the note type of a format known field by field, if the collection has one
-        val noteTypes = result.getOrNull()?.noteTypes.orEmpty()
-        if (settings.ankiNoteType == null) {
-            CardFormats.pick(noteTypes)?.let(settings::updateAnkiNoteType)
-        }
     }
 
     // the chosen note type's fields, in Anki's order, with a mapping for every one of them
@@ -776,7 +773,7 @@ private fun AnkiPane(app: DesktopApp) {
     val connected = collection?.getOrNull()
     LaunchedEffect(connected, settings.ankiNoteType) {
         fields = emptyList()
-        val noteType = settings.ankiNoteType ?: return@LaunchedEffect
+        val noteType = settings.ankiNoteType
         if (connected == null) return@LaunchedEffect
         val names = withContext(Dispatchers.IO) {
             runCatching { AnkiConnect(settings.ankiUrl).fieldNames(noteType) }.getOrNull()
@@ -833,18 +830,27 @@ private fun AnkiPane(app: DesktopApp) {
     Section("Cards") {
         Card {
             SettingRow("Note type") {
+                // Mizune's own is offered before it's in Anki; choosing it makes it there
+                val noteTypes = (connected.noteTypes + MizuneNoteType.NAME).distinct()
                 Select(
-                    settings.ankiNoteType ?: "Choose…", connected.noteTypes,
-                    onSelect = { settings.updateAnkiNoteType(connected.noteTypes[it]) },
-                    width = 220.dp, muted = settings.ankiNoteType == null,
+                    settings.ankiNoteType, noteTypes,
+                    onSelect = {
+                        settings.updateAnkiNoteType(noteTypes[it])
+                        if (noteTypes[it] !in connected.noteTypes) refresh++
+                    },
+                    width = 220.dp,
                 )
             }
             RowDivider()
             SettingRow("Deck") {
+                val decks = (connected.decks + MizuneNoteType.DECK).distinct()
                 Select(
-                    settings.ankiDeck ?: "Choose…", connected.decks,
-                    onSelect = { settings.updateAnkiDeck(connected.decks[it]) },
-                    width = 220.dp, muted = settings.ankiDeck == null,
+                    settings.ankiDeck, decks,
+                    onSelect = {
+                        settings.updateAnkiDeck(decks[it])
+                        if (decks[it] !in connected.decks) refresh++
+                    },
+                    width = 220.dp,
                 )
             }
             RowDivider()
@@ -858,16 +864,18 @@ private fun AnkiPane(app: DesktopApp) {
                 settings.ankiWarnDuplicates, settings::updateAnkiWarnDuplicates,
             )
         }
-        NoteTypeSource(
-            if (CardFormats.pick(connected.noteTypes) != null) "Cards are set up for Japanese sentences, the mpvacious note type."
-            else "Cards are set up for Japanese sentences, the mpvacious note type, which isn't in your collection.",
-            Modifier.padding(start = 2.dp, top = 8.dp),
+        Text(
+            "Mizune makes its own deck and note type in Anki for cards, unless you choose others. " +
+                "Japanese sentences, Lapis, JP Mining Note and Senren are known field by field too.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 2.dp, top = 8.dp),
         )
     }
 
     val noteType = settings.ankiNoteType
     val format = settings.ankiFormat
-    if (noteType != null && format != null && fields.isNotEmpty()) {
+    if (format != null && fields.isNotEmpty()) {
         val preset = CardFormats.known(fields) != null
         Section("Fields", note = if (preset) "A known format: set up already" else "Guessed from the field names") {
             Card {

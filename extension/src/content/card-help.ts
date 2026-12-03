@@ -4,10 +4,9 @@
 // done it before, under "Show me how".
 import ICON from '../../public/icons/32.png';
 import { h } from '../dom';
+import { ANKI_DOWNLOAD, ANKICONNECT_CODE } from '../shared';
 import type { DialogSpec, PromptButton } from './overlay';
 
-export const ANKICONNECT_CODE = '2055492159';
-export const ANKI_DOWNLOAD = 'https://apps.ankiweb.net';
 
 const PUZZLE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M6.5 2.5a1.5 1.5 0 0 1 3 0V4H12a.5.5 0 0 1 .5.5V7H11a1.5 1.5 0 0 0 0 3h1.5v2.5a.5.5 0 0 1-.5.5H9.5v-1.5a1.5 1.5 0 0 0-3 0V13H4a.5.5 0 0 1-.5-.5V10H5a1.5 1.5 0 0 0 0-3H3.5V4.5A.5.5 0 0 1 4 4h2.5z"/></svg>';
 const PIN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M9.5 2 14 6.5l-2 .5-2.5 2.5.5 3-1 1-3-3L3 13.5 2.5 13 6 9.5l-3-3 1-1 3 .5L9.5 3.5z"/></svg>';

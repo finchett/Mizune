@@ -23,19 +23,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.mizune.anki.AnkiBackend
 import app.mizune.anki.AnkiException
 import app.mizune.anki.AnkiUnreachable
 import app.mizune.browser.ExtensionEngine.AnkiStart
-import app.mizune.anki.CardFormats
 import app.mizune.anki.CardMedia
 import app.mizune.anki.CardTarget
 import app.mizune.anki.CardWriter
@@ -233,26 +227,4 @@ fun AnkiStatusText(status: AnkiCards.Status?, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 6.dp),
         )
     }
-}
-
-/**
- * Where to get the note type the cards are set up for: the example deck on AnkiWeb (importing
- * it brings the note type) or its source. [intro] leads in, e.g. whether one was found.
- */
-@Composable
-fun NoteTypeSource(intro: String, modifier: Modifier = Modifier) {
-    val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary))
-    Text(
-        buildAnnotatedString {
-            append(intro)
-            append(" Get it with the ")
-            withLink(LinkAnnotation.Url(CardFormats.SENTENCES_DECK_URL, link)) { append("example deck on AnkiWeb") }
-            append(" (importing the deck adds the note type), or from ")
-            withLink(LinkAnnotation.Url(CardFormats.SENTENCES_SOURCE_URL, link)) { append("its source") }
-            append(".")
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier,
-    )
 }

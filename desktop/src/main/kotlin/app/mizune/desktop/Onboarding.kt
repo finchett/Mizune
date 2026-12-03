@@ -49,6 +49,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,26 +66,32 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mizune.anki.AnkiConnect
-import app.mizune.anki.CardFormats
+import app.mizune.anki.MizuneNoteType
+import app.mizune.browser.ExtensionEngine.AnkiStart
 import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryInfo
 import app.mizune.library.isVideoName
 import app.mizune.subs.SubtitleFiles
 import app.mizune.ui.AppTheme
 import app.mizune.update.Updates
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The first launch: a hello, then the few things worth choosing before the first video (a look,
@@ -359,33 +366,41 @@ private fun ColumnScope.DictionariesStep(app: DesktopApp, picked: Set<String>, o
 @Composable
 private fun ColumnScope.AnkiStep(app: DesktopApp) {
     val settings = app.settings
-    var attempt by remember { mutableStateOf(0) }
     var collection by remember { mutableStateOf<Result<AnkiCollection>?>(null) }
-    LaunchedEffect(attempt) {
-        collection = null
-        collection = withContext(Dispatchers.IO) {
-            runCatching {
-                val anki = AnkiConnect(settings.ankiUrl)
-                anki.version()
-                AnkiCollection(anki.noteTypes(), anki.decks())
+    // asked again every couple of seconds until Anki answers, so setting it up shows here as it's done
+    LaunchedEffect(settings.ankiUrl) {
+        while (true) {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val anki = AnkiConnect(settings.ankiUrl)
+                    anki.version()
+                    AnkiCollection(anki.noteTypes(), anki.decks())
+                }
             }
+            collection = result
+            if (result.isSuccess) break
+            delay(2_000)
         }
     }
     val connected = collection?.getOrNull()
     val running = collection?.isSuccess
-    // with cards on, what Settings › Anki would set up: the known note type, and a source for each of its fields
-    LaunchedEffect(connected, settings.ankiEnabled, settings.ankiNoteType) {
+    // with cards on, what Settings › Anki would set up: Mizune's own note type and deck in Anki
+    // if they're the ones chosen, and a source for each of the note type's fields
+    var made by remember { mutableStateOf(false) }
+    LaunchedEffect(connected, settings.ankiEnabled, settings.ankiNoteType, settings.ankiDeck) {
         if (connected == null || !settings.ankiEnabled) return@LaunchedEffect
         val noteType = settings.ankiNoteType
-        if (noteType == null) {
-            CardFormats.pick(connected.noteTypes)?.let(settings::updateAnkiNoteType)
-            return@LaunchedEffect
-        }
         val names = withContext(Dispatchers.IO) {
-            runCatching { AnkiConnect(settings.ankiUrl).fieldNames(noteType) }.getOrNull()
+            runCatching {
+                val anki = AnkiConnect(settings.ankiUrl)
+                if (MizuneNoteType.ensure(anki, noteType, settings.ankiDeck)) made = true
+                anki.fieldNames(noteType)
+            }.getOrNull()
         } ?: return@LaunchedEffect
         settings.fillCardFormat(noteType, names)
     }
+    val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf<AnkiStart?>(null) }
     val scheme = MaterialTheme.colorScheme
     Eyebrow("Step 5 of 6 · Optional")
     Headline("Make flashcards with Anki")
@@ -395,8 +410,6 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
             "still from the scene.",
     )
     Spacer(Modifier.height(24.dp))
-    // a note type is asked for only when the collection has none known field by field
-    val askNoteType = connected != null && CardFormats.pick(connected.noteTypes) == null
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
@@ -413,7 +426,7 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
                 Text(
                     when (running) {
                         true -> "Anki is open and ready"
-                        false -> "Anki isn't answering"
+                        false -> if (opening == AnkiStart.Opening || opening == AnkiStart.Running) "Waiting for Anki…" else "Anki isn't answering"
                         null -> "Looking for Anki…"
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -421,11 +434,13 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
                 )
                 Text(
                     when {
-                        running != true -> "Cards need Anki open with the AnkiConnect add-on. Or set it up later in Settings › Anki."
+                        running == null -> "Cards go into Anki, a free flashcard app."
+                        running == false && opening == AnkiStart.NotFound -> "Mizune couldn't find Anki. Get it below, then open it."
+                        running == false -> "Cards need Anki open, with the AnkiConnect add-on. Or set it up later in Settings › Anki."
                         !settings.ankiEnabled -> "Turn cards on to start making them."
-                        askNoteType && settings.ankiNoteType == null -> "Cards are on. Pick a note type and the deck they go in."
-                        settings.ankiDeck == null -> "Cards are on. Pick the deck they go in."
-                        else -> "Cards are on. Fields and tags are under Settings › Anki."
+                        settings.ankiDeck == MizuneNoteType.DECK ->
+                            if (made) "Cards are on. Mizune made a deck for them in Anki, called Mizune." else "Cards are on. They go in the Mizune deck."
+                        else -> "Cards are on. They go in ${settings.ankiDeck}."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
@@ -434,25 +449,73 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
             if (running == true) {
                 Toggle(settings.ankiEnabled, settings::updateAnkiEnabled)
             } else if (running == false) {
-                TextAction("Check again", onClick = { attempt++ }, color = scheme.primary)
+                TextAction("Open Anki", color = scheme.primary, onClick = {
+                    scope.launch { opening = withContext(Dispatchers.IO) { AnkiLauncher.open() } }
+                })
             }
         }
-        if (connected != null && settings.ankiEnabled) {
-            if (askNoteType) {
-                Divider()
-                AnkiChoice("Note type", settings.ankiNoteType, connected.noteTypes, settings::updateAnkiNoteType)
+        // the first time: Anki, then AnkiConnect, then Anki again so the add-on starts
+        if (running == false) {
+            Divider()
+            AnkiSetupRow(1, "Get Anki, if you haven't already. It's free.") {
+                TextAction("apps.ankiweb.net ↗", color = scheme.primary, style = MaterialTheme.typography.bodySmall, onClick = { openInBrowser(ANKI_PAGE) })
             }
             Divider()
-            AnkiChoice("Deck", settings.ankiDeck, connected.decks, settings::updateAnkiDeck)
+            AnkiSetupRow(2, "In Anki, choose Tools › Add-ons › Get Add-ons…, paste this code and click OK.") {
+                CodeChip(ANKICONNECT_CODE)
+            }
+            Divider()
+            AnkiSetupRow(3, "Close Anki and open it again. This step notices once it's ready.") {}
         }
     }
     Spacer(Modifier.height(14.dp))
-    TextAction(
-        "Get AnkiConnect ↗",
-        onClick = { openInBrowser(ANKICONNECT_PAGE) },
-        color = scheme.primary,
+    Text(
+        "Cards go in a deck called Mizune, with Mizune's own note type, both made in Anki for you. " +
+            "Choose others under Settings › Anki.",
         style = MaterialTheme.typography.bodySmall,
+        color = scheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
     )
+}
+
+/** One step of setting Anki up: its [number], what to do, and something to do it with. */
+@Composable
+private fun AnkiSetupRow(number: Int, text: String, trailing: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(22.dp).clip(CircleShape).background(scheme.onSurface.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+            Text("$number", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        }
+        Text(text, style = MaterialTheme.typography.bodySmall, color = scheme.onSurface, modifier = Modifier.weight(1f))
+        trailing()
+    }
+}
+
+/** AnkiConnect's code, copied with a click. */
+@Composable
+private fun CodeChip(code: String) {
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var copied by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(scheme.onSurface.copy(alpha = 0.06f))
+            .clickable {
+                clipboard.setText(AnnotatedString(code))
+                copied = true
+                scope.launch { delay(1_500); copied = false }
+            }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(code, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = scheme.onSurface)
+        Text(if (copied) "Copied" else "Copy", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+    }
 }
 
 @Composable
@@ -754,15 +817,6 @@ private fun Divider() {
     Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(1.dp).background(MaterialTheme.colorScheme.hairline))
 }
 
-/** One of the Anki step's choices: [title], and a menu of [options] showing [chosen]. */
-@Composable
-private fun AnkiChoice(title: String, chosen: String?, options: List<String>, onChoose: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        Select(chosen ?: "Choose…", options, onSelect = { onChoose(options[it]) }, width = 220.dp, muted = chosen == null)
-    }
-}
-
 /** A round tick box. */
 @Composable
 private fun Check(checked: Boolean) {
@@ -860,4 +914,5 @@ private fun countVideos(folder: File): Int =
     folder.walkTopDown().maxDepth(4).filter { it.isFile && isVideoName(it.name) }.take(MAX_COUNT).count()
 
 private const val MAX_COUNT = 999
-private const val ANKICONNECT_PAGE = "https://ankiweb.net/shared/info/2055492159"
+private const val ANKICONNECT_CODE = "2055492159"
+private const val ANKI_PAGE = "https://apps.ankiweb.net"

@@ -1,0 +1,245 @@
+package app.mizune.anki
+
+/**
+ * Mizune's own note type and deck, where cards go unless another note type or deck is chosen.
+ * Both are made in Anki the first time they're needed. The card is after Ajatt-Tools' Japanese
+ * sentences: the line on the front; on the back its audio and translation, then the word with its
+ * pitch and meaning, the picture and where the line is from. Light, and dark in Anki's night mode.
+ */
+object MizuneNoteType {
+    const val NAME = "Mizune"
+    const val DECK = "Mizune"
+
+    /** The first field, the word, is the one Anki's duplicate check looks at. */
+    val FORMAT = CardFormat(
+        NAME,
+        mapOf(
+            "Word" to CardSource.Word,
+            "Reading" to CardSource.WordFurigana,
+            "Sentence" to CardSource.SentenceBold,
+            "Translation" to CardSource.Translation,
+            "Audio" to CardSource.SentenceAudio,
+            "Picture" to CardSource.Screenshot,
+            "Pitch" to CardSource.PitchAccent,
+            "Definition" to CardSource.ShortDefinition,
+            "Source" to CardSource.Source,
+            "Notes" to CardSource.None,
+        ),
+    )
+
+    val fields: List<String> get() = FORMAT.fields.keys.toList()
+
+    val templates = listOf(CardTemplate("Sentence", FRONT, BACK))
+
+    val css: String get() = CSS
+
+    /**
+     * Makes the note type and the deck in [anki] if [noteType] and [deck] are Mizune's and it
+     * hasn't got them yet. True if either was made.
+     */
+    fun ensure(anki: AnkiBackend, noteType: String?, deck: String?): Boolean {
+        var made = false
+        if (noteType == NAME && NAME !in anki.noteTypes()) {
+            anki.createNoteType(NAME, fields, CSS, templates)
+            made = true
+        }
+        if (deck == DECK && DECK !in anki.decks()) {
+            anki.createDeck(DECK)
+            made = true
+        }
+        return made
+    }
+}
+
+private const val FRONT = """
+<div class="mz">
+  <div class="sentence" lang="ja">{{Sentence}}</div>
+</div>
+"""
+
+private const val BACK = """
+<div class="mz">
+  <div class="sentence" lang="ja">{{Sentence}}</div>
+  <div class="line">
+    {{#Audio}}<div class="audio">{{Audio}}</div>{{/Audio}}
+    {{#Translation}}<div class="translation">{{hint:Translation}}</div>{{/Translation}}
+  </div>
+
+  <hr id="answer">
+
+  <section class="word">
+    <div class="target" lang="ja">{{#Reading}}{{kanji:Reading}}{{/Reading}}{{^Reading}}{{Word}}{{/Reading}}</div>
+    <div class="reading" lang="ja">{{#Pitch}}{{Pitch}}{{/Pitch}}{{^Pitch}}{{kana:Reading}}{{/Pitch}}</div>
+    {{#Definition}}<div class="definition">{{Definition}}</div>{{/Definition}}
+  </section>
+
+  {{#Picture}}<div class="picture">{{Picture}}</div>{{/Picture}}
+  {{#Notes}}<div class="notes">{{furigana:Notes}}</div>{{/Notes}}
+
+  <footer>
+    <span class="source">{{Source}}</span>
+    {{#Word}}<nav>
+      <a href="https://jisho.org/search?keyword={{text:Word}}">Jisho</a>
+      <a href="https://www.weblio.jp/content/{{text:Word}}">Weblio</a>
+      <a href="https://www.google.com/search?tbm=isch&q={{text:Word}}">Images</a>
+    </nav>{{/Word}}
+  </footer>
+</div>
+"""
+
+private const val CSS = """
+/* Mizune's note type, after Ajatt-Tools' Japanese sentences. Light, and dark in Anki's night mode. */
+.card {
+  --panel: rgba(120, 113, 108, 0.08);
+  --text: #1c1917;
+  --muted: #78716c;
+  --line: #e7e5e4;
+  --link: #6366f1;
+  --word: #db2777;
+  --radius: 10px;
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif;
+  --serif: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif CJK JP", "Noto Serif JP", "IPAexMincho", serif;
+
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 18px;
+  line-height: 1.6;
+  text-align: left;
+}
+
+.card.nightMode, .card.night_mode {
+  --panel: rgba(255, 255, 255, 0.05);
+  --text: #f5f5f4;
+  --muted: #a8a29e;
+  --line: #57534e;
+  --link: #a5b4fc;
+  --word: #f472b6;
+}
+
+.mz {
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.sentence {
+  font-family: var(--serif);
+  font-size: 32px;
+  line-height: 1.9;
+  text-align: center;
+}
+
+.sentence b, .sentence strong {
+  color: var(--word);
+  font-weight: 600;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.audio { flex: none; line-height: 0; }
+.audio .replay-button { margin: 0; }
+.audio .replay-button svg { width: 34px; height: 34px; }
+
+.translation {
+  flex: 1;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* Anki's hint link, as a quiet box until it's clicked */
+.translation a.hint {
+  display: block;
+  font-size: 0;
+  text-decoration: none;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+}
+
+.translation a.hint::after {
+  content: "Show translation";
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.translation a.hint:hover { border-color: var(--link); }
+.translation a.hint:hover::after { color: var(--link); }
+
+hr {
+  border: 0;
+  height: 1px;
+  background: var(--line);
+  margin: 20px 0;
+}
+
+.word {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 18px;
+}
+
+.target {
+  font-family: var(--serif);
+  font-size: 30px;
+  line-height: 1.3;
+}
+
+.reading {
+  margin-top: 4px;
+  font-size: 18px;
+  color: var(--muted);
+}
+
+.reading .pitch_number {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: var(--line);
+  color: var(--text);
+  vertical-align: 2px;
+}
+
+.definition { margin-top: 8px; }
+
+.picture { margin-top: 14px; }
+
+.picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}
+
+.notes {
+  margin-top: 14px;
+  color: var(--muted);
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+footer nav { display: flex; gap: 12px; }
+footer a { color: var(--link); text-decoration: none; }
+footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+ruby rt { font-size: 0.45em; }
+
+@media (max-width: 480px) {
+  .card { font-size: 16px; }
+  .sentence { font-size: 26px; }
+  .target { font-size: 26px; }
+}
+"""
