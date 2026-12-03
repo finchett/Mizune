@@ -167,7 +167,11 @@ class BrowserHost(
         const val GECKO_ID = "extension@mizune.app"
 
         const val CHROME_STORE = "https://chromewebstore.google.com/detail/$CHROMIUM_ID"
-        const val FIREFOX_STORE = "https://addons.mozilla.org/firefox/addon/mizune/"
+        /**
+         * Our own page, which sends people on to Firefox Add-ons once the add-on is listed there.
+         * Released copies keep this link, so the website is where it changes.
+         */
+        const val FIREFOX_STORE = "https://mizune.app/firefox/"
 
         /** Left in the data folder once a browser has started the app for the extension. */
         private const val CONNECTED = "browser-connected"
