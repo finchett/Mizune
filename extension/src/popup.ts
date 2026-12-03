@@ -43,6 +43,8 @@ let settings: Settings;
 let app: string | undefined;
 let read: Read;
 let hello: Hello | null = null;
+/** While a dictionary goes into the extension's own engine, which answers nothing meanwhile. */
+let settingUp = false;
 let tab: chrome.tabs.Tab | undefined;
 /** Turned off everywhere, with the switch at the top. */
 let off = false;
@@ -263,7 +265,9 @@ function drawState() {
   const state = $('state');
   let text: string;
   let warn = false;
-  if (!off && !hello) {
+  if (!off && !hello && settingUp) {
+    text = 'Setting up the dictionaries…';
+  } else if (!off && !hello) {
     text = app !== undefined ? 'Mizune didn’t answer' : 'Couldn’t start the extension’s dictionaries';
     warn = true;
   } else {
@@ -326,12 +330,21 @@ async function start() {
   }
   // what's in the tab, while the app's asked
   const looked = refresh();
+  // the extension's own engine answers nothing while a dictionary goes in: say so, and show the rest meanwhile
+  api.runtime.sendMessage({ type: 'engineBusy' }).then(async (busy: any) => {
+    if (!busy?.importing || hello) return;
+    settingUp = true;
+    drawState();
+    await looked;
+    reveal();
+  }, () => {});
   const [version, answer] = await Promise.all([
     appVersion(),
     api.runtime.sendMessage({ type: 'host', message: { type: 'hello' } }).catch(() => null),
   ]);
   app = version;
   hello = answer?.type === 'hello' ? answer : null;
+  settingUp = false;
   // the hello's the player's own: the app's settings while they're shared, else the extension's
   if (hello) read = fromHello(hello);
   drawTheme(read);

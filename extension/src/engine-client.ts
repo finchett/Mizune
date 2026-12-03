@@ -52,7 +52,7 @@ export async function askEngine(request: EngineRequest, onProgress?: (progress: 
  * Waits until the engine's worker is listening. While it imports a dictionary it can't answer,
  * but what it says of the import shows it's there: each word of that gives it longer.
  */
-export async function engineReady(withinMs = 15000): Promise<void> {
+export async function engineReady(withinMs = 15000, importing: () => boolean = () => false): Promise<void> {
   let until = Date.now() + withinMs;
   const channel = new BroadcastChannel(ENGINE_CHANNEL);
   channel.onmessage = (event: MessageEvent) => {
@@ -64,7 +64,7 @@ export async function engineReady(withinMs = 15000): Promise<void> {
         await askEngine({ kind: 'ping' }, undefined, 500);
         return;
       } catch (e) {
-        if (Date.now() > until) throw new Error('Mizune’s engine didn’t start');
+        if (Date.now() > until && !importing()) throw new Error('Mizune’s engine didn’t start');
       }
     }
   } finally {

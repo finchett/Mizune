@@ -63,6 +63,8 @@ function addPreviews(videoId: string, bif: ArrayBuffer) {
 const trackKey = (track: { language: string; captions: boolean }) => track.language + (track.captions ? '+cc' : '');
 
 /** The app's words for peeking with nothing to show (PlayerScreen.kt). */
+/** While the extension's own engine is busy with a dictionary, and the player waits for it. */
+const SETTING_UP = 'Mizune’s dictionaries are still going in. The player starts once they’re in.';
 const PEEK_OFF = 'Peeking is off. Choose a peek language in Mizune’s settings, or a translation track under ⚙.';
 
 interface Lookup {
@@ -281,11 +283,17 @@ class Session {
     addEventListener('wheel', this.onWheel, { capture: true, passive: false });
     document.addEventListener('pointerout', this.onPointerOut, true);
     document.addEventListener('fullscreenchange', () => this.overlay.attach());
-    this.site.ownControls?.hide(true);
     this.systemDark.addEventListener('change', this.onSystemTheme);
     this.tick();
 
+    // the extension's own engine answers nothing while a dictionary goes in, which can take minutes
+    const waiting = setTimeout(async () => {
+      const busy = await background({ type: 'engineBusy' }).catch(() => null);
+      if (busy?.importing && this.on && !this.hello) this.overlay.notice(SETTING_UP, { stay: true, spinner: true });
+    }, 1500);
     const hello = await host({ type: 'hello' });
+    clearTimeout(waiting);
+    this.overlay.closeNotice(SETTING_UP);
     if (!this.on) return;
     if (hello?.type !== 'hello') return this.notSetUp(hello?.message);
     if (hello.protocol < PROTOCOL) {
@@ -293,6 +301,8 @@ class Session {
         { label: 'Close', run: () => this.stop() },
       ]);
     }
+    // the site's own controls go only once Mizune's are coming in their place
+    this.site.ownControls?.hide(true);
     this.useHello(hello);
     if (hello.local && hello.dictionaries === 0) this.needsDictionary();
     await this.loadTracks(asked);
@@ -1652,9 +1662,8 @@ class Session {
 
   /** Where [video] is in the tab, for filming it from the tab's capture. */
   private tabVideo(video: HTMLVideoElement): TabVideo {
-    const r = video.getBoundingClientRect();
     return {
-      rect: { x: r.x, y: r.y, width: r.width, height: r.height },
+      rect: pictureRect(video),
       viewportWidth: innerWidth, viewportHeight: innerHeight, pixelRatio: devicePixelRatio,
       height: this.hello?.imageHeight ?? 360,
     };
@@ -1674,8 +1683,7 @@ class Session {
     this.overlay.setCapturing(true);
     await nextFrames(2);
     try {
-      const rect = video.getBoundingClientRect();
-      const reply = await background({ type: 'still', rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, viewportWidth: innerWidth, format });
+      const reply = await background({ type: 'still', rect: pictureRect(video), viewportWidth: innerWidth, format });
       return reply?.image ? { image: reply.image, imageType: reply.imageType ?? 'image/png', from: 'tab' } : undefined;
     } catch {
       return undefined;
@@ -1773,6 +1781,28 @@ function indexAt(cues: Cue[], time: number): number {
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Where [video]'s picture is on the page: its box, less the bars it's letterboxed with there
+ * (object-fit's contain, the default) and only as much as is in the window.
+ */
+function pictureRect(video: HTMLVideoElement): { x: number; y: number; width: number; height: number } {
+  const box = video.getBoundingClientRect();
+  let { x, y, width, height } = box;
+  const fit = getComputedStyle(video).objectFit;
+  if (video.videoWidth && video.videoHeight && fit !== 'cover' && fit !== 'fill') {
+    const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
+    const w = video.videoWidth * scale;
+    const h = video.videoHeight * scale;
+    x += (width - w) / 2;
+    y += (height - h) / 2;
+    width = w;
+    height = h;
+  }
+  const left = Math.max(x, 0);
+  const top = Math.max(y, 0);
+  return { x: left, y: top, width: Math.min(x + width, innerWidth) - left, height: Math.min(y + height, innerHeight) - top };
+}
 
 function until(done: () => boolean, timeoutMs: number): Promise<void> {
   const deadline = performance.now() + timeoutMs;

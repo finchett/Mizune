@@ -5,7 +5,7 @@
 import { askEngine, engineReady, engineRunsHere } from './engine-client';
 import { family } from './themes';
 import { countUse } from './usage';
-import { api, encodeStill, FoundShow, FoundTrack, Hello, isGecko, isSitePage, listen, loadSettings, meanLuma, mergeShow, Settings, StillFormat, TabVideo, ToBackground } from './shared';
+import { api, encodeStill, ENGINE_CHANNEL, FoundShow, FoundTrack, Hello, isGecko, isSitePage, listen, loadSettings, meanLuma, mergeShow, Settings, StillFormat, TabVideo, ToBackground } from './shared';
 
 const HOST = 'app.mizune.host';
 
@@ -59,10 +59,24 @@ let appMissing = false;
 let worker: Worker | null = null;
 if (isGecko) engineRunsHere();
 
+/**
+ * When a dictionary last said how its import's going, 0 once it's in. The engine answers nothing
+ * while one goes in, which can take minutes, so meanwhile that's waited for rather than an error.
+ */
+let lastImportProgress = 0;
+new BroadcastChannel(ENGINE_CHANNEL).onmessage = (event: MessageEvent) => {
+  const data = event.data;
+  if (data?.to !== 'client') return;
+  if (data.kind === 'progress') lastImportProgress = Date.now();
+  else if (data.kind === 'reply' && data.message?.type === 'dictionaries' && data.message.imported !== undefined) lastImportProgress = 0;
+};
+/** Whether a dictionary's going into the extension's own engine. */
+const importing = () => Date.now() - lastImportProgress < 60_000;
+
 async function startEngine() {
   if (isGecko) worker ??= new Worker('engine.js', { type: 'module' });
   else await offscreenDocument();
-  await engineReady();
+  await engineReady(15000, importing);
 }
 
 /** What the engine needs of the settings: everything but which engine to use. */
@@ -259,6 +273,8 @@ listen<ToBackground>((message, sender) => {
       return ask(message.message);
     case 'engine':
       return whichEngine();
+    case 'engineBusy':
+      return Promise.resolve({ importing: importing() });
     case 'appInstalled':
       return askHost({ type: 'hello' }).then((hello) => ({ version: hello?.type === 'hello' ? hello.version ?? '' : null }));
     case 'popupOpened': {

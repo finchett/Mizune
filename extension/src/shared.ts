@@ -361,6 +361,8 @@ export function isSitePage(url: string): boolean {
 export type ToBackground =
   | { type: 'host'; message: Record<string, unknown> }
   | { type: 'engine' }
+  /** Whether a dictionary's going into the extension's own engine, which answers nothing meanwhile. */
+  | { type: 'engineBusy' }
   /** The app's version if it's on this computer, whichever engine answers lookups; null if it isn't. */
   | { type: 'appInstalled' }
   | { type: 'keepAlive' }
