@@ -178,7 +178,8 @@ export async function connectAnki(settings: Settings, translation = ''): Promise
   const message: string = reply?.message ?? 'Couldn’t connect';
   // AnkiConnect refuses an origin it hasn't been told to trust
   const refused = /403|forbidden|origin|permission/i.test(message);
-  return { connected: false, status: refused ? 'Anki hasn’t allowed this browser yet' : message, refused, decks: [], noteTypes: [] };
+  // Mizune's own note type's look comes without Anki, for the preview
+  return { connected: false, status: refused ? 'Anki hasn’t allowed this browser yet' : message, refused, decks: [], noteTypes: [], look: reply?.look };
 }
 
 /** Asks Anki to trust this browser; it asks the person at the computer. */

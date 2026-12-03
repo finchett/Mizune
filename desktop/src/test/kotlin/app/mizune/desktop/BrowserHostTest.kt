@@ -75,6 +75,8 @@ class BrowserHostTest {
             settings.updateAnkiDeck("Mining")
             settings.updateAnkiNoteType("Japanese sentences+")
             settings.fillCardFormat("Japanese sentences+", CardFormats.JapaneseSentencesPlus.fields.keys.toList())
+        } else {
+            settings.updateAnkiEnabled(false)
         }
         // a made-up dictionary of two words
         val database = DictionaryDatabase { JdbcSql("jdbc:sqlite:" + File(dir, "dictionaries.db").path) }

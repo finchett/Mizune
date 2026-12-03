@@ -155,7 +155,7 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                         OnboardingStep.Videos -> if (app.settings.libraryRoot == null) "Skip for now" else "Continue"
                         OnboardingStep.Dictionaries ->
                             if (toInstall(picked.value, installed, installs).isEmpty()) "Continue" else "Install and continue"
-                        OnboardingStep.Anki -> if (app.settings.ankiEnabled) "Continue" else "Maybe later"
+                        OnboardingStep.Anki -> "Continue"
                         OnboardingStep.Browser -> if (gotExtension) "Continue" else "Maybe later"
                         OnboardingStep.Done -> "Start watching"
                         else -> "Continue"
@@ -411,61 +411,80 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
     )
     Spacer(Modifier.height(24.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant)) {
+        // the question first, whether or not Anki's open yet
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            val dot = when (running) {
-                true -> scheme.primary
-                false -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
-                null -> scheme.onSurfaceVariant.copy(alpha = 0.25f)
-            }
-            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    when (running) {
-                        true -> "Anki is open and ready"
-                        false -> if (opening == AnkiStart.Opening || opening == AnkiStart.Running) "Waiting for Anki…" else "Anki isn't answering"
-                        null -> "Looking for Anki…"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
+                Text("Make Anki cards", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 Text(
                     when {
-                        running == null -> "Cards go into Anki, a free flashcard app."
-                        running == false && opening == AnkiStart.NotFound -> "Mizune couldn't find Anki. Get it below, then open it."
-                        running == false -> "Cards need Anki open, with the AnkiConnect add-on. Or set it up later in Settings › Anki."
-                        !settings.ankiEnabled -> "Turn cards on to start making them."
+                        !settings.ankiEnabled -> "Turn them on whenever you like, under Settings › Anki."
                         settings.ankiDeck == MizuneNoteType.DECK ->
-                            if (made) "Cards are on. Mizune made a deck for them in Anki, called Mizune." else "Cards are on. They go in the Mizune deck."
-                        else -> "Cards are on. They go in ${settings.ankiDeck}."
+                            if (made) "Mizune made a deck for them in Anki, called Mizune." else "They go in the Mizune deck."
+                        else -> "They go in ${settings.ankiDeck}."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
             }
-            if (running == true) {
-                Toggle(settings.ankiEnabled, settings::updateAnkiEnabled)
-            } else if (running == false) {
-                TextAction("Open Anki", color = scheme.primary, onClick = {
-                    scope.launch { opening = withContext(Dispatchers.IO) { AnkiLauncher.open() } }
-                })
-            }
+            Toggle(settings.ankiEnabled, settings::updateAnkiEnabled)
         }
-        // the first time: Anki, then AnkiConnect, then Anki again so the add-on starts
-        if (running == false) {
+        if (settings.ankiEnabled) {
             Divider()
-            AnkiSetupRow(1, "Get Anki, if you haven't already. It's free.") {
-                TextAction("apps.ankiweb.net ↗", color = scheme.primary, style = MaterialTheme.typography.bodySmall, onClick = { openInBrowser(ANKI_PAGE) })
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                val dot = when (running) {
+                    true -> scheme.primary
+                    false -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    null -> scheme.onSurfaceVariant.copy(alpha = 0.25f)
+                }
+                Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        when (running) {
+                            true -> "Anki is open and ready"
+                            false -> if (opening == AnkiStart.Opening || opening == AnkiStart.Running) "Waiting for Anki…" else "Anki isn't answering"
+                            null -> "Looking for Anki…"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        when {
+                            running == null -> "Cards go into Anki, a free flashcard app."
+                            running == false && opening == AnkiStart.NotFound -> "Mizune couldn't find Anki. Get it below, then open it."
+                            running == false -> "Cards need Anki, with the AnkiConnect add-on. Set it up now, or when you add your first card."
+                            else -> "Mizune opens it when you add a card, if it's closed."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                if (running == false) {
+                    TextAction("Open Anki", color = scheme.primary, onClick = {
+                        scope.launch { opening = withContext(Dispatchers.IO) { AnkiLauncher.open() } }
+                    })
+                }
             }
-            Divider()
-            AnkiSetupRow(2, "In Anki, choose Tools › Add-ons › Get Add-ons…, paste this code and click OK.") {
-                CodeChip(ANKICONNECT_CODE)
+            // the first time: Anki, then AnkiConnect, then Anki again so the add-on starts
+            if (running == false) {
+                Divider()
+                AnkiSetupRow(1, "Get Anki, if you haven't already. It's free.") {
+                    TextAction("apps.ankiweb.net ↗", color = scheme.primary, style = MaterialTheme.typography.bodySmall, onClick = { openInBrowser(ANKI_PAGE) })
+                }
+                Divider()
+                AnkiSetupRow(2, "In Anki, choose Tools › Add-ons › Get Add-ons…, paste this code and click OK.") {
+                    CodeChip(ANKICONNECT_CODE)
+                }
+                Divider()
+                AnkiSetupRow(3, "Close Anki and open it again. This step notices once it's ready.") {}
             }
-            Divider()
-            AnkiSetupRow(3, "Close Anki and open it again. This step notices once it's ready.") {}
         }
     }
     Spacer(Modifier.height(14.dp))

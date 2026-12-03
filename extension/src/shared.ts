@@ -164,7 +164,7 @@ export const DEFAULT_SETTINGS: Settings = {
   syncWithApp: true,
   themeFamily: 'Jade',
   themeMode: 'auto',
-  anki: false,
+  anki: true,
   ankiUrl: 'http://127.0.0.1:8765',
   deck: MIZUNE_DECK,
   noteType: MIZUNE_NOTE_TYPE,
@@ -361,6 +361,8 @@ export function isSitePage(url: string): boolean {
 export type ToBackground =
   | { type: 'host'; message: Record<string, unknown> }
   | { type: 'engine' }
+  /** The app's version if it's on this computer, whichever engine answers lookups; null if it isn't. */
+  | { type: 'appInstalled' }
   | { type: 'keepAlive' }
   /** The settings, at [pane] ("Anki") if it's given. */
   | { type: 'openOptions'; pane?: string }

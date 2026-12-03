@@ -311,7 +311,7 @@ function ankiCard(state: PreviewState): Preview {
     h('span', undefined, settings.deck || 'No deck yet'), h('span', 'pv-sep', '›'),
     h('span', undefined, settings.noteType || 'No note type yet'),
   );
-  // the note type's own look once AnkiConnect's said what it is, else Anki's plain one
+  // the note type's own look once AnkiConnect's said what it is (Mizune's own without it), else Anki's plain one
   const real = own && anki?.look?.templates.length ? anki.look : null;
   const look = real ?? PLAIN_LOOK;
   const faces = h('div', 'pv-card-sides');
@@ -327,7 +327,8 @@ function ankiCard(state: PreviewState): Preview {
   let caption: string;
   if (!own) caption = 'Cards are made by the app, as its own Anki settings say.';
   else if (!settings.anki) caption = 'Anki cards are off.';
-  else if (!anki?.connected) caption = 'Anki’s plain look, for now. Once AnkiConnect answers, the card’s drawn as the note type has it.';
+  else if (!anki?.connected) caption = real ? 'Mizune’s own note type. It’s made in Anki, with the Mizune deck, once AnkiConnect answers.'
+    : 'Anki’s plain look, for now. Once AnkiConnect answers, the card’s drawn as the note type has it.';
   else if (!real) caption = 'Choose a note type, and the card’s drawn as it has it.';
   else {
     const more = real.templates.length > 1 ? ` The first of its ${real.templates.length} cards.` : '';

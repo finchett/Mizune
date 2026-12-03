@@ -114,7 +114,7 @@ class OnboardingTest {
     fun ankiStepSetsUpCards() {
         // nothing chosen: Mizune's own note type and deck are made in Anki once cards are on
         ankiStep(listOf("Basic", "Japanese sentences"), listOf("Default")) { settings, made ->
-            waitFor { onAllNodesWithText("Cards are on. Mizune made a deck for them in Anki, called Mizune.").fetchSemanticsNodes().isNotEmpty() }
+            waitFor { onAllNodesWithText("Mizune made a deck for them in Anki, called Mizune.").fetchSemanticsNodes().isNotEmpty() }
             assertEquals(listOf("createModel Mizune", "createDeck Mizune"), made)
             val target = settings.cardTarget()
             assertEquals("Mizune", target.deck)
@@ -124,7 +124,7 @@ class OnboardingTest {
         }
         // a collection that has them already: nothing's made
         ankiStep(listOf("Basic", "Mizune"), listOf("Default", "Mizune")) { _, made ->
-            waitFor { onAllNodesWithText("Cards are on. They go in the Mizune deck.").fetchSemanticsNodes().isNotEmpty() }
+            waitFor { onAllNodesWithText("They go in the Mizune deck.").fetchSemanticsNodes().isNotEmpty() }
             assertEquals(emptyList<String>(), made)
         }
     }
@@ -138,11 +138,14 @@ class OnboardingTest {
         val port = java.net.ServerSocket(0).use { it.localPort }
         try {
             val settings = Settings(node).apply { updateAnkiUrl("http://127.0.0.1:$port") }
+            // cards are on from the start, and the question's asked with Anki closed too
+            assertTrue(settings.ankiEnabled)
             val app = DesktopApp(File(dir, ".data").apply { mkdirs() }, File(dir, ".cache"), settings)
             runDesktopComposeUiTest(width = 1100, height = 760) {
                 mainClock.autoAdvance = false
                 setContent { DesktopTheme(AppTheme.Celadon) { Onboarding(app, onFinish = {}, start = OnboardingStep.Anki) } }
                 waitFor { onAllNodesWithText("Anki isn't answering").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithText("Make Anki cards").assertExists()
                 onNodeWithText("2055492159").assertExists()
                 onNodeWithText("Open Anki").assertExists()
                 shoot("anki-setup")
@@ -164,16 +167,18 @@ class OnboardingTest {
         val made = java.util.Collections.synchronizedList(mutableListOf<String>())
         val server = fakeAnki(noteTypes.toMutableList(), decks.toMutableList(), made)
         try {
-            val settings = Settings(node).apply { updateAnkiUrl("http://127.0.0.1:${server.address.port}") }
+            // cards turned off here, to see that nothing's made in Anki until they're on
+            val settings = Settings(node).apply { updateAnkiUrl("http://127.0.0.1:${server.address.port}"); updateAnkiEnabled(false) }
             val app = DesktopApp(File(dir, ".data").apply { mkdirs() }, File(dir, ".cache"), settings)
             runDesktopComposeUiTest(width = 1100, height = 720) {
                 mainClock.autoAdvance = false
                 setContent { DesktopTheme(AppTheme.Celadon) { Onboarding(app, onFinish = {}, start = OnboardingStep.Anki) } }
-                waitFor { onAllNodesWithText("Anki is open and ready").fetchSemanticsNodes().isNotEmpty() }
-                // nothing's made in Anki until cards are on
+                // off, the question's there, and nothing's made in Anki
+                waitFor { onAllNodesWithText("Turn them on whenever you like, under Settings › Anki.").fetchSemanticsNodes().isNotEmpty() }
                 mainClock.advanceTimeBy(500)
                 assertEquals(emptyList<String>(), made.toList())
                 settings.updateAnkiEnabled(true)
+                waitFor { onAllNodesWithText("Anki is open and ready").fetchSemanticsNodes().isNotEmpty() }
                 check(settings, made)
             }
         } finally {

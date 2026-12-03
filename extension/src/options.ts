@@ -449,7 +449,8 @@ async function findEngine() {
   render();
   if (app === undefined) {
     await loadDictionaries();
-    if (settings.anki) await connectAnki();
+    // with cards off too, for the preview: Anki's note type, or Mizune's own while Anki's away
+    await connectAnki();
     // last: while a dictionary goes in, the engine answers nothing else
     installMissingBuiltIn();
   }

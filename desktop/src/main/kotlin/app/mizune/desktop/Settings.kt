@@ -158,7 +158,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     // --- Anki ---
 
     /** Making Anki cards from the player: off until turned on in settings. */
-    var ankiEnabled by mutableStateOf(prefs.getBoolean("anki_enabled", false))
+    var ankiEnabled by mutableStateOf(prefs.getBoolean("anki_enabled", true))
         private set
     /** Where AnkiConnect listens. */
     var ankiUrl by mutableStateOf(prefs.get("anki_url", AnkiConnect.DEFAULT_URL))

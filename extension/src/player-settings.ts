@@ -33,6 +33,12 @@ export async function appVersion(): Promise<string | undefined> {
   return which?.engine === 'browser' ? undefined : which?.version ?? '';
 }
 
+/** The app's version if it's on this computer, even while the extension's own engine answers; undefined if it isn't. */
+export async function appInstalled(): Promise<string | undefined> {
+  const reply = await api.runtime.sendMessage({ type: 'appInstalled' }).catch(() => null);
+  return typeof reply?.version === 'string' ? reply.version : undefined;
+}
+
 export const isShared = (settings: Settings, app: string | undefined) => app !== undefined && settings.syncWithApp;
 
 export function fromHello(hello: Hello): Read {

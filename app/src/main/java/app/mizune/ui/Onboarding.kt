@@ -46,6 +46,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -106,9 +107,8 @@ import kotlin.random.Random
 @Composable
 fun Onboarding(app: App, onFinish: () -> Unit) {
     var step by rememberSaveable { mutableStateOf(OnboardingStep.Welcome) }
-    // Prefs aren't observed, so the footer's words follow these, set by the steps
+    // Prefs aren't observed, so the footer's words follow this, set by the steps
     var folderChosen by remember { mutableStateOf(app.prefs.libraryTreeUri != null) }
-    var ankiOn by remember { mutableStateOf(app.prefs.ankiEnabled) }
     fun go(to: OnboardingStep) { step = to }
     BackHandler(enabled = step != OnboardingStep.Welcome) { go(OnboardingStep.entries[step.ordinal - 1]) }
 
@@ -141,7 +141,7 @@ fun Onboarding(app: App, onFinish: () -> Unit) {
                                 OnboardingStep.Look -> LookStep(app)
                                 OnboardingStep.Peek -> PeekStep(app)
                                 OnboardingStep.Videos -> VideosStep(app) { folderChosen = true }
-                                OnboardingStep.Anki -> AnkiStep(app) { ankiOn = it }
+                                OnboardingStep.Anki -> AnkiStep(app)
                                 OnboardingStep.Done -> DoneStep(app)
                             }
                         }
@@ -152,7 +152,7 @@ fun Onboarding(app: App, onFinish: () -> Unit) {
                         onBack = { go(OnboardingStep.entries[step.ordinal - 1]) },
                         next = when (step) {
                             OnboardingStep.Videos -> if (folderChosen) "Continue" else "Skip for now"
-                            OnboardingStep.Anki -> if (ankiOn) "Continue" else "Maybe later"
+                            OnboardingStep.Anki -> "Continue"
                             OnboardingStep.Done -> "Start watching"
                             else -> "Continue"
                         },
@@ -292,7 +292,7 @@ private fun ColumnScope.VideosStep(app: App, onChosen: () -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.AnkiStep(app: App, onEnabled: (Boolean) -> Unit) {
+private fun ColumnScope.AnkiStep(app: App) {
     val context = LocalContext.current
     val prefs = app.prefs
     var enabled by remember { mutableStateOf(prefs.ankiEnabled) }
@@ -348,56 +348,75 @@ private fun ColumnScope.AnkiStep(app: App, onEnabled: (Boolean) -> Unit) {
     Spacer(Modifier.height(22.dp))
     val installed = AnkiDroid.installed(context)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant)) {
+        // the question first, whether or not AnkiDroid's ready yet
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val dot = when {
-                connected != null -> scheme.primary
-                collection != null -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
-                else -> scheme.onSurfaceVariant.copy(alpha = 0.25f)
-            }
-            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Make Anki cards", style = MaterialTheme.typography.titleSmall)
                 Text(
                     when {
-                        collection == null -> "Looking for AnkiDroid…"
-                        connected != null -> "AnkiDroid is ready"
-                        !installed -> "AnkiDroid isn't installed"
-                        !AnkiDroid.permitted(context) -> "AnkiDroid needs your OK"
-                        else -> "AnkiDroid isn't answering"
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    when {
-                        collection == null -> "Cards go straight into AnkiDroid on this phone."
-                        connected == null && !installed -> "Cards go into AnkiDroid on this phone. Or set it up later in Settings › Anki."
-                        connected == null && !AnkiDroid.permitted(context) -> "Allow Mizune to add cards to it."
-                        // AnkiDroid answers other apps only with its API on, and only once it has a collection
-                        connected == null -> "In AnkiDroid, turn on Settings › Advanced › Enable AnkiDroid API. If it's new, opening it once sets it up."
-                        !enabled -> "Turn cards on to start making them."
+                        !enabled -> "Turn them on whenever you like, under Settings › Anki."
                         deck == MizuneNoteType.DECK ->
-                            if (made) "Cards are on. Mizune made a deck for them in AnkiDroid, called Mizune." else "Cards are on. They go in the Mizune deck."
-                        else -> "Cards are on. They go in $deck."
+                            if (made) "Mizune made a deck for them in AnkiDroid, called Mizune." else "They go in the Mizune deck."
+                        else -> "They go in $deck."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
             }
-            when {
-                collection == null -> Unit
-                connected != null -> Switch(checked = enabled, onCheckedChange = {
-                    enabled = it
-                    prefs.ankiEnabled = it
-                    onEnabled(it)
-                })
-                installed && !AnkiDroid.permitted(context) -> OutlinedButton(onClick = { permission.launch(AnkiDroid.PERMISSION) }) { Text("Allow") }
-                installed -> OutlinedButton(onClick = {
-                    context.packageManager.getLaunchIntentForPackage(AnkiDroid.PACKAGE)?.let(context::startActivity)
-                }) { Text("Open AnkiDroid") }
-                else -> TextButton(onClick = { attempt++ }) { Text("Check again") }
+            Switch(checked = enabled, onCheckedChange = {
+                enabled = it
+                prefs.ankiEnabled = it
+            })
+        }
+        if (enabled) {
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val dot = when {
+                    connected != null -> scheme.primary
+                    collection != null -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    else -> scheme.onSurfaceVariant.copy(alpha = 0.25f)
+                }
+                Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        when {
+                            collection == null -> "Looking for AnkiDroid…"
+                            connected != null -> "AnkiDroid is ready"
+                            !installed -> "AnkiDroid isn't installed"
+                            !AnkiDroid.permitted(context) -> "AnkiDroid needs your OK"
+                            else -> "AnkiDroid isn't answering"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        when {
+                            collection == null -> "Cards go straight into AnkiDroid on this phone."
+                            connected != null -> "Cards go straight into it as you add them."
+                            !installed -> "Cards go into AnkiDroid on this phone. Get it now, or later."
+                            !AnkiDroid.permitted(context) -> "Allow Mizune to add cards to it."
+                            // AnkiDroid answers other apps only with its API on, and only once it has a collection
+                            else -> "In AnkiDroid, turn on Settings › Advanced › Enable AnkiDroid API. If it's new, opening it once sets it up."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                when {
+                    collection == null || connected != null -> Unit
+                    installed && !AnkiDroid.permitted(context) -> OutlinedButton(onClick = { permission.launch(AnkiDroid.PERMISSION) }) { Text("Allow") }
+                    installed -> OutlinedButton(onClick = {
+                        context.packageManager.getLaunchIntentForPackage(AnkiDroid.PACKAGE)?.let(context::startActivity)
+                    }) { Text("Open AnkiDroid") }
+                    else -> TextButton(onClick = { attempt++ }) { Text("Check again") }
+                }
             }
         }
     }
@@ -409,7 +428,7 @@ private fun ColumnScope.AnkiStep(app: App, onEnabled: (Boolean) -> Unit) {
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
     )
-    if (collection != null && !installed) {
+    if (enabled && collection != null && !installed) {
         Spacer(Modifier.height(10.dp))
         TextButton(onClick = { context.open("https://play.google.com/store/apps/details?id=${AnkiDroid.PACKAGE}") }) {
             Text("Get AnkiDroid ↗", style = MaterialTheme.typography.bodySmall)

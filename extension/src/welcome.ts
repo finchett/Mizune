@@ -4,7 +4,7 @@
 // the button and where to watch.
 import { capLabel } from './content/keys';
 import { h } from './dom';
-import { appVersion, changePlayer, drawTheme, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
+import { appInstalled, appVersion, changePlayer, drawTheme, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
 import {
   ANKI_CONNECTING, AnkiState, askAnki, BUILT_IN, builtInInstalled, CatalogEntry, connectAnki, DOWNLOAD_ORIGINS, downloadZip,
   engine, importDictionary, installBuiltIn, LANGUAGES, NATIVE, themePicker,
@@ -22,6 +22,8 @@ let read: Read;
 let player: PlayerSettings;
 /** The app's version while it answers lookups, undefined while the extension's own engine does; null until asked. */
 let app: string | undefined | null = null;
+/** The app's version if it's on this computer, whether or not it answers lookups; null until asked. */
+let installed: string | undefined | null = null;
 /** Whether the anonymous usage counts are on (usage.ts). */
 let counting = false;
 let step: Step = 'welcome';
@@ -128,34 +130,47 @@ function welcome(): Child[] {
 }
 
 function appStep(): Child[] {
-  const looking = app === null;
+  const looking = installed === null;
+  const found = typeof installed === 'string';
   const status = box(row(
-    looking ? 'Looking for the Mizune app…' : app !== undefined ? `Mizune ${app} is on this computer` : 'The Mizune app isn’t on this computer',
-    looking ? null
-      : app !== undefined ? 'It looks words up and makes the cards, with its own dictionaries and Anki settings.'
-      : 'The extension looks words up itself and adds cards to Anki directly. You’ll set that up next.',
-    !looking && app === undefined && action('Check again', findApp),
+    looking ? 'Looking for the Mizune app…' : found ? `Mizune ${installed} is on this computer` : 'The Mizune app isn’t on this computer',
+    looking || found ? null : 'The extension looks words up itself and adds cards to Anki directly. You’ll set that up next.',
+    !looking && !found && action('Check again', findApp),
   ));
-  status.querySelector('.row')!.prepend(h('i', looking ? 'dot looking' : app !== undefined ? 'dot on' : 'dot off'));
+  status.querySelector('.row')!.prepend(h('i', looking ? 'dot looking' : found ? 'dot on' : 'dot off'));
+  const withApp = app !== undefined && app !== null;
   return [
     stepOf(),
     headline('With the app, or on its own'),
-    body('Mizune works in the browser by itself. With the Mizune app installed, the extension uses the app’s dictionaries and Anki settings, so both look words up the same way.'),
+    body('Mizune works in the browser by itself. With the Mizune app installed, the extension can use the app’s dictionaries and Anki settings, so both look words up the same way.'),
     gap(),
     status,
-    app !== undefined && app !== null && h('div', 'gap'),
-    app !== undefined && app !== null && box(append(
-      row('Share settings with the app', 'The player’s look, keys and peek language stay the same in both.'),
-      toggle(settings.syncWithApp, async (on) => {
-        settings = await saveSettings({ syncWithApp: on });
-        api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {});
-        read = await readPlayer(settings, app ?? undefined);
-        player = read.player;
-        draw();
-      }),
-    )),
-    app === undefined && h('div', 'small-note', 'Got the app since? Open it once, then check again. If it’s still not found, turn on Browser extension in its Settings, under General.'),
-    app === undefined && link('Get the Mizune app ↗', 'https://mizune.app'),
+    found && h('div', 'gap'),
+    found && box(
+      append(
+        row('Look up words and make cards with the app', withApp
+          ? 'With its dictionaries and Anki settings.'
+          : 'Off, the extension uses its own dictionaries and adds cards to Anki itself. You’ll set those up next.'),
+        toggle(settings.engine !== 'browser', async (on) => {
+          settings = await saveSettings({ engine: on ? 'auto' : 'browser' });
+          api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {});
+          await findApp();
+        }),
+      ),
+      // the player's settings are only the app's while the app answers lookups
+      withApp && append(
+        row('Share settings with the app', 'The player’s look, keys and peek language stay the same in both.'),
+        toggle(settings.syncWithApp, async (on) => {
+          settings = await saveSettings({ syncWithApp: on });
+          api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {});
+          read = await readPlayer(settings, app ?? undefined);
+          player = read.player;
+          draw();
+        }),
+      ),
+    ),
+    !looking && !found && h('div', 'small-note', 'Got the app since? Open it once, then check again. If it’s still not found, turn on Browser extension in its Settings, under General.'),
+    !looking && !found && link('Get the Mizune app ↗', 'https://mizune.app'),
   ];
 }
 
@@ -381,19 +396,24 @@ function ankiStep(): Child[] {
   const looking = !anki || anki.status === ANKI_CONNECTING.status;
   const running = anki?.connected;
   const deck = settings.deck || MIZUNE_DECK;
-  const status = row(
-    looking ? 'Looking for Anki…' : running ? 'Anki is open and ready' : anki!.refused ? 'Anki hasn’t allowed this browser yet' : 'Anki isn’t answering',
-    looking ? 'Cards go into Anki, a free flashcard app.'
-      : !running ? (anki!.refused ? 'Allow it, and answer the question Anki asks.' : 'Cards need Anki open, with the AnkiConnect add-on. Or set it up later in the settings.')
-      : !settings.anki ? 'Turn cards on to start making them.'
-      : deck === MIZUNE_DECK ? 'Cards are on. They go in the Mizune deck.'
-      : `Cards are on. They go in ${deck}.`,
-    running && toggle(settings.anki, async (on) => {
+  const cards = row(
+    'Make Anki cards',
+    !settings.anki ? 'Turn them on whenever you like, in Mizune’s settings.'
+      : deck === MIZUNE_DECK ? 'They go in the Mizune deck.'
+      : `They go in ${deck}.`,
+    toggle(settings.anki, async (on) => {
       settings = await saveSettings({ anki: on });
       // turned on: Anki is asked again, which makes Mizune's deck and note type there
       if (on) return checkAnki();
       draw();
     }),
+  );
+  const status = row(
+    looking ? 'Looking for Anki…' : running ? 'Anki is open and ready' : anki!.refused ? 'Anki hasn’t allowed this browser yet' : 'Anki isn’t answering',
+    looking ? 'Cards go into Anki, a free flashcard app.'
+      : running ? 'Cards go straight into it as you add them.'
+      : anki!.refused ? 'Allow it, and answer the question Anki asks.'
+      : 'Cards need Anki open, with the AnkiConnect add-on. Set it up now, or when you add your first card.',
     !looking && !running && anki!.refused && action('Allow in Anki', async () => {
       anki = { ...anki!, status: 'Answer the question in Anki…' };
       draw();
@@ -405,14 +425,15 @@ function ankiStep(): Child[] {
   );
   status.prepend(h('i', looking ? 'dot looking' : running ? 'dot on' : 'dot off'));
   // the first time: Anki, then AnkiConnect, then Anki again so the add-on starts
-  const setup = !looking && !running && !anki!.refused;
+  const setup = settings.anki && !looking && !running && !anki!.refused;
   return [
     stepOf(),
     headline('Make flashcards with Anki'),
     body(`Look up a word, press ${keyOf('AddCard', 'KeyA')}, and it becomes an Anki card with the sentence, its audio and a still from the scene.`),
     gap(),
     box(
-      status,
+      cards,
+      settings.anki && status,
       setup && setupRow(1, 'Get Anki, if you haven’t already. It’s free.', link('apps.ankiweb.net ↗', ANKI_DOWNLOAD)),
       setup && setupRow(2, 'In Anki, choose Tools › Add-ons › Get Add-ons…, paste this code and click OK.', codeChip(ANKICONNECT_CODE)),
       setup && setupRow(3, 'Close Anki and open it again. This step notices once it’s ready.'),
@@ -531,7 +552,7 @@ function nextLabel(): string {
   switch (step) {
     case 'app': return app === null ? 'Skip' : 'Continue';
     case 'dictionaries': return toInstall().length ? 'Download and continue' : 'Continue';
-    case 'anki': return settings.anki && anki?.connected ? 'Continue' : 'Maybe later';
+    case 'anki': return 'Continue';
     case 'done': return 'Close';
     default: return 'Continue';
   }
@@ -629,8 +650,10 @@ function confetti() {
 
 async function findApp() {
   app = null;
+  installed = null;
   draw();
   app = await appVersion();
+  installed = app !== undefined ? app : await appInstalled();
   read = await readPlayer(settings, app);
   player = read.player;
   draw();

@@ -6,6 +6,7 @@ import app.mizune.anki.AnkiException
 import app.mizune.anki.CardFormat
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardSource
+import app.mizune.anki.CardTemplate
 import app.mizune.anki.CardMedia
 import app.mizune.anki.CardTarget
 import app.mizune.anki.MinedWord
@@ -117,7 +118,14 @@ class LocalEngine(db: dynamic) {
                 database.delete(message["id"].long() ?: 0)
                 dictionaries()
             }
-            "anki" -> anki(BrowserSetup(settings).anki() as AnkiConnect, settings, message.string("noteType"), message.string("translation"))
+            "anki" -> try {
+                anki(BrowserSetup(settings).anki() as AnkiConnect, settings, message.string("noteType"), message.string("translation"))
+            } catch (e: AnkiException) {
+                // Anki can't say how the card looks; Mizune's own note type is known without it
+                val failure = ExtensionEngine.failure(e.message ?: "Couldn't reach Anki")
+                if (message.string("noteType").ifEmpty { MizuneNoteType.NAME } != MizuneNoteType.NAME) failure
+                else JsonObject(failure + jsonOf("look" to mizuneLook(message.string("translation"))))
+            }
             "ankiPermission" -> jsonOf("type" to "ankiPermission", "granted" to (BrowserSetup(settings).anki() as AnkiConnect).requestPermission())
             else -> null
         }
@@ -165,7 +173,8 @@ class LocalEngine(db: dynamic) {
             "preset" to fields?.let { names -> CardFormats.known(names) != null },
             "suggested" to fields?.let { names -> CardFormats.forNoteType(noteType, names).fields.mapValues { it.value.name } },
             "sources" to CardSource.entries.map { mapOf("name" to it.name, "label" to it.label) },
-            "look" to format?.let { look(anki, it, translation) },
+            // Mizune's own note type looks as it will before it's made in Anki
+            "look" to (format?.let { look(anki, it, translation) } ?: mizuneLook(translation).takeIf { noteType == MizuneNoteType.NAME }),
         )
     }
 
@@ -176,6 +185,15 @@ class LocalEngine(db: dynamic) {
      * this AnkiConnect can't say.
      */
     private fun look(anki: AnkiConnect, format: CardFormat, translation: String): Map<String, Any?>? = try {
+        look(anki.templates(format.noteType), anki.styling(format.noteType), format, translation)
+    } catch (e: AnkiException) {
+        null
+    }
+
+    /** Mizune's own note type, as it looks before it's made in Anki. */
+    private fun mizuneLook(translation: String) = look(MizuneNoteType.templates, MizuneNoteType.css, MizuneNoteType.FORMAT, translation)
+
+    private fun look(templates: List<CardTemplate>, css: String, format: CardFormat, translation: String): Map<String, Any?> {
         val found = runCatching { DictionaryLookup(database).lookup(SAMPLE_SENTENCE, SAMPLE_START) }.getOrNull()
             ?.takeIf { it.entries.isNotEmpty() }
         val entry = found?.entries?.first() ?: SAMPLE_ENTRY
@@ -183,13 +201,11 @@ class LocalEngine(db: dynamic) {
             SAMPLE_SENTENCE, SAMPLE_START, found?.matchLength ?: 2, entry, translation.ifEmpty { null },
             "Show 01", 83.765, 85.345, audioFile = SAMPLE_AUDIO, imageFile = SAMPLE_IMAGE,
         )
-        mapOf(
-            "templates" to anki.templates(format.noteType).map { mapOf("name" to it.name, "front" to it.front, "back" to it.back) },
-            "css" to anki.styling(format.noteType),
+        return mapOf(
+            "templates" to templates.map { mapOf("name" to it.name, "front" to it.front, "back" to it.back) },
+            "css" to css,
             "fields" to word.fields(format),
         )
-    } catch (e: AnkiException) {
-        null
     }
 
     /**

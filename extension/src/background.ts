@@ -259,6 +259,8 @@ listen<ToBackground>((message, sender) => {
       return ask(message.message);
     case 'engine':
       return whichEngine();
+    case 'appInstalled':
+      return askHost({ type: 'hello' }).then((hello) => ({ version: hello?.type === 'hello' ? hello.version ?? '' : null }));
     case 'popupOpened': {
       invoked.add(message.tabId);
       const word = audioWanted.get(message.tabId);

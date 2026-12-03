@@ -170,7 +170,7 @@ class Prefs(context: Context) {
 
     /** Making Anki cards from the player: off until turned on in settings. */
     var ankiEnabled: Boolean
-        get() = prefs.getBoolean("anki_enabled", false)
+        get() = prefs.getBoolean("anki_enabled", true)
         set(value) = prefs.edit { putBoolean("anki_enabled", value) }
 
     /** Mizune's own deck and note type (made in AnkiDroid when first needed) until others are chosen. */
