@@ -68,11 +68,11 @@ private const val BACK = """
 
   <section class="word">
     <div class="headword">
-      {{#Audio}}<div class="audio">{{Audio}}</div>{{/Audio}}
       <div>
         <div class="target" lang="ja">{{#Reading}}{{kanji:Reading}}{{/Reading}}{{^Reading}}{{Word}}{{/Reading}}</div>
         <div class="reading" lang="ja">{{#Pitch}}{{Pitch}}{{/Pitch}}{{^Pitch}}{{kana:Reading}}{{/Pitch}}</div>
       </div>
+      {{#Audio}}<div class="audio">{{Audio}}</div>{{/Audio}}
     </div>
     {{#Definition}}<div class="definition">{{Definition}}</div>{{/Definition}}
   </section>
@@ -154,8 +154,12 @@ private const val CSS = """
   --on-word: #1c1917;
 }
 
+/*
+ * The card keeps to Anki's window: in a short one it narrows, so the picture (the tallest part)
+ * stays under about half the window and every part keeps the same width.
+ */
 .mz {
-  max-width: 680px;
+  max-width: min(680px, max(320px, 80vh));
   margin: 0 auto;
 }
 
@@ -254,7 +258,7 @@ hr {
  * three bars side by side, cut to a triangle. While the line plays the cut opens out and the
  * bars bounce, as a sound playing.
  */
-.audio { flex: none; line-height: 0; }
+.audio { flex: none; margin-left: auto; line-height: 0; }
 
 .card .audio .replay-button {
   display: inline-grid;
@@ -331,14 +335,10 @@ hr {
 
 .picture { margin-top: 14px; }
 
-/* as wide as the card, unless that makes it taller than about half of Anki's window */
 .picture img {
   display: block;
-  width: auto;
-  max-width: 100%;
+  width: 100%;
   height: auto;
-  max-height: max(180px, 45vh);
-  margin: 0 auto;
   border-radius: var(--radius);
 }
 
@@ -389,7 +389,6 @@ ruby rt { font-size: 0.45em; }
   .sentence { font-size: 26px; line-height: 1.75; }
   .target { font-size: 26px; }
   .picture, .notes, footer { margin-top: 10px; }
-  .picture img { max-height: max(160px, 38vh); }
 }
 
 @media (max-width: 480px) {
