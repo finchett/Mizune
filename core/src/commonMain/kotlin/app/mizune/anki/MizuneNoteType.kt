@@ -233,12 +233,14 @@ private const val CSS = """
   animation: mz-rise 0.3s ease-out both;
 }
 
+/* Anki scrolls a long back to here, so it stays, unseen: the word's box starts the answer */
 hr {
   border: 0;
-  height: 1px;
-  background: var(--line);
-  margin: 20px 0;
+  height: 0;
+  margin: 0;
 }
+
+.back > .word { margin-top: 14px; }
 
 .word {
   background: var(--panel);
@@ -375,7 +377,6 @@ ruby rt { font-size: 0.45em; }
 }
 
 .back > .translation { animation-delay: 0.03s; }
-.back > hr { animation-delay: 0.06s; }
 .back > .word { animation-delay: 0.09s; }
 .back > .picture { animation-delay: 0.12s; }
 .back > .notes, .back > footer { animation-delay: 0.15s; }
