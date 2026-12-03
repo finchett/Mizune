@@ -66,6 +66,7 @@ private const val BACK = """
 
   <hr id="answer">
 
+  <div class="answer">
   <section class="word">
     <div class="headword">
       <div>
@@ -78,6 +79,7 @@ private const val BACK = """
   </section>
 
   {{#Picture}}<div class="picture">{{Picture}}</div>{{/Picture}}
+  </div>
   {{#Notes}}<div class="notes">{{furigana:Notes}}</div>{{/Notes}}
 
   <footer>
@@ -197,21 +199,23 @@ private const val CSS = """
   display: flex !important;
   align-items: center;
   justify-content: center;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  padding: 8px 12px;
+  padding: 6px 12px;
 }
 
 .translation > .hint[style*="none"] {
   visibility: hidden;
 }
 
-/* a quiet box until it's clicked */
+/* a small quiet pill until it's clicked */
 .translation > a.hint {
+  justify-self: center;
+  align-self: center;
+  padding: 6px 16px;
   font-size: 0;
   text-decoration: none;
-  border: 1px dashed var(--line);
-  transition: border-color 0.2s ease, background-color 0.2s ease;
+  border-radius: 999px;
+  background: var(--panel);
+  transition: background-color 0.2s ease;
 }
 
 .translation > a.hint::after {
@@ -221,8 +225,8 @@ private const val CSS = """
   transition: color 0.2s ease;
 }
 
-.translation > a.hint:hover { border-color: var(--link); background: var(--panel); }
-.translation > a.hint:hover::after { color: var(--link); }
+.translation > a.hint:hover { background: var(--tint); }
+.translation > a.hint:hover::after { color: var(--word); }
 
 /* the translation, once shown, rises in where the box was */
 .translation > div.hint {
@@ -233,25 +237,27 @@ private const val CSS = """
   animation: mz-rise 0.3s ease-out both;
 }
 
-/* Anki scrolls a long back to here, so it stays, unseen: the word's box starts the answer */
+/* Anki scrolls a long back to here, so it stays, unseen: the answer's card starts the answer */
 hr {
   border: 0;
   height: 0;
   margin: 0;
 }
 
-.back > .word { margin-top: 14px; }
-
-.word {
-  background: var(--panel);
-  border: 1px solid var(--line);
+/* the answer is one card: the word and what it means, then the picture to the card's edges */
+.answer {
+  margin-top: 14px;
+  overflow: hidden;
   border-radius: var(--radius);
-  padding: 14px 18px;
+  background: var(--panel);
 }
 
+.word { padding: 16px; }
+
+/* the play button sits level with the word, as far from the card's top as from its side */
 .headword {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
 }
 
@@ -335,13 +341,10 @@ hr {
 
 .definition { margin-top: 8px; }
 
-.picture { margin-top: 14px; }
-
 .picture img {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: var(--radius);
 }
 
 .notes {
@@ -377,9 +380,8 @@ ruby rt { font-size: 0.45em; }
 }
 
 .back > .translation { animation-delay: 0.03s; }
-.back > .word { animation-delay: 0.09s; }
-.back > .picture { animation-delay: 0.12s; }
-.back > .notes, .back > footer { animation-delay: 0.15s; }
+.back > .answer { animation-delay: 0.08s; }
+.back > .notes, .back > footer { animation-delay: 0.14s; }
 
 @media (prefers-reduced-motion: reduce) {
   .mz * { animation: none !important; transition: none !important; }
@@ -389,7 +391,7 @@ ruby rt { font-size: 0.45em; }
 @media (max-height: 640px) {
   .sentence { font-size: 26px; line-height: 1.75; }
   .target { font-size: 26px; }
-  .picture, .notes, footer { margin-top: 10px; }
+  .answer, .notes, footer { margin-top: 10px; }
 }
 
 @media (max-width: 480px) {
