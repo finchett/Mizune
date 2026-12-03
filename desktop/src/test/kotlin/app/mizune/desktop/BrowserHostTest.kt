@@ -29,6 +29,26 @@ import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
 
 class BrowserHostTest {
+    @Test fun firefoxIsInReviewOnlyWhileFirefoxAddOnsSaysSo() {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        var status = 401
+        server.createContext("/addon/") { exchange ->
+            exchange.sendResponseHeaders(status, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val api = "http://127.0.0.1:${server.address.port}/addon/"
+            assertTrue(BrowserHost.firefoxInReview(api))
+            status = 200
+            assertFalse(BrowserHost.firefoxInReview(api))
+        } finally {
+            server.stop(0)
+        }
+        // nobody to ask: as if it were listed, since the link works either way
+        assertFalse(BrowserHost.firefoxInReview("http://127.0.0.1:1/addon/"))
+    }
+
     private val dir: File = Files.createTempDirectory("browser-host").toFile()
     private val node = "app/mizune-test-browser-host"
 
