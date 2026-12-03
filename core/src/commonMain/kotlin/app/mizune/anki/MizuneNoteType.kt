@@ -249,74 +249,60 @@ hr {
   gap: 14px;
 }
 
-/* the line's play button: a soft disc in the word's colour, filled in under the pointer */
+/*
+ * The line's play button, a tinted circle. Anki's own icon is swapped for one drawn here:
+ * three bars side by side, cut to a triangle. While the line plays the cut opens out and the
+ * bars bounce, as a sound playing.
+ */
 .audio { flex: none; line-height: 0; }
 
 .card .audio .replay-button {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
   margin: 0;
   border-radius: 50%;
-  transition: transform 0.15s ease;
-}
-
-.card .audio .replay-button svg {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+  color: var(--word);
   background: var(--tint);
-  transition: background-color 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
 }
 
-.card .audio .replay-button svg circle {
-  fill: transparent;
-  stroke: none;
-}
+.card .audio .replay-button svg { display: none; }
 
-/* the triangle smaller, its corners rounded */
-.card .audio .replay-button svg path {
-  fill: var(--word);
-  stroke: var(--word);
-  stroke-width: 9;
-  stroke-linejoin: round;
-  transform: scale(0.46);
-  transform-origin: 35px 32px;
-  transition: fill 0.2s ease, stroke 0.2s ease;
-}
-
-.card .audio .replay-button:hover svg { background: var(--word); }
-
-.card .audio .replay-button:hover svg path {
-  fill: var(--on-word);
-  stroke: var(--on-word);
-}
-
-.card .audio .replay-button:active { transform: scale(0.94); }
-
-/* while the line plays: filled in, with a ring going out from it */
-.card .audio .replay-button { position: relative; }
-
-.card .audio .replay-button.playing svg { background: var(--word); }
-
-.card .audio .replay-button.playing svg path {
-  fill: var(--on-word);
-  stroke: var(--on-word);
-}
-
-.card .audio .replay-button.playing::before,
-.card .audio .replay-button.playing::after {
+.card .audio .replay-button::before {
   content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 2px solid var(--word);
-  pointer-events: none;
-  animation: mz-ping 1.4s ease-out infinite;
+  width: 14px;
+  height: 14px;
+  margin-left: 3px;
+  background-image: linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-position: 0% 50%, 50% 50%, 100% 50%;
+  background-size: 34% 100%, 34% 100%, 34% 100%;
+  clip-path: polygon(0% 0%, 100% 50%, 100% 50%, 0% 100%);
+  transition: clip-path 0.25s ease, margin 0.25s ease, background-size 0.25s ease;
 }
 
-.card .audio .replay-button.playing::after { animation-delay: 0.7s; }
+.card .audio .replay-button:hover,
+.card .audio .replay-button.playing {
+  color: var(--on-word);
+  background: var(--word);
+}
 
-@keyframes mz-ping {
-  from { transform: scale(1); opacity: 0.6; }
-  to { transform: scale(1.7); opacity: 0; }
+.card .audio .replay-button:active { transform: scale(0.92); }
+
+.card .audio .replay-button.playing::before {
+  margin-left: 0;
+  clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%);
+  background-size: 22% 55%, 22% 100%, 22% 70%;
+  animation: mz-bars 0.9s ease-in-out 0.2s infinite;
+}
+
+@keyframes mz-bars {
+  0%, 100% { background-size: 22% 55%, 22% 100%, 22% 70%; }
+  25% { background-size: 22% 100%, 22% 45%, 22% 85%; }
+  50% { background-size: 22% 35%, 22% 80%, 22% 40%; }
+  75% { background-size: 22% 80%, 22% 60%, 22% 100%; }
 }
 
 .target {
@@ -345,10 +331,14 @@ hr {
 
 .picture { margin-top: 14px; }
 
+/* as wide as the card, unless that makes it taller than about half of Anki's window */
 .picture img {
   display: block;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   height: auto;
+  max-height: max(180px, 45vh);
+  margin: 0 auto;
   border-radius: var(--radius);
 }
 
@@ -392,6 +382,14 @@ ruby rt { font-size: 0.45em; }
 
 @media (prefers-reduced-motion: reduce) {
   .mz * { animation: none !important; transition: none !important; }
+}
+
+/* a short Anki window: smaller type and gaps, so more of the back fits without scrolling */
+@media (max-height: 640px) {
+  .sentence { font-size: 26px; line-height: 1.75; }
+  .target { font-size: 26px; }
+  .picture, .notes, footer { margin-top: 10px; }
+  .picture img { max-height: max(160px, 38vh); }
 }
 
 @media (max-width: 480px) {
