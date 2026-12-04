@@ -262,7 +262,31 @@ async function settingsChanged() {
 // the welcome page, once, when the extension's first installed
 api.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === 'install') api.tabs.create({ url: api.runtime.getURL('welcome.html') });
+  // a development build, reloaded: the videos it was on get it too
+  if (DEV_BUILD && reason === 'update') {
+    void api.tabs.query({ url: ['*://*.netflix.com/watch/*', '*://*.youtube.com/watch*'] }).then((tabs) => tabs.forEach((t) => t.id != null && api.tabs.reload(t.id)));
+  }
 });
+
+// ---- a development build (node build.mjs --dev) reloads itself when it's built again ----------
+
+declare const DEV_BUILD: string;
+
+if (DEV_BUILD) {
+  const check = async () => {
+    const latest = await fetch(api.runtime.getURL('build-id.txt'), { cache: 'no-store' }).then((r) => r.text()).catch(() => DEV_BUILD);
+    if (latest.trim() && latest.trim() !== DEV_BUILD) api.runtime.reload();
+  };
+  // a newer build's background, started by itself, with the old one's pages still about
+  void api.storage.session.get('devBuild').then(({ devBuild }) => {
+    if (devBuild && devBuild !== DEV_BUILD) api.runtime.reload();
+    else void api.storage.session.set({ devBuild: DEV_BUILD });
+  });
+  setInterval(check, 1500);
+  const alarms = (api as any).alarms;
+  alarms?.create('devReload', { periodInMinutes: 0.5 });
+  alarms?.onAlarm.addListener((alarm: { name: string }) => alarm.name === 'devReload' && void check());
+}
 
 // ---- messages from the pages ----------------------------------------------------------------
 
