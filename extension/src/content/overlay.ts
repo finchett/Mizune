@@ -248,6 +248,12 @@ export class Overlay {
     return fade ? new Promise((resolve) => setTimeout(resolve, CAPTURE_FADE)) : Promise.resolve();
   }
 
+  /** Out of the way while a card's line is played again, but for the notice saying so: answers once faded. */
+  taking(on: boolean): Promise<void> {
+    this.root.classList.toggle('taking', on);
+    return new Promise((resolve) => setTimeout(resolve, on ? CAPTURE_FADE : 0));
+  }
+
   // ---- the line -----------------------------------------------------------------------------
 
   /** [peek] is the translation while peeking, or what to say for want of one. */

@@ -131,12 +131,38 @@ export function notFound(o: { close: () => void }): DialogSpec {
 export const arrowFor = (pinned: boolean) => (pinned ? 94 : 64);
 
 /**
- * Chrome lets the page record the tab only after the toolbar button's clicked there (Netflix).
- * The card's in with a still; the click records the line, with a moving picture if they move.
+ * As Mizune starts on Netflix: Chrome lets Mizune record the tab only after the toolbar button's
+ * clicked there, once a tab, so it's asked for before the first card rather than after it.
  */
-export function audioClick(word: string, o: Quiet & { pinned: boolean; fullscreen: boolean; moving: boolean; skip: () => void; leaveFullscreen: () => void }): DialogSpec {
+export function listenClick(o: Quiet & { pinned: boolean; fullscreen: boolean; notNow: () => void; leaveFullscreen: () => void }): DialogSpec {
   const where = o.pinned ? 'click Mizune’s button at the top right' : 'click the puzzle piece at the top right, then Mizune';
-  const what = o.moving ? 'its audio and a moving picture' : 'its audio';
+  const buttons: PromptButton[] = [{ label: 'Not now', run: o.notNow }];
+  if (o.fullscreen) buttons.push({ label: 'Leave full screen', main: true, run: o.leaveFullscreen });
+  return {
+    title: 'One click, and cards get their line',
+    body: `Chrome lets Mizune record this tab only once its button has been clicked here. ${o.fullscreen ? `Leave full screen and ${where}` : where[0].toUpperCase() + where.slice(1)}, and the cards you add get their line’s audio and picture.`,
+    steps: [
+      o.pinned
+        ? ['Click Mizune’s button, beside the address bar.', minibar(true)]
+        : ['Click the puzzle piece, beside the address bar, then Mizune in its list.', minibar(false), minilist()],
+      'When you add a card, Mizune plays its line again quickly and records it, then carries on where you were.',
+      'Chrome shows its recording icon on the tab while it does. Nothing leaves your computer.',
+      o.pinned ? 'Chrome remembers until you close the tab.' : 'To keep the button in view, click the pin beside Mizune.',
+    ],
+    quiet: o.quiet,
+    corner: true,
+    arrow: arrowFor(o.pinned),
+    buttons,
+  };
+}
+
+/**
+ * Chrome lets the page record the tab only after the toolbar button's clicked there (Netflix).
+ * The card's in; the click records the line, and its picture if it went in without one.
+ */
+export function audioClick(word: string, o: Quiet & { pinned: boolean; fullscreen: boolean; picture: boolean; skip: () => void; leaveFullscreen: () => void }): DialogSpec {
+  const where = o.pinned ? 'click Mizune’s button at the top right' : 'click the puzzle piece at the top right, then Mizune';
+  const what = o.picture ? 'its audio and picture' : 'its audio';
   const buttons: PromptButton[] = [{ label: 'Skip', run: o.skip }];
   if (o.fullscreen) buttons.push({ label: 'Leave full screen', main: true, run: o.leaveFullscreen });
   return {
@@ -148,9 +174,7 @@ export function audioClick(word: string, o: Quiet & { pinned: boolean; fullscree
       o.pinned
         ? ['Click Mizune’s button, beside the address bar.', minibar(true)]
         : ['Click the puzzle piece, beside the address bar, then Mizune in its list.', minibar(false), minilist()],
-      o.moving
-        ? 'Mizune steps out of the picture, plays the line again and records it. The card’s still becomes the moving picture.'
-        : 'Mizune plays the line again and adds its audio to the card.',
+      `Mizune plays the line again quickly, records it and adds ${what} to the card.`,
       o.pinned ? 'Chrome remembers until you close the tab, so the next cards here won’t ask.' : 'To keep the button in view, click the pin beside Mizune.',
     ],
     quiet: o.quiet,

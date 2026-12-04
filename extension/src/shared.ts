@@ -376,8 +376,11 @@ export type ToBackground =
   | { type: 'openPage'; url: string }
   | { type: 'still'; rect: { x: number; y: number; width: number; height: number }; viewportWidth: number; format: StillFormat }
   | { type: 'canRecord' }
-  | { type: 'recordStart'; video?: TabVideo }
+  /** With [video], the tab's picture too: filmed with [film], else for [recordGrab]'s still. */
+  | { type: 'recordStart'; video?: TabVideo; film?: boolean }
   | { type: 'recordStop' }
+  /** A still of the video's part of the tab being recorded, from its next frames. */
+  | { type: 'recordGrab'; format: StillFormat }
   | { type: 'fetchText'; url: string }
   /** From the toolbar's popup: it's open on [tabId], which counts as the button's click there. */
   | { type: 'popupOpened'; tabId: number }
@@ -394,13 +397,15 @@ export type ToBackground =
 /** Messages from the background script to the page's frames. */
 export type ToContent = { type: 'toggle' } | { type: 'tracksChanged' } | { type: 'showsChanged' } | { type: 'status' } | { type: 'settingsChanged' }
   /** The toolbar button was clicked: the card waiting for its audio can have it recorded now. */
-  | { type: 'recordAudio' };
+  | { type: 'recordAudio' }
+  /** The toolbar button was clicked: the tab can be recorded from now on. */
+  | { type: 'invoked' };
 
 /**
  * The card dialogs hidden with "Don't show this again", which show as a notice instead:
  * "ankiClosed", "audioClick", "duplicate". Kept apart from the settings, which the app can share.
  */
-export type QuietHelp = 'ankiClosed' | 'audioClick' | 'duplicate';
+export type QuietHelp = 'ankiClosed' | 'audioClick' | 'listenClick' | 'duplicate';
 
 export async function quietHelp(): Promise<QuietHelp[]> {
   return ((await api.storage.local.get('quietHelp').catch(() => ({}))) as { quietHelp?: QuietHelp[] }).quietHelp ?? [];

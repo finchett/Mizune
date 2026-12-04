@@ -14,6 +14,9 @@ export const STYLES = `
 /* out of the tab's picture while it's filmed: faded for a card's take, at once for a still */
 .root.capturing { opacity: 0; }
 .root.capturing.instant { transition: none; visibility: hidden; }
+/* while a card's line plays again: all but the notice saying so */
+.root > * { transition: opacity 0.25s ${EASE}; }
+.root.taking > :not(.notice) { opacity: 0; pointer-events: none; }
 .root.in-card { border-radius: ${CARD_RADIUS}px; overflow: hidden; }
 /* the gutter around the video's card: everything but a rounded hole over the card, which the page shows through */
 .frame {

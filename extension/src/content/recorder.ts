@@ -2,19 +2,21 @@
 // (background.ts and offscreen.ts), once the toolbar button's been clicked on it; till then, and
 // in Firefox, which can't record the tab, the video element's own sound is recorded, which
 // works for video without DRM (YouTube): Netflix won't give it up.
-import { api, blobBase64, isGecko, TabVideo, ToBackground } from '../shared';
+import { api, blobBase64, isGecko, StillFormat, TabVideo, ToBackground } from '../shared';
 
 export interface Recording {
   audio: string;
   audioType: string;
   peak: number;
-  /** The tab's picture over the line, animated, when [startRecording] was asked for it. */
+  /** The tab's picture over the line, animated, when [startRecording] was asked to film it; else the still [Recorder.grab] took. */
   image?: string;
   imageType?: string;
 }
 
 export interface Recorder {
   stop(): Promise<Recording>;
+  /** A still of the tab's picture as it is, when that's recorded too (Chrome, with a [TabVideo]): true once it's taken. It comes with the recording. */
+  grab?(format: StillFormat): Promise<boolean>;
 }
 
 /** Why there's no recording, said on the card's notice. */
@@ -26,10 +28,13 @@ export class NoAudio extends Error {
 
 const send = (message: ToBackground) => api.runtime.sendMessage(message);
 
-/** Records the line's sound; with [tabVideo] (Chrome), the video's place in the tab is filmed too. */
-export async function startRecording(video: HTMLVideoElement, tabVideo?: TabVideo): Promise<Recorder> {
+/**
+ * Records the line's sound; with [tabVideo] (Chrome), the video's place in the tab too: filmed
+ * with [film], else for stills of it.
+ */
+export async function startRecording(video: HTMLVideoElement, tabVideo?: TabVideo, film = false): Promise<Recorder> {
   if (isGecko) return startElementRecording(video);
-  const started: any = await send({ type: 'recordStart', video: tabVideo });
+  const started: any = await send({ type: 'recordStart', video: tabVideo, film });
   if (started?.type === 'error') {
     if (started.message === 'needsClick') {
       // without the button's say-so: the video itself, if it lets itself be recorded
@@ -49,6 +54,9 @@ export async function startRecording(video: HTMLVideoElement, tabVideo?: TabVide
       const recorded: any = await send({ type: 'recordStop' });
       if (recorded?.type !== 'recorded') throw new NoAudio(recorded?.message ?? 'nothing was recorded');
       return recorded as Recording;
+    },
+    async grab(format) {
+      return (await send({ type: 'recordGrab', format }).catch(() => null) as any)?.type === 'grabbed';
     },
   };
 }

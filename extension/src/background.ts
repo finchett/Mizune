@@ -279,6 +279,7 @@ listen<ToBackground>((message, sender) => {
       return askHost({ type: 'hello' }).then((hello) => ({ version: hello?.type === 'hello' ? hello.version ?? '' : null }));
     case 'popupOpened': {
       invoked.add(message.tabId);
+      api.tabs.sendMessage(message.tabId, { type: 'invoked' }).catch(() => {});
       const word = audioWanted.get(message.tabId);
       if (word) recordWanted(message.tabId);
       return Promise.resolve({ ok: true, recording: word ?? null });
@@ -320,9 +321,11 @@ listen<ToBackground>((message, sender) => {
     case 'canRecord':
       return tabId != null ? canRecord(tabId).then((ok) => ({ ok })) : Promise.resolve({ ok: false });
     case 'recordStart':
-      return tabId != null ? recordStart(tabId, message.video) : undefined;
+      return tabId != null ? recordStart(tabId, message.video, message.film) : undefined;
     case 'recordStop':
       return recordStop();
+    case 'recordGrab':
+      return recording != null ? api.runtime.sendMessage({ target: 'offscreen', type: 'grab', format: message.format }) : Promise.resolve({ type: 'error', message: 'not recording' });
     case 'fetchText':
       return fetch(message.url).then((r) => r.text());
   }
@@ -376,7 +379,7 @@ async function canRecord(tabId: number): Promise<boolean> {
 /** The tab being recorded: its button says REC meanwhile. */
 let recording: number | null = null;
 
-async function recordStart(tabId: number, video?: TabVideo) {
+async function recordStart(tabId: number, video?: TabVideo, film = false) {
   if (isGecko || !api.tabCapture?.getMediaStreamId) return { type: 'error', message: 'unsupported' };
   let streamId: string;
   try {
@@ -386,7 +389,7 @@ async function recordStart(tabId: number, video?: TabVideo) {
     return { type: 'error', message: invoked.has(tabId) ? String(e) : 'needsClick' };
   }
   await offscreenDocument();
-  const started = await api.runtime.sendMessage({ target: 'offscreen', type: 'start', streamId, video });
+  const started = await api.runtime.sendMessage({ target: 'offscreen', type: 'start', streamId, video, film });
   if (started?.type !== 'error') {
     recording = tabId;
     api.action.setBadgeText({ tabId, text: 'REC' }).catch(() => {});
