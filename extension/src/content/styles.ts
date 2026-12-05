@@ -2,12 +2,14 @@
 import { EASE } from './motion';
 import { CARD_RADIUS } from './panel';
 
+const FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif';
+
 export const STYLES = `
 :host { all: initial; }
 * { box-sizing: border-box; }
 .root {
   position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147483646;
-  pointer-events: none; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+  pointer-events: none; font-family: ${FONT};
   color: var(--onSurface); -webkit-font-smoothing: antialiased;
 }
 .root { transition: opacity 0.25s ${EASE}; }
@@ -173,8 +175,19 @@ export const STYLES = `
 }
 .prompt .tick { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; color: var(--onSurfaceVariant); cursor: pointer; }
 .prompt .tick input { accent-color: var(--primary); margin: 0; width: 15px; height: 15px; }
-/* the audio's: hung under the browser's toolbar on the right, where Mizune's button is */
-.prompt.toolbar-side { transform: none; width: 340px; }
+/*
+ * Asking for the toolbar button: hung under the browser's toolbar on the right, where the button
+ * is. Out of the overlay over the video and above everything of Mizune's, the panel beside the
+ * video too, which would cover it there.
+ */
+.prompt.toolbar-side {
+  position: fixed; left: auto; top: 10px; right: 14px; transform: none; width: 340px; z-index: 2147483647;
+  font-family: ${FONT}; -webkit-font-smoothing: antialiased;
+}
+/* out of the tab's picture while it's taken */
+.prompt.out { visibility: hidden; }
+/* no pointer in the tab's picture either: it's recorded with the tab */
+.root.no-pointer, .root.no-pointer * { cursor: none !important; }
 .prompt.toolbar-side::before {
   content: ''; position: absolute; top: -7px; right: var(--arrow, 36px); width: 14px; height: 14px;
   background: var(--surface); transform: rotate(45deg); border-radius: 3px 0 0 0;

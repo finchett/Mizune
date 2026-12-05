@@ -16,6 +16,8 @@ import { luminance } from '../themes';
 
 /** How long the overlay takes to fade out of a card's take (styles.ts .root), and a little more. */
 const CAPTURE_FADE = 280;
+/** The page's class (and its style's id) while the pointer's put away for a picture of the tab. */
+const NO_POINTER = 'mizune-no-pointer';
 
 export interface OverlayEvents {
   /** The pointer came onto a character of the line (or was clicked or dragged there). */
@@ -105,6 +107,10 @@ export class Overlay {
     this.root.addEventListener('mousedown', (e) => {
       if ((e.target as HTMLElement).closest?.('button')) e.preventDefault();
     });
+    // the prompt's too, where it's out of the overlay (under the toolbar)
+    for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'wheel', 'contextmenu']) {
+      this.promptEl.addEventListener(type, (e) => e.stopPropagation());
+    }
     this.stack.addEventListener('pointerenter', () => (this.overStack = true));
     this.stack.addEventListener('pointerleave', () => {
       this.overStack = false;
@@ -210,6 +216,21 @@ export class Overlay {
     if (element.parentNode !== this.shadow) this.shadow.append(element);
   }
 
+  /**
+   * No pointer over the video, Mizune's parts of it or the page's: a recording of the tab has the
+   * pointer in it, so it's put away for the moment a card's picture is taken from one.
+   */
+  hidePointer(hide: boolean) {
+    this.root.classList.toggle('no-pointer', hide);
+    document.documentElement.classList.toggle(NO_POINTER, hide);
+    if (hide && !document.getElementById(NO_POINTER)) {
+      const style = document.createElement('style');
+      style.id = NO_POINTER;
+      style.textContent = `html.${NO_POINTER}, html.${NO_POINTER} * { cursor: none !important; }`;
+      (document.head ?? document.documentElement).append(style);
+    }
+  }
+
   /** No pointer over Mizune's parts of the video, while the app would hide it. */
   hideCursor(hide: boolean) {
     this.root.classList.toggle('no-cursor', hide);
@@ -245,12 +266,14 @@ export class Overlay {
   setCapturing(on: boolean, fade = false): Promise<void> {
     this.root.classList.toggle('instant', !fade);
     this.root.classList.toggle('capturing', on);
+    this.promptEl.classList.toggle('out', on);
     return fade ? new Promise((resolve) => setTimeout(resolve, CAPTURE_FADE)) : Promise.resolve();
   }
 
   /** Out of the way while a card's line is played again, but for the notice saying so: answers once faded. */
   taking(on: boolean): Promise<void> {
     this.root.classList.toggle('taking', on);
+    this.promptEl.classList.toggle('out', on);
     return new Promise((resolve) => setTimeout(resolve, on ? CAPTURE_FADE : 0));
   }
 
@@ -394,8 +417,7 @@ export class Overlay {
       }
     }
     this.promptEl.replaceChildren(heading, text, row);
-    this.promptEl.classList.remove('toolbar-side');
-    this.promptEl.style.left = this.promptEl.style.top = '';
+    this.placePrompt(false);
     this.promptEl.hidden = false;
   }
 
@@ -408,8 +430,20 @@ export class Overlay {
 
   closePrompt() {
     this.promptEl.hidden = true;
-    this.promptEl.classList.remove('toolbar-side');
-    this.promptEl.style.left = this.promptEl.style.top = '';
+    this.placePrompt(false);
+  }
+
+  /**
+   * The prompt over the video, in the overlay; or with [corner] at the window's top right, under
+   * the browser's toolbar: out of the overlay and last, so above the panel beside the video.
+   */
+  private placePrompt(corner: boolean) {
+    this.promptEl.classList.toggle('toolbar-side', corner);
+    if (corner) {
+      if (this.shadow.lastChild !== this.promptEl) this.shadow.append(this.promptEl);
+    } else if (this.promptEl.parentNode !== this.root) {
+      this.root.insertBefore(this.promptEl, this.drop);
+    }
   }
 
   get promptOpen() {
@@ -471,16 +505,9 @@ export class Overlay {
     }
     parts.push(row);
     this.promptEl.replaceChildren(...parts);
-    this.promptEl.classList.toggle('toolbar-side', !!spec.corner);
-    this.promptEl.style.left = this.promptEl.style.top = '';
+    this.placePrompt(!!spec.corner);
     this.promptEl.hidden = false;
     this.promptEl.style.setProperty('--arrow', `${spec.arrow ?? 36}px`);
-    if (spec.corner) {
-      // the window's top right, wherever the overlay is
-      const box = this.root.getBoundingClientRect();
-      this.promptEl.style.left = `${px(Math.max(8, innerWidth - 14 - 340) - box.left)}px`;
-      this.promptEl.style.top = `${px(10 - box.top)}px`;
-    }
   }
 
   showDrop(on: boolean) {

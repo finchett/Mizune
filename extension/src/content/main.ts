@@ -1714,7 +1714,10 @@ class Session {
       if (film) stopFilming = filmVideo(video, film);
       await this.site.play();
       if (fromTab && recorder.grab) {
-        await until(() => video.currentTime >= middle || video.ended, (middle - from) * 1000 * 3 + 5000);
+        // the pointer's recorded with the tab: away a moment before the still, so it isn't in it
+        await until(() => video.currentTime >= middle - POINTER_LEAD || video.ended, (middle - from) * 1000 * 3 + 5000);
+        this.overlay.hidePointer(true);
+        await until(() => video.currentTime >= middle || video.ended, POINTER_LEAD * 1000 * 3 + 2000);
         await this.grabStill(recorder, format);
       }
       await until(() => video.currentTime >= to || video.ended, (to - from) * 1000 * 3 + 5000);
@@ -1733,6 +1736,7 @@ class Session {
       return { image, imageType, fromTake, note: String((e as Error)?.message ?? e) };
     } finally {
       stopFilming();
+      this.overlay.hidePointer(false);
       this.overlay.notice(say.next, { stay: true, spinner: true });
       void this.overlay.taking(false);
       await this.site.seek(was.time);
@@ -1740,14 +1744,47 @@ class Session {
     }
   }
 
-  /** A still from the tab being recorded, Mizune out of it for that moment (a frame or two): it comes with the recording. */
+  /**
+   * Development builds only: the line at (or before) where the video is, taken as a card would
+   * take it, with no card made. What came of it is left on the page for a test to read.
+   */
+  async devTake(): Promise<void> {
+    const video = this.site.video();
+    const cues = this.primary?.cues ?? [];
+    const at = (video?.currentTime ?? 0) - this.offset;
+    let cue: Cue | undefined;
+    for (const c of cues) if (c.start <= at) cue = c;
+    const out = document.documentElement.dataset;
+    if (!video || !cue || this.busy) return void (out.mizuneDevTake = JSON.stringify({ error: !video ? 'no video' : !cue ? 'no line yet' : 'busy' }));
+    this.busy = true;
+    try {
+      const media = await this.media(cue, { audio: true, image: true }, { word: 'this line', next: 'Test take…' });
+      this.cardStatus('Test take done', 'done');
+      out.mizuneDevTake = JSON.stringify({
+        line: [cue.start + this.offset, cue.end + this.offset], note: media.note, needsClick: media.needsClick, moving: !!media.moving, fromTake: !!media.fromTake,
+        audio: media.audio ? `data:${media.audioType};base64,${media.audio}` : null,
+        image: media.image ? `data:${media.imageType};base64,${media.image}` : null,
+      });
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /**
+   * A still from the tab being recorded, with only the video in it for that moment (a frame or
+   * two): Mizune, the pointer and the site's own buttons are out of it. It comes with the recording.
+   */
   private async grabStill(recorder: Recorder, format: StillFormat) {
+    this.overlay.hidePointer(true);
     this.overlay.setCapturing(true);
+    this.site.ownControls?.bare?.(true);
     try {
       await nextFrames(2);
       await recorder.grab?.(format).catch(() => false);
     } finally {
+      this.site.ownControls?.bare?.(false);
       this.overlay.setCapturing(false);
+      this.overlay.hidePointer(false);
     }
   }
 
@@ -1923,6 +1960,12 @@ function until(done: () => boolean, timeoutMs: number): Promise<void> {
   });
 }
 
+/** How long before a take's still the pointer's put away, in seconds: Chrome takes a moment to stop drawing it. */
+const POINTER_LEAD = 0.2;
+
+/** A development build's id (build.mjs --dev), empty in any other. */
+declare const DEV_BUILD: string;
+
 function nextFrames(count: number): Promise<void> {
   return new Promise((resolve) => {
     const step = (left: number) => (left <= 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
@@ -1935,6 +1978,7 @@ function nextFrames(count: number): Promise<void> {
 if (!window.__mizuneContent) {
   window.__mizuneContent = true;
   const session = new Session();
+  if (DEV_BUILD) document.addEventListener('mizune-dev-take', () => void session.devTake());
   // for tests: this is the content script's own world, which the page can't see
   (window as any).__mizuneSession = session;
 

@@ -101,6 +101,11 @@ export interface OwnControls {
   hide(hide: boolean): void;
   /** Hides the pointer over the player, which the site would show while it's busy. */
   hideCursor(hide: boolean): void;
+  /**
+   * Nothing of the site's over its video (a Skip Intro button, say), for the moment a card's
+   * picture is taken from the tab; where the video can be read itself, there's no need.
+   */
+  bare?(bare: boolean): void;
   /** Leaves the video, as the site's own back button, where Mizune has one for it (not on YouTube, whose page is all there round the player). */
   back?(): void;
 }
@@ -449,6 +454,7 @@ class NetflixControls implements OwnControls {
   name = 'Netflix';
   private style: HTMLStyleElement | null = null;
   private cursor: HTMLStyleElement | null = null;
+  private bared: HTMLStyleElement | null = null;
 
   hideCursor(hide: boolean) {
     if (hide && !this.cursor) {
@@ -458,6 +464,18 @@ class NetflixControls implements OwnControls {
     } else if (!hide && this.cursor) {
       this.cursor.remove();
       this.cursor = null;
+    }
+  }
+
+  bare(bare: boolean) {
+    if (bare && !this.bared) {
+      this.bared = document.createElement('style');
+      // all but the video and what it's in
+      this.bared.textContent = '.watch-video :not(video):not(:has(video)) { visibility: hidden !important; }';
+      document.documentElement.append(this.bared);
+    } else if (!bare && this.bared) {
+      this.bared.remove();
+      this.bared = null;
     }
   }
 
