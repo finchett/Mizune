@@ -280,7 +280,9 @@ hr {
   transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
 }
 
-.card .audio .replay-button svg { display: none; }
+/* (whatever Anki puts in it: its icon alone on a computer, in AnkiDroid a padded span round the
+   icon, which left in would take a row under the one drawn here and push that up) */
+.card .audio .replay-button > * { display: none; }
 
 .card .audio .replay-button::before {
   content: "";
@@ -290,7 +292,8 @@ hr {
   background-image: linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor);
   background-repeat: no-repeat;
   background-position: 0% 50%, 50% 50%, 100% 50%;
-  background-size: 34% 100%, 34% 100%, 34% 100%;
+  /* (each bar well over the next: only just touching, a phone's screen shows the join as a pale line down the triangle) */
+  background-size: 40% 100%, 40% 100%, 40% 100%;
   clip-path: polygon(0% 0%, 100% 50%, 100% 50%, 0% 100%);
   transition: clip-path 0.25s ease, margin 0.25s ease, background-size 0.25s ease;
 }

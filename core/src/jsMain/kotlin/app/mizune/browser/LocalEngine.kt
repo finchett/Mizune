@@ -6,7 +6,6 @@ import app.mizune.anki.AnkiException
 import app.mizune.anki.CardFormat
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardSource
-import app.mizune.anki.CardTemplate
 import app.mizune.anki.CardMedia
 import app.mizune.anki.CardTarget
 import app.mizune.anki.MinedWord
@@ -14,12 +13,9 @@ import app.mizune.anki.MizuneNoteType
 import app.mizune.anki.OggOpus
 import app.mizune.anki.Picture
 import app.mizune.boolean
-import app.mizune.dictionary.Definition
 import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryDatabase
-import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.SqliteWasmSql
-import app.mizune.dictionary.TermEntry
 import app.mizune.dictionary.YomitanImporter
 import app.mizune.dictionary.ZipBytes
 import app.mizune.jsonOf
@@ -180,33 +176,17 @@ class LocalEngine(db: dynamic) {
 
     /**
      * How a card of [format] looks, for the options' preview: the note type's own templates and
-     * CSS, and its fields filled as a card's would be, from a word looked up in the dictionaries
-     * there are (or a stand-in), with [SAMPLE_AUDIO] and [SAMPLE_IMAGE] for its media. Null if
-     * this AnkiConnect can't say.
+     * CSS over a sample card's fields ([ExtensionEngine.sampleCard]). Null if this AnkiConnect can't say.
      */
     private fun look(anki: AnkiConnect, format: CardFormat, translation: String): Map<String, Any?>? = try {
-        look(anki.templates(format.noteType), anki.styling(format.noteType), format, translation)
+        ExtensionEngine.sampleCard(database, anki.templates(format.noteType), anki.styling(format.noteType), format, translation)
     } catch (e: AnkiException) {
         null
     }
 
     /** Mizune's own note type, as it looks before it's made in Anki. */
-    private fun mizuneLook(translation: String) = look(MizuneNoteType.templates, MizuneNoteType.css, MizuneNoteType.FORMAT, translation)
-
-    private fun look(templates: List<CardTemplate>, css: String, format: CardFormat, translation: String): Map<String, Any?> {
-        val found = runCatching { DictionaryLookup(database).lookup(SAMPLE_SENTENCE, SAMPLE_START) }.getOrNull()
-            ?.takeIf { it.entries.isNotEmpty() }
-        val entry = found?.entries?.first() ?: SAMPLE_ENTRY
-        val word = MinedWord(
-            SAMPLE_SENTENCE, SAMPLE_START, found?.matchLength ?: 2, entry, translation.ifEmpty { null },
-            "Show 01", 83.765, 85.345, audioFile = SAMPLE_AUDIO, imageFile = SAMPLE_IMAGE,
-        )
-        return mapOf(
-            "templates" to templates.map { mapOf("name" to it.name, "front" to it.front, "back" to it.back) },
-            "css" to css,
-            "fields" to word.fields(format),
-        )
-    }
+    private fun mizuneLook(translation: String) =
+        ExtensionEngine.sampleCard(database, MizuneNoteType.templates, MizuneNoteType.css, MizuneNoteType.FORMAT, translation)
 
     /**
      * Imports a Yomitan dictionary zip, telling [onProgress] how far it's got (JSON: file,
@@ -244,20 +224,3 @@ private fun cardFormat(settings: JsonObject, noteType: String, fieldNames: List<
     val saved = settings.obj("cardFormats")?.obj(noteType)?.let { CardFormats.upgrade(CardFormat.fromJson(noteType, it.toString())) }
     return CardFormats.fill(saved, noteType, fieldNames)
 }
-
-private const val SAMPLE_SENTENCE = "今日はいい天気ですね"
-/** Where 天気 starts in it. */
-private const val SAMPLE_START = 5
-/** The media a sample card names, which the preview puts its own pictures in for. */
-private const val SAMPLE_AUDIO = "mizune-sample.ogg"
-private const val SAMPLE_IMAGE = "mizune-sample.webp"
-
-/** 天気, for a preview when no dictionary has it. */
-private val SAMPLE_ENTRY = TermEntry(
-    "天気", "てんき", 2, emptyList(),
-    listOf(
-        Definition("Sample", "[\"weather\",\"the elements\"]", "n", ""),
-        Definition("Sample", "[\"fair weather\",\"fine weather\"]", "n", ""),
-    ),
-    emptyList(), listOf(1),
-)

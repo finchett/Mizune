@@ -1,18 +1,24 @@
 package app.mizune.browser
 
 import app.mizune.anki.AnkiBackend
+import app.mizune.anki.AnkiConnect
 import app.mizune.anki.AnkiException
 import app.mizune.anki.AnkiNotAllowed
 import app.mizune.anki.AnkiUnreachable
+import app.mizune.anki.CardFormat
 import app.mizune.anki.CardMedia
 import app.mizune.anki.CardSource
 import app.mizune.anki.CardTarget
+import app.mizune.anki.CardTemplate
 import app.mizune.anki.CardWriter
 import app.mizune.anki.MinedWord
+import app.mizune.anki.MizuneNoteType
 import app.mizune.boolean
+import app.mizune.dictionary.Definition
 import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.LookupResult
+import app.mizune.dictionary.TermEntry
 import app.mizune.jsonOf
 import app.mizune.long
 import app.mizune.number
@@ -108,6 +114,7 @@ class ExtensionEngine(
         "addAudio" -> addAudio(message, setup(message))
         "openAnki" -> jsonOf("type" to "openAnki", "state" to setup(message).openAnki().wire)
         "enableCards" -> jsonOf("type" to "enableCards", "enabled" to setup(message).enableCards())
+        "cardLook" -> cardLook(message.string("translation"), setup(message))
         else -> failure("Mizune doesn't know \"$type\"; it may need updating")
     }
 
@@ -117,6 +124,31 @@ class ExtensionEngine(
         "dictionaries" to database.dictionaries().count { it.enabled },
         "anki" to setup.ankiEnabled,
     ).let { JsonObject(it + setup.hello().mapValues { (_, v) -> toJson(v) }) }
+
+    /**
+     * How a card looks as it's made here, for the options page's preview while the app makes the
+     * cards: whether they're on, where they go, and the note type's own templates and CSS over a
+     * sample card's fields ("look"; none where Anki can't say and the note type isn't Mizune's own).
+     */
+    private fun cardLook(translation: String, setup: Setup): JsonObject {
+        if (!setup.ankiEnabled) return jsonOf("type" to "cardLook", "enabled" to false)
+        val target = try {
+            setup.cardTarget()
+        } catch (e: AnkiException) {
+            return jsonOf("type" to "cardLook", "enabled" to true, "message" to e.message)
+        }
+        val noteType = target.format.noteType
+        val look = try {
+            (setup.anki() as? AnkiConnect)?.let { sampleCard(database, it.templates(noteType), it.styling(noteType), target.format, translation) }
+        } catch (e: AnkiException) {
+            null
+        } ?: sampleCard(database, MizuneNoteType.templates, MizuneNoteType.css, target.format, translation).takeIf { noteType == MizuneNoteType.NAME }
+        return jsonOf(
+            "type" to "cardLook", "enabled" to true,
+            "deck" to target.deck, "noteType" to noteType, "tags" to target.tags.joinToString(" "),
+            "look" to look,
+        )
+    }
 
     /** A word at [start], or with [length] just the text dragged across. */
     private fun find(text: String, start: Int, length: Int): LookupResult? =
@@ -234,13 +266,16 @@ class ExtensionEngine(
     }
 
     /**
-     * Whether the card can go in, before the page spends time recording for it, and which media
-     * its note type has a field for.
+     * Whether the card can go in, before the page spends time recording for it, which media its
+     * note type has a field for, and the deck it goes into.
      */
     private fun checkCard(message: JsonObject, setup: Setup) = withCard(message, setup) { card ->
         CardWriter(setup.anki()).check(card.word, card.target)
         val sources = card.target.format.fields.values.toSet()
-        jsonOf("type" to "canAdd", "audio" to (CardSource.SentenceAudio in sources), "image" to (CardSource.Screenshot in sources))
+        jsonOf(
+            "type" to "canAdd", "audio" to (CardSource.SentenceAudio in sources), "image" to (CardSource.Screenshot in sources),
+            "deck" to card.target.deck,
+        )
     }
 
     private fun addCard(message: JsonObject, setup: Setup) = withCard(message, setup) { card ->
@@ -293,7 +328,27 @@ class ExtensionEngine(
         const val PROTOCOL = 1
 
         /** Card work waits for Anki and video tools; the app answers lookups beside it. */
-        val SLOW = setOf("checkCard", "addCard", "removeCard", "addAudio", "openAnki", "enableCards")
+        val SLOW = setOf("checkCard", "addCard", "removeCard", "addAudio", "openAnki", "enableCards", "cardLook")
+
+        /**
+         * A sample card of [format], for a preview: the note type's [templates] and [css], and its
+         * fields filled as a card's would be, from a word looked up in the dictionaries there are
+         * (or a stand-in), with [SAMPLE_AUDIO] and [SAMPLE_IMAGE] for its media.
+         */
+        fun sampleCard(database: DictionaryDatabase, templates: List<CardTemplate>, css: String, format: CardFormat, translation: String): Map<String, Any?> {
+            val found = runCatching { DictionaryLookup(database).lookup(SAMPLE_SENTENCE, SAMPLE_START) }.getOrNull()
+                ?.takeIf { it.entries.isNotEmpty() }
+            val entry = found?.entries?.first() ?: SAMPLE_ENTRY
+            val word = MinedWord(
+                SAMPLE_SENTENCE, SAMPLE_START, found?.matchLength ?: 2, entry, translation.ifEmpty { null },
+                "Show 01", 83.765, 85.345, audioFile = SAMPLE_AUDIO, imageFile = SAMPLE_IMAGE,
+            )
+            return mapOf(
+                "templates" to templates.map { mapOf("name" to it.name, "front" to it.front, "back" to it.back) },
+                "css" to css,
+                "fields" to word.fields(format),
+            )
+        }
 
         /** An error, with what kind of [problem] it is when the page shows its own help for it. */
         fun failure(message: String, problem: String? = null): JsonObject =
@@ -301,3 +356,20 @@ class ExtensionEngine(
             else jsonOf("type" to "error", "message" to message, "problem" to problem)
     }
 }
+
+private const val SAMPLE_SENTENCE = "今日はいい天気ですね"
+/** Where 天気 starts in it. */
+private const val SAMPLE_START = 5
+/** The media a sample card names, which the preview puts its own pictures in for. */
+private const val SAMPLE_AUDIO = "mizune-sample.ogg"
+private const val SAMPLE_IMAGE = "mizune-sample.webp"
+
+/** 天気, for a preview when no dictionary has it. */
+private val SAMPLE_ENTRY = TermEntry(
+    "天気", "てんき", 2, emptyList(),
+    listOf(
+        Definition("Sample", "[\"weather\",\"the elements\"]", "n", ""),
+        Definition("Sample", "[\"fair weather\",\"fine weather\"]", "n", ""),
+    ),
+    emptyList(), listOf(1),
+)

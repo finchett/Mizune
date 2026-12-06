@@ -129,6 +129,25 @@ class BrowserHostTest {
         return buildList { while (input.available() > 0) add(BrowserHost.read(input)) }
     }
 
+    @Test fun saysHowItsCardLooks() {
+        // off: nothing more to say
+        assertEquals(false, host(ankiOn = false).handle(JSONObject().put("type", "cardLook")).getBoolean("enabled"))
+        // on, with a note type only Anki knows the look of, and this Anki can't say: where it goes, no look
+        var look = host().handle(JSONObject().put("type", "cardLook"))
+        assertEquals("cardLook", look.getString("type"))
+        assertTrue(look.getBoolean("enabled"))
+        assertEquals("Mining", look.getString("deck"))
+        assertEquals("Japanese sentences+", look.getString("noteType"))
+        assertTrue(look.isNull("look"))
+        // Mizune's own note type is known without Anki: its templates and CSS, over a sample card's fields
+        look = host().also { Settings(node).updateAnkiNoteType(MizuneNoteType.NAME) }.handle(JSONObject().put("type", "cardLook").put("translation", "It's nice out today"))
+        assertEquals(MizuneNoteType.NAME, look.getString("noteType"))
+        val drawn = look.getJSONObject("look")
+        assertEquals(MizuneNoteType.css, drawn.getString("css"))
+        assertEquals(MizuneNoteType.templates.size, drawn.getJSONArray("templates").length())
+        assertTrue(drawn.getJSONObject("fields").toString().contains("天気"))
+    }
+
     @Test fun recognisesHowBrowsersStartIt() {
         assertTrue(BrowserHost.isLaunchedByBrowser(arrayOf("chrome-extension://${BrowserHost.CHROMIUM_ID}/")))
         assertTrue(BrowserHost.isLaunchedByBrowser(arrayOf("chrome-extension://${BrowserHost.CHROMIUM_ID}/", "--parent-window=0")))

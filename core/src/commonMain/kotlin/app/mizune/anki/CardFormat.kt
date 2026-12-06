@@ -190,10 +190,15 @@ object CardFormats {
         JapaneseSentencesPlus.copy(fields = JapaneseSentencesPlus.fields + ("VocabDef" to CardSource.Definition)),
     )
 
-    /** [saved], or the current preset if [saved] is an earlier version of it left as it was. */
+    /**
+     * [saved], or the current preset if [saved] is an earlier version of it left as it was: an
+     * earlier preset, or what was guessed for these fields before they had one.
+     */
     fun upgrade(saved: CardFormat): CardFormat {
-        val former = formerPresets.firstOrNull { it.fields == saved.fields } ?: return saved
-        return presets.first { it.noteType == former.noteType }.copy(noteType = saved.noteType)
+        val former = formerPresets.firstOrNull { it.fields == saved.fields }
+        if (former != null) return presets.first { it.noteType == former.noteType }.copy(noteType = saved.noteType)
+        val since = presets.firstOrNull { it.fields.keys == saved.fields.keys && formerGuess(it.fields.keys.toList()) == saved.fields }
+        return since?.copy(noteType = saved.noteType) ?: saved
     }
 
     /**

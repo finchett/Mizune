@@ -123,4 +123,19 @@ class CardFormatTest {
         val saved = CardFormats.Lapis.copy(fields = CardFormats.Lapis.fields + ("Hint" to Reading))
         assertEquals(Reading, CardFormats.fill(saved, "Lapis", lapis).fields["Hint"])
     }
+
+    @Test fun aGuessFromBeforeMizunesNoteTypeHadItsOwnGivesWayToIt() {
+        // as it was guessed from the fields' names, and saved: no reading over the word, no audio, no translation
+        val guessed = CardFormat(
+            "Mizune",
+            mapOf(
+                "Word" to Word, "Reading" to Reading, "Sentence" to SentenceBold, "SentenceFurigana" to None, "Translation" to None,
+                "Audio" to None, "Picture" to Screenshot, "Pitch" to PitchAccent, "Definition" to Definition, "Source" to Source, "Notes" to None,
+            ),
+        )
+        assertEquals(MizuneNoteType.FORMAT, CardFormats.upgrade(guessed))
+        // one somebody changed is theirs
+        val changed = guessed.copy(fields = guessed.fields + ("Notes" to Translation))
+        assertEquals(changed, CardFormats.upgrade(changed))
+    }
 }
