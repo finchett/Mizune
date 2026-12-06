@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.Canvas
@@ -41,12 +42,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -67,6 +71,8 @@ import app.mizune.ui.ReleaseNotesText
 import app.mizune.ui.drawSummerScene
 import app.mizune.ui.rememberSceneTime
 import app.mizune.update.Updates
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The version the browser extension came with; anyone updating from before it hears about it. */
 const val EXTENSION_SINCE = "1.4.0"
@@ -140,14 +146,16 @@ private fun Feature(version: String) {
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(22.dp))
+        val firefoxInReview = rememberFirefoxInReview()
         // the two stores alike: neither browser comes first
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StoreButton("Add to Chrome", BrowserHost.CHROME_STORE)
-            StoreButton("Add to Firefox", BrowserHost.FIREFOX_STORE)
+            if (firefoxInReview) InReview("Firefox") else StoreButton("Add to Firefox", BrowserHost.FIREFOX_STORE)
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "Edge, Brave and Arc take the Chrome one; Zen and LibreWolf, the Firefox one.",
+            if (firefoxInReview) "Also works in Edge, Brave and Arc. Firefox is waiting for Mozilla's review."
+            else "Also works in Edge, Brave, Arc, Zen and LibreWolf.",
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
             textAlign = TextAlign.Center,
@@ -179,6 +187,41 @@ private fun StoreButton(text: String, store: String) {
         elevation = null,
         colors = ButtonDefaults.buttonColors(containerColor = scheme.primary.copy(alpha = 0.13f), contentColor = scheme.primary),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+}
+
+/** A store that hasn't the add-on yet: a button's size, drawn dashed, with nothing to press. */
+@Composable
+private fun InReview(name: String) {
+    val scheme = MaterialTheme.colorScheme
+    val line = scheme.onSurfaceVariant.copy(alpha = 0.45f)
+    Row(
+        Modifier.width(170.dp).height(42.dp).drawBehind {
+            val stroke = 1.dp.toPx()
+            drawRoundRect(
+                line,
+                topLeft = Offset(stroke / 2, stroke / 2),
+                size = size.copy(width = size.width - stroke, height = size.height - stroke),
+                cornerRadius = CornerRadius(8.dp.toPx()),
+                style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
+            )
+        },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Text("In review", fontSize = 11.sp, color = scheme.onSurfaceVariant.copy(alpha = 0.8f))
+    }
+}
+
+/**
+ * Whether Firefox shows as in review, as the website has it until Firefox Add-ons lists the
+ * add-on: so it does until Mozilla's been asked, and stops if it can't be.
+ */
+@Composable
+internal fun rememberFirefoxInReview(): Boolean {
+    val inReview by produceState(initialValue = true) { value = withContext(Dispatchers.IO) { BrowserHost.firefoxInReview() } }
+    return inReview
 }
 
 private val LineShadow = Shadow(Color.Black.copy(alpha = 0.8f), Offset(0f, 1f), 3f)
