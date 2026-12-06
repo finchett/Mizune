@@ -43,7 +43,7 @@ two values in the published `background.js`.
 
 | File | Made from |
 |---|---|
-| `background.js`, `content.js`, `page.js`, `popup.js`, `options.js`, `welcome.js`, `card.js`, `offscreen.js` (Chrome only) | `extension/src/`, bundled by esbuild, not minified |
+| `background.js`, `content.js`, `page.js`, `note.js`, `options.js`, `welcome.js`, `card.js`, `offscreen.js` (Chrome only) | `extension/src/`, bundled by esbuild, not minified |
 | `engine.js` | `extension/src/engine.ts`, with `core/` (Kotlin, compiled to JavaScript) and the npm packages `@sqlite.org/sqlite-wasm` and `fflate` |
 | `sqlite3.wasm` | copied unchanged from `@sqlite.org/sqlite-wasm` |
 | `dictionaries/JMdict_english.zip` | copied from `app/src/main/assets/dictionaries/` |

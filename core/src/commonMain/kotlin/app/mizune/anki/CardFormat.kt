@@ -10,6 +10,7 @@ enum class CardSource(val label: String) {
     None("Nothing"),
     Sentence("Sentence"),
     SentenceBold("Sentence, word in bold"),
+    SentenceFurigana("Sentence, word in bold with its reading"),
     Translation("Translation (peek language)"),
     SentenceAudio("Sentence audio"),
     Screenshot("Screenshot"),
@@ -181,7 +182,7 @@ object CardFormats {
         ),
     )
 
-    val presets = listOf(JapaneseSentencesPlus, Lapis, JpMiningNote, Senren)
+    val presets = listOf(MizuneNoteType.FORMAT, JapaneseSentencesPlus, Lapis, JpMiningNote, Senren)
 
     /** Presets as earlier versions had them, so a setup nobody changed follows the new ones. */
     private val formerPresets = listOf(
@@ -189,25 +190,16 @@ object CardFormats {
         JapaneseSentencesPlus.copy(fields = JapaneseSentencesPlus.fields + ("VocabDef" to CardSource.Definition)),
     )
 
-    /** [saved], or the current preset if [saved] is an earlier version of it left as it was. */
-    fun upgrade(saved: CardFormat): CardFormat {
-        val former = formerPresets.firstOrNull { it.fields == saved.fields } ?: return saved
-        return presets.first { it.noteType == former.noteType }.copy(noteType = saved.noteType)
-    }
-
     /**
-     * Where to get Japanese sentences(+): Ajatt-Tools' example deck on AnkiWeb, which brings the
-     * note type with it (named "Japanese sentences"), and the note type's own page.
+     * [saved], or the current preset if [saved] is an earlier version of it left as it was: an
+     * earlier preset, or what was guessed for these fields before they had one.
      */
-    const val SENTENCES_DECK_URL = "https://ankiweb.net/shared/info/1557722832"
-    const val SENTENCES_SOURCE_URL = "https://github.com/Ajatt-Tools/AnkiNoteTypes/tree/main/templates/Japanese%20sentences"
-
-    /** Names the presets go by: mpvacious users often keep a "+" copy of Japanese sentences. */
-    private val presetNames = listOf("Japanese sentences+", "Japanese sentences")
-
-    /** The note type to start with: a known one if the collection has it. */
-    fun pick(noteTypes: List<String>): String? =
-        presetNames.firstNotNullOfOrNull { name -> noteTypes.firstOrNull { it.equals(name, ignoreCase = true) } }
+    fun upgrade(saved: CardFormat): CardFormat {
+        val former = formerPresets.firstOrNull { it.fields == saved.fields }
+        if (former != null) return presets.first { it.noteType == former.noteType }.copy(noteType = saved.noteType)
+        val since = presets.firstOrNull { it.fields.keys == saved.fields.keys && formerGuess(it.fields.keys.toList()) == saved.fields }
+        return since?.copy(noteType = saved.noteType) ?: saved
+    }
 
     /**
      * The preset for a note type with [fieldNames], whatever it's called: one whose first field is

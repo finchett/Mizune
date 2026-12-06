@@ -16,6 +16,7 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.mizune.ui.AppTheme
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardSource
+import app.mizune.anki.MizuneNoteType
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -50,7 +51,7 @@ class OnboardingTest {
             OnboardingStep.Look to "Pick a look",
             OnboardingStep.Peek to "Peek in your language",
             OnboardingStep.Videos to "Where do your videos live?",
-            OnboardingStep.Dictionaries to "Choose your dictionaries",
+            OnboardingStep.Dictionaries to "Your dictionaries",
             OnboardingStep.Anki to "Make flashcards with Anki",
             OnboardingStep.Browser to "Mizune in your browser",
             OnboardingStep.Done to "You're all set!",
@@ -111,55 +112,74 @@ class OnboardingTest {
 
     @Test
     fun ankiStepSetsUpCards() {
-        // the mpvacious note type is set up without asking; only the deck is picked
-        ankiStep(listOf("Basic", "Japanese sentences"), listOf("Default", "Mining")) { settings ->
-            assertTrue(onAllNodesWithText("Note type").fetchSemanticsNodes().isEmpty())
-            assertEquals("Japanese sentences", settings.ankiNoteType)
-            onNodeWithText("Choose…").performClick()
-            mainClock.advanceTimeBy(300)
-            onNodeWithText("Mining").performClick()
-            mainClock.advanceTimeBy(300)
-            assertEquals("Mining", settings.ankiDeck)
+        // nothing chosen: Mizune's own note type and deck are made in Anki once cards are on
+        ankiStep(listOf("Basic", "Japanese sentences"), listOf("Default")) { settings, made ->
+            waitFor { onAllNodesWithText("Mizune made a deck for them in Anki, called Mizune.").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(listOf("createModel Mizune", "createDeck Mizune"), made)
             val target = settings.cardTarget()
-            assertEquals(CardSource.SentenceBold, target.format.fields["SentKanji"])
-            shoot("anki-deck")
+            assertEquals("Mizune", target.deck)
+            assertEquals(CardSource.SentenceBold, target.format.fields["Sentence"])
+            assertTrue(onAllNodesWithText("Note type").fetchSemanticsNodes().isEmpty())
+            shoot("anki-mizune")
         }
-        // a collection without it: the note type is asked for too
-        ankiStep(listOf("Basic", "Vocab"), listOf("Default")) { settings ->
-            assertNull(settings.ankiNoteType)
-            onNodeWithText("Note type").assertExists()
-            onAllNodesWithText("Choose…")[0].performClick()
-            mainClock.advanceTimeBy(300)
-            onNodeWithText("Vocab").performClick()
-            mainClock.advanceTimeBy(300)
-            waitFor { settings.ankiFormat != null }
-            onNodeWithText("Choose…").performClick()
-            mainClock.advanceTimeBy(300)
-            onNodeWithText("Default").performClick()
-            mainClock.advanceTimeBy(300)
-            assertEquals("Default", settings.cardTarget().deck)
-            shoot("anki-note-type")
+        // a collection that has them already: nothing's made
+        ankiStep(listOf("Basic", "Mizune"), listOf("Default", "Mizune")) { _, made ->
+            waitFor { onAllNodesWithText("They go in the Mizune deck.").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(emptyList<String>(), made)
         }
     }
 
-    /** The Anki step against a stand-in AnkiConnect with [noteTypes] and [decks], cards turned on. */
-    private fun ankiStep(noteTypes: List<String>, decks: List<String>, check: ComposeUiTest.(Settings) -> Unit) {
+    @Test
+    fun ankiStepSaysHowToSetAnkiUp() {
         val dir = Files.createTempDirectory("mizune-onboarding-anki").toFile()
         val node = "app/mizune-test-onboarding-anki"
         Preferences.userRoot().node(node).removeNode()
-        val server = fakeAnki(noteTypes, decks)
+        // nothing listens here
+        val port = java.net.ServerSocket(0).use { it.localPort }
         try {
-            val settings = Settings(node).apply { updateAnkiUrl("http://127.0.0.1:${server.address.port}") }
+            val settings = Settings(node).apply { updateAnkiUrl("http://127.0.0.1:$port") }
+            // cards are on from the start, and the question's asked with Anki closed too
+            assertTrue(settings.ankiEnabled)
+            val app = DesktopApp(File(dir, ".data").apply { mkdirs() }, File(dir, ".cache"), settings)
+            runDesktopComposeUiTest(width = 1100, height = 760) {
+                mainClock.autoAdvance = false
+                setContent { DesktopTheme(AppTheme.Celadon) { Onboarding(app, onFinish = {}, start = OnboardingStep.Anki) } }
+                waitFor { onAllNodesWithText("Anki isn't answering").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithText("Make Anki cards").assertExists()
+                onNodeWithText("2055492159").assertExists()
+                onNodeWithText("Open Anki").assertExists()
+                shoot("anki-setup")
+            }
+        } finally {
+            Preferences.userRoot().node(node).removeNode()
+            dir.deleteRecursively()
+        }
+    }
+
+    /**
+     * The Anki step against a stand-in AnkiConnect with [noteTypes] and [decks], cards turned on;
+     * [check] is also given what the step made in Anki.
+     */
+    private fun ankiStep(noteTypes: List<String>, decks: List<String>, check: ComposeUiTest.(Settings, List<String>) -> Unit) {
+        val dir = Files.createTempDirectory("mizune-onboarding-anki").toFile()
+        val node = "app/mizune-test-onboarding-anki"
+        Preferences.userRoot().node(node).removeNode()
+        val made = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val server = fakeAnki(noteTypes.toMutableList(), decks.toMutableList(), made)
+        try {
+            // cards turned off here, to see that nothing's made in Anki until they're on
+            val settings = Settings(node).apply { updateAnkiUrl("http://127.0.0.1:${server.address.port}"); updateAnkiEnabled(false) }
             val app = DesktopApp(File(dir, ".data").apply { mkdirs() }, File(dir, ".cache"), settings)
             runDesktopComposeUiTest(width = 1100, height = 720) {
                 mainClock.autoAdvance = false
                 setContent { DesktopTheme(AppTheme.Celadon) { Onboarding(app, onFinish = {}, start = OnboardingStep.Anki) } }
-                waitFor { onAllNodesWithText("Anki is open and ready").fetchSemanticsNodes().isNotEmpty() }
-                // no deck to pick until cards are on
-                assertTrue(onAllNodesWithText("Deck").fetchSemanticsNodes().isEmpty())
+                // off, the question's there, and nothing's made in Anki
+                waitFor { onAllNodesWithText("Turn them on whenever you like, under Settings › Anki.").fetchSemanticsNodes().isNotEmpty() }
+                mainClock.advanceTimeBy(500)
+                assertEquals(emptyList<String>(), made.toList())
                 settings.updateAnkiEnabled(true)
-                waitFor { onAllNodesWithText("Deck").fetchSemanticsNodes().isNotEmpty() }
-                check(settings)
+                waitFor { onAllNodesWithText("Anki is open and ready").fetchSemanticsNodes().isNotEmpty() }
+                check(settings, made)
             }
         } finally {
             server.stop(0)
@@ -182,21 +202,25 @@ class OnboardingTest {
         shots?.let { ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(it, "onboarding-$name.png")) }
     }
 
-    /** Answers the few AnkiConnect calls the welcome makes. */
-    private fun fakeAnki(noteTypes: List<String>, decks: List<String>): HttpServer {
+    /** Answers the few AnkiConnect calls the welcome makes, noting in [made] what it makes. */
+    private fun fakeAnki(noteTypes: MutableList<String>, decks: MutableList<String>, made: MutableList<String>): HttpServer {
         val fields = mapOf(
             "Japanese sentences" to CardFormats.JapaneseSentencesPlus.fields.keys.toList(),
             "Vocab" to listOf("Word", "Meaning", "Sentence"),
+            "Mizune" to MizuneNoteType.fields,
         )
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
             try {
                 val request = JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8))
-                val result: Any = when (request.getString("action")) {
+                val params = request.optJSONObject("params")
+                val result: Any = when (val action = request.getString("action")) {
                     "version" -> 6
                     "deckNames" -> JSONArray(decks)
                     "modelNames" -> JSONArray(noteTypes)
-                    "modelFieldNames" -> JSONArray(fields[request.getJSONObject("params").getString("modelName")].orEmpty())
+                    "modelFieldNames" -> JSONArray(fields[params.getString("modelName")].orEmpty())
+                    "createModel" -> params.getString("modelName").also { noteTypes += it; made += "$action $it" }
+                    "createDeck" -> params.getString("deck").also { decks += it; made += "$action $it" }
                     else -> JSONObject.NULL
                 }
                 val body = JSONObject().put("result", result).put("error", JSONObject.NULL).toString().toByteArray()

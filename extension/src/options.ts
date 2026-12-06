@@ -1,19 +1,18 @@
 // The options page, drawn as the app's Settings (SettingsScreen.kt): its panes, rows and words,
-// with what the browser adds (where lookups come from, sharing settings with the app). With the
-// app installed, lookups and cards are its own, and the player's settings and keys are too while
-// they're shared. Without it, this is also where the extension's own engine gets its
-// dictionaries and Anki setup.
+// with what the browser adds (whether to use the app). With the app in use, lookups and cards
+// are its own, and the player's settings and keys are too. Without it, this is also where the
+// extension's own engine gets its dictionaries and Anki setup.
 import { bindingName, capLabel } from './content/keys';
 import { h } from './dom';
-import { appVersion, changePlayer as changeSettings, drawTheme, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
+import { appInstalled, appVersion, changePlayer as changeSettings, crossFade, drawTheme, isShared, lookOf, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
 import {
-  ANKI_CONNECTING, AnkiState, askAnki, BUILT_IN, builtInInstalled, CatalogEntry, connectAnki as connect, Dictionary, DOWNLOAD_ORIGINS, downloadZip,
-  engine as askOwnEngine, importDictionary, installBuiltIn, LANGUAGES, SENTENCES_DECK_URL, SENTENCES_SOURCE_URL, themePicker as picker,
+  ANKI_CONNECTING, AnkiState, askAnki, BUILT_IN, builtInInstalled, CatalogEntry, connectAnki as connect, Dictionary, DOWNLOAD_ORIGINS,
+  engine as askOwnEngine, importDictionary, LANGUAGES, themePicker as picker,
 } from './setup';
-import { api, DEFAULT_SETTINGS, loadSettings, saveSettings, Settings } from './shared';
-import { siteLogo, WATCH_SITES } from './sites';
+import { followInstalls, Installs, requestBuiltIn, requestInstalls, underWay } from './installs';
+import { ANKICONNECT_CODE, api, DEFAULT_SETTINGS, loadSettings, MIZUNE_DECK, MIZUNE_NOTE_TYPE, QuietHelp, quietHelp, saveSettings, Settings, showAllHelp } from './shared';
 import { setUsageOn, USAGE_DETAIL, usageOn } from './usage';
-import { PEEKS, Preview, preview } from './previews';
+import { AppCard, PEEKS, Preview, preview } from './previews';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -26,7 +25,11 @@ let settings: Settings;
 let pane: Pane = paneNamed(decodeURIComponent(location.hash.slice(1))) ?? 'General';
 /** The app's version while it answers lookups; undefined while the extension's own engine does. */
 let app: string | undefined;
+/** The app's version while it's on this computer and switched off here; undefined otherwise. */
+let installed: string | undefined;
 let checked = false;
+/** Use the Mizune app was just switched, and the app or the extension's own engine hasn't answered yet. */
+let switching = false;
 /** Whether the anonymous usage counts are on (usage.ts). */
 let counting = false;
 
@@ -56,13 +59,14 @@ async function changePlayer(change: Partial<PlayerSettings>) {
 }
 
 systemDark.addEventListener('change', () => read && drawTheme(read));
-// the toolbar's popup opens a pane by its name
+// a pane's opened by its name: the player's prompts ask for one
 addEventListener('hashchange', () => {
   const asked = paneNamed(decodeURIComponent(location.hash.slice(1)));
   if (!asked || asked === pane) return;
   pane = asked;
   document.querySelector('.scroll')!.scrollTop = 0;
   render();
+  if (pane === 'Anki' && app !== undefined) void askAppCard();
 });
 
 // ---- the design's parts ------------------------------------------------------------------------
@@ -73,6 +77,9 @@ function append(parent: HTMLElement, children: Child[]): HTMLElement {
   for (const child of children) if (child) parent.append(child);
   return parent;
 }
+
+/** Beside the name of a section whose settings are the app's too, while they're shared: a change in either shows in both. */
+const sharedNote = () => (isShared(app) ? 'Shared with the Mizune app' : null);
 
 function section(title: string, note: string | null, ...children: Child[]): HTMLElement {
   const label = h('div', 'label');
@@ -218,6 +225,7 @@ function openPane(p: Pane) {
   history.replaceState(null, '', `#${p}`);
   document.querySelector('.scroll')!.scrollTop = 0;
   render();
+  if (p === 'Anki' && app !== undefined) void askAppCard();
 }
 
 $('about').addEventListener('click', () => openPane('About'));
@@ -283,7 +291,7 @@ function render() {
   // and beside it, how its settings look
   shownPreview?.stop?.();
   shownPreview = preview({
-    pane, settings, player, app, dictionaries, anki, fill, rounded,
+    pane, settings, player, app, dictionaries, anki, appCard, appAnimated: !!read?.animated, fill, rounded,
     actions: ACTIONS, fixed: FIXED.filter((f) => f.caps.length),
   });
   const side = $('preview');
@@ -383,43 +391,29 @@ function carryOver(before: Map<string, Looks>, entering: boolean) {
 // General ----------------------------------------------------------------------------------------
 
 function general(): Child[] {
-  const sources = ['The Mizune app', 'The extension'];
-  const source = !checked ? waiting('Finding Mizune…')
-    : app !== undefined ? `Mizune ${app} looks words up and makes the cards`
-    : settings.engine === 'browser' ? 'The extension’s own dictionaries, and Anki through AnkiConnect'
-    : 'Mizune isn’t installed, so the extension’s own dictionaries, and Anki through AnkiConnect';
+  const title = 'Use the Mizune app';
+  const using = settings.engine !== 'browser';
+  const version = app ?? installed;
+  const useApp = !checked ? row(title, waiting('Finding Mizune…'))
+    : version === undefined && !switching
+      ? row(title, 'Mizune isn’t installed, so the extension keeps its own dictionaries, Anki settings and look')
+    : toggleRow(
+      title,
+      using
+        ? `${version ? `Mizune ${version}` : 'Mizune'} is installed. Its dictionaries, Anki settings, look and keys are used here too`
+        : 'The extension keeps its own dictionaries, Anki settings and look',
+      using,
+      setEngine,
+    );
   const peekKey = player.keys.Peek?.[0];
   const peekOptions = [['', 'Off'], ...LANGUAGES];
   const peek = peekOptions.find(([code]) => code === player.peekLanguage)?.[1] ?? player.peekLanguage;
   return [
-    section('Lookups', null,
-      card(
-        row('Lookups and cards', source,
-          select(sources[settings.engine === 'browser' ? 1 : 0], sources, (i) => setEngine(i === 1 ? 'browser' : 'auto'), 150)),
-        app !== undefined && toggleRow(
-          'Share settings with the app',
-          'The player’s settings and keys are the app’s, changed here or in it. Off, the extension keeps its own',
-          settings.syncWithApp,
-          async (on) => {
-            settings = await saveSettings({ syncWithApp: on });
-            api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {});
-            await loadPlayer();
-            render();
-          },
-        ),
-      ),
+    section('App', null,
+      card(useApp),
       syncError && below(syncError, true),
     ),
-    section('Sites', 'Shortcuts in the toolbar’s button',
-      card(...WATCH_SITES.map((site) => {
-        const line = toggleRow(site.name, site.note, settings.sites.includes(site.id), async (on) => {
-          settings = await saveSettings({ sites: WATCH_SITES.map((s) => s.id).filter((id) => (id === site.id ? on : settings.sites.includes(id))) });
-          render();
-        });
-        line.prepend(siteLogo(site));
-        return line;
-      }))),
-    section('Languages', null,
+    section('Languages', sharedNote(),
       card(row('Peek language',
         peekKey ? ['Hold', keycap(capLabel(peekKey)), 'to show subtitles in this language'] : 'Hold the line to show subtitles in this language',
         select(peek, peekOptions.map(([, name]) => name), (i) => changePlayer({ peekLanguage: peekOptions[i][0] }), 150))),
@@ -435,21 +429,42 @@ function general(): Child[] {
   ];
 }
 
-async function setEngine(engine: Settings['engine']) {
-  settings = await saveSettings({ engine });
+/**
+ * Use the Mizune app, switched. The switch and its words change at once; the rest follows when
+ * the app, or the extension's own engine (which takes a moment to start), has answered.
+ */
+async function setEngine(on: boolean) {
+  switching = true;
+  settings = await saveSettings({ engine: on ? 'auto' : 'browser' });
   api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {});
+  render();
   await findEngine();
 }
 
+/** Counts the looks for the app: an earlier one's answer, come late, doesn't undo a later one's. */
+let finds = 0;
+
 /** Whether the app answers lookups, and with it, whose settings these are. */
 async function findEngine() {
-  app = await appVersion();
+  const find = ++finds;
+  const version = await appVersion();
+  // (switched off here, the app may still be on this computer, to switch back to)
+  const there = version === undefined && settings.engine === 'browser' ? await appInstalled() : undefined;
+  if (find !== finds) return;
+  app = version;
+  installed = there;
   checked = true;
+  switching = false;
+  // (whose settings these are may have changed, and the look with it)
+  const before = read;
   await loadPlayer();
-  render();
+  if (find !== finds) return;
+  crossFade(!!before && lookOf(before) !== lookOf(read), render);
+  if (app !== undefined) void askAppCard();
   if (app === undefined) {
     await loadDictionaries();
-    if (settings.anki) await connectAnki();
+    // with cards off too, for the preview: Anki's note type, or Mizune's own while Anki's away
+    await connectAnki();
     // last: while a dictionary goes in, the engine answers nothing else
     installMissingBuiltIn();
   }
@@ -465,6 +480,15 @@ let catalog: CatalogEntry[] = [];
 /** What's being downloaded or imported, and how far along, while something is. */
 let importing: { text: string; fraction?: number } | null = null;
 let importError: string | null = null;
+/**
+ * The dictionaries being downloaded and put in by the installer (installs.ts), which runs beside
+ * the engine: asked for here or on the welcome page, and going in whether or not either's open.
+ */
+let installs: Installs = {};
+/** What's on the strip is the installer's, not a file being imported here. */
+let installerShown = false;
+/** Why the last of the installer's didn't go in. */
+let installError: string | null = null;
 
 async function loadDictionaries(reply?: any) {
   const list = reply?.type === 'dictionaries' ? reply : await engine({ type: 'dictionaries' });
@@ -515,26 +539,57 @@ function dictionariesPane(): Child[] {
   return [
     section('Installed dictionaries', 'Looked up in order, top first',
       append(card(...rows), [rows.length ? h('div', 'divider') : null, strip]),
-      importError && below(importError, true)),
+      (importError ?? installError) && below((importError ?? installError)!, true)),
     catalog.length > 0 && section('Download', null,
-      card(...catalog.map((entry) => row(
-        entry.name + (entry.recommended ? ' · recommended' : ''),
-        `${entry.description} About ${entry.megabytes} MB.`,
-        smallButton(entry.installed == null ? 'Download' : 'Download again', () => download(entry)),
-      )))),
+      card(...catalog.map((entry) => {
+        const now = installs[entry.name];
+        return row(
+          entry.name + (entry.recommended ? ' · recommended' : ''),
+          `${entry.description} About ${entry.megabytes} MB.`,
+          underWay(now)
+            ? h('span', 'queued', now!.state === 'queued' ? 'Waiting its turn…' : now!.state === 'downloading' ? 'Downloading…' : 'Setting up…')
+            : smallButton(entry.installed == null ? 'Download' : 'Download again', () => download(entry)),
+        );
+      }))),
   ];
 }
 
+/** Asks the installer for [entry]: it waits its turn behind any already asked for. */
 async function download(entry: CatalogEntry) {
-  if (importing) return;
   // asked for here, before anything is awaited, while the click still counts
   const allowed = await api.permissions.request({ origins: DOWNLOAD_ORIGINS });
   if (!allowed) return failImport(`Mizune needs to reach GitHub to download ${entry.name}`);
-  try {
-    await importZip(`${entry.name}.zip`, await downloadZip(entry, progress));
-  } catch (e) {
-    failImport(`Couldn’t download ${entry.name}: ${(e as Error).message}`);
+  installError = null;
+  await requestInstalls([entry]);
+}
+
+/** What the installer says: the one going in shows on the strip, and the list's read again as each lands. */
+function heardInstalls(said: Installs) {
+  const before = installs;
+  installs = said;
+  const kinds = (all: Installs) => Object.entries(all).map(([name, i]) => `${name}:${i.state}`).join();
+  const landed = Object.keys(said).some((name) => said[name].state === 'done' && underWay(before[name]));
+  for (const [name, i] of Object.entries(said)) {
+    if (i.state === 'failed' && underWay(before[name])) installError = `Couldn’t ${name === BUILT_IN.name ? 'set up' : 'download'} ${name}: ${i.message}`;
   }
+  const going = Object.entries(said).find(([, i]) => i.state === 'downloading' || i.state === 'importing')
+    ?? Object.entries(said).find(([, i]) => i.state === 'queued');
+  if (going) {
+    const [name, i] = going;
+    installerShown = true;
+    const verb = name === BUILT_IN.name ? 'Setting up' : 'Importing';
+    importing = i.state === 'importing' ? { text: `${verb} ${name}…${i.terms ? ` ${count(i.terms)} terms` : ''}` }
+      : i.state === 'downloading' ? { text: `Downloading ${name}…${i.bytes ? ` ${(i.bytes / 1e6).toFixed(1)} MB` : ''}`, fraction: i.fraction }
+      : { text: `Downloading ${name}…` };
+  } else if (installerShown) {
+    installerShown = false;
+    importing = null;
+  }
+  // The numbers change many times a second, and only the strip's drawn for those. The page is
+  // drawn again when one starts, lands or fails, and only on the pane that shows them: drawing
+  // it starts its preview again.
+  if (pane === 'Dictionaries' && (kinds(before) !== kinds(said) || !drawStrip() && going)) render();
+  if (landed) void loadDictionaries();
 }
 
 async function importZip(name: string, data: ArrayBuffer) {
@@ -549,23 +604,35 @@ async function importZip(name: string, data: ArrayBuffer) {
   await loadDictionaries(reply);
 }
 
-/** The built-in JMdict, when it hasn't gone in yet (the welcome page puts it in first). */
+/** The built-in JMdict, when it hasn't gone in yet (the welcome page asks for it first). */
 async function installMissingBuiltIn() {
-  if (importing || await builtInInstalled()) return;
-  progress(`Setting up ${BUILT_IN.name}…`);
-  try {
-    const reply = await installBuiltIn((terms) => progress(`Setting up ${BUILT_IN.name}… ${count(terms)} terms`));
-    importing = null;
-    await loadDictionaries(reply ?? undefined);
-  } catch (e) {
-    failImport(`Couldn’t set up ${BUILT_IN.name}: ${(e as Error).message}`);
-  }
+  if (!(await builtInInstalled())) await requestBuiltIn();
 }
 
+/**
+ * How a download or an import is going. Only the line that says so is drawn again: the page is
+ * drawn whole just as it starts, since drawing it starts its preview again, and this comes many
+ * times a second.
+ */
 function progress(text: string, fraction?: number) {
+  const starting = !importing || importError != null;
   importing = { text, fraction };
   importError = null;
-  render();
+  // (no other pane shows it)
+  if (pane !== 'Dictionaries') return;
+  if (starting || !drawStrip()) render();
+}
+
+/** The strip's words and bar as they are now, where they stand. False if there's no strip drawn to change. */
+function drawStrip(): boolean {
+  const strip = $('content').querySelector<HTMLElement>('.strip');
+  const status = strip?.querySelector<HTMLElement>('.status');
+  const track = strip?.querySelector<HTMLElement>('.bar');
+  if (!importing || !status || !track) return false;
+  status.textContent = importing.text;
+  track.classList.toggle('unknown', importing.fraction == null);
+  track.querySelector('i')!.style.width = importing.fraction == null ? '' : `${Math.round(importing.fraction * 1000) / 10}%`;
+  return true;
 }
 
 function failImport(message: string) {
@@ -584,7 +651,7 @@ $<HTMLInputElement>('zip').addEventListener('change', async () => {
 
 function playback(): Child[] {
   return [
-    section('Playback', null, card(
+    section('Playback', sharedNote(), card(
       toggleRow('Stop at the end of each line', 'Pauses after every subtitle so you can read it', player.autoPause, (on) => changePlayer({ autoPause: on })),
       toggleRow('Pause when you look up a word', null, player.pauseOnLookup, (on) => changePlayer({ pauseOnLookup: on })),
       toggleRow('Copy each line to the clipboard', null, player.copyLines, (on) => changePlayer({ copyLines: on })),
@@ -607,7 +674,7 @@ async function changeView(change: { fill?: boolean; rounded?: boolean }) {
 
 function appearance(): Child[] {
   return [
-    section('Theme', null, card(themePicker())),
+    section('Theme', sharedNote(), card(themePicker())),
     section('Video', null, card(
       toggleRow('Fill the video area', 'Crops the edges instead of letterboxing', fill, async (on) => {
         fill = on;
@@ -620,7 +687,7 @@ function appearance(): Child[] {
         render();
       }),
     )),
-    section('Subtitles', null, append(h('div', 'card'), subtitleSize())),
+    section('Subtitles', sharedNote(), append(h('div', 'card'), subtitleSize())),
   ];
 }
 
@@ -660,6 +727,21 @@ function subtitleSize(): HTMLElement[] {
 
 let anki: AnkiState | null = null;
 
+/** With the app in use: how it makes a card, for the preview. */
+let appCard: AppCard | 'unknown' | null = null;
+
+/** Asks the app how its card looks: as it's found, and each time the Anki pane's opened, as Anki may have been opened since. */
+async function askAppCard() {
+  const find = finds;
+  const reply = await api.runtime.sendMessage({ type: 'host', message: { type: 'cardLook', translation: PEEKS[read?.player.peekLanguage ?? ''] ?? '' } }).catch(() => null);
+  if (find !== finds || app === undefined) return;
+  // (an app from before it could say answers that it doesn't know the question)
+  const next: AppCard | 'unknown' = reply?.type === 'cardLook' ? reply : 'unknown';
+  const same = JSON.stringify(next) === JSON.stringify(appCard);
+  appCard = next;
+  if (!same && pane === 'Anki') render();
+}
+
 /** Asks AnkiConnect for the collection again; [quietly], what's shown stays until it answers. */
 async function connectAnki(quietly = false) {
   if (!quietly || !anki?.connected) {
@@ -667,11 +749,6 @@ async function connectAnki(quietly = false) {
     render();
   }
   anki = await connect(settings, PEEKS[settings.peekLanguage] ?? '');
-  // the first time, a known note type if the collection has one, as the app does
-  if (anki.connected && !settings.noteType && anki.pick) {
-    settings = await saveSettings({ noteType: anki.pick });
-    anki = await connect(settings, PEEKS[settings.peekLanguage] ?? '');
-  }
   await keepFormat();
   render();
 }
@@ -708,30 +785,28 @@ async function changeAnki(change: Partial<Settings>, reconnect: boolean | 'quiet
   else render();
 }
 
-/** Under the cards: the note type they're set up for, and where to get it. */
-function noteTypeSource(inCollection: boolean): HTMLElement {
-  const link = (text: string, url: string) => {
-    const a = h('a', undefined, text);
-    a.href = url;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    return a;
-  };
-  const text = below(inCollection
-    ? 'Cards are set up for Japanese sentences, the mpvacious note type.'
-    : 'Cards are set up for Japanese sentences, the mpvacious note type, which isn’t in your collection.');
-  text.append(' Get it with the ', link('example deck on AnkiWeb', SENTENCES_DECK_URL), ' (importing the deck adds the note type), or from ',
-    link('its source', SENTENCES_SOURCE_URL), '.');
-  return text;
-}
-
 const seconds = (value: number) => `${value} s`;
+
+/** The card dialogs hidden with "Don't show this again". */
+let quiet: QuietHelp[] = [];
+
+/** The hidden card dialogs back, while any are. */
+function helpSection(): Child {
+  if (!quiet.length) return null;
+  const which = quiet.length === 1 ? 'one of the dialogs' : `${quiet.length} of the dialogs`;
+  return section('Help with cards', null, card(row('Card help', `You’ve hidden ${which} that explain what a card needs`,
+    smallButton('Show them again', async () => {
+      await showAllHelp();
+      quiet = [];
+      render();
+    }))));
+}
 
 function ankiPane(): Child[] {
   if (app !== undefined) {
     return [section('Anki cards', null,
       card(row('From the Mizune app', 'Cards are made by the app, with its own Anki settings. Change them in its settings'))),
-    ];
+    helpSection()];
   }
   const on = settings.anki;
   const failed = on && anki && !anki.connected && anki.status !== 'Connecting…';
@@ -746,23 +821,25 @@ function ankiPane(): Child[] {
           anki?.refused && smallButton('Allow in Anki', allowInAnki),
           smallButton('Retry', connectAnki)),
       ),
-      failed && !anki!.refused && below('Cards are added through Anki, so it has to be open, with the AnkiConnect add-on (code 2055492159, under Tools › Add-ons › Get Add-ons).'),
+      failed && !anki!.refused && below(`Cards are added through Anki, so it has to be open, with the AnkiConnect add-on (code ${ANKICONNECT_CODE}, under Tools › Add-ons › Get Add-ons).`),
     ),
   ];
-  if (!on || !anki?.connected) return out;
-  const { decks, noteTypes } = anki;
+  if (!on || !anki?.connected) return [...out, helpSection()];
+  // Mizune's own are offered before they're in Anki; choosing one makes it there
+  const decks = [...new Set([...anki.decks, MIZUNE_DECK])];
+  const noteTypes = [...new Set([...anki.noteTypes, MIZUNE_NOTE_TYPE])];
   out.push(
     section('Cards', null, card(
-      row('Note type', null, select(settings.noteType || 'Choose…', noteTypes, (i) => {
+      row('Note type', null, select(settings.noteType || MIZUNE_NOTE_TYPE, noteTypes, (i) => {
         // the old note type's fields go until the new one's come
         anki = { ...anki!, fields: null, format: null, suggested: null };
         changeAnki({ noteType: noteTypes[i] }, 'quietly');
-      }, 220, !settings.noteType)),
-      row('Deck', null, select(settings.deck || 'Choose…', decks, (i) => changeAnki({ deck: decks[i] }), 220, !settings.deck)),
+      }, 220)),
+      row('Deck', null, select(settings.deck || MIZUNE_DECK, decks, (i) => changeAnki({ deck: decks[i] }, !anki!.decks.includes(decks[i]) && 'quietly'), 220)),
       row('Tags', 'Separated by spaces', textInput('tags', settings.tags, (tags) => changeAnki({ tags: tags.trim() }), 220)),
       toggleRow('Warn about duplicates', 'Ask before adding a card the deck already has. Off, it’s added again',
         settings.warnDuplicates, (warn) => changeAnki({ warnDuplicates: warn })),
-    ), noteTypeSource(!!anki.pick)),
+    ), below('Mizune makes its own deck and note type in Anki for cards, unless you choose others. Japanese sentences, Lapis, JP Mining Note and Senren are known field by field too.')),
   );
   // what goes into each of the note type's fields, as in the app
   const { fields, format, suggested } = anki;
@@ -793,7 +870,7 @@ function ankiPane(): Child[] {
         select(`${settings.imageHeight} px`, HEIGHTS.map((px) => `${px} px`), (i) => changeAnki({ imageHeight: HEIGHTS[i] }), 100)),
     )),
   );
-  return out;
+  return [...out, helpSection()];
 }
 
 const PADDINGS = [0, 0.15, 0.3, 0.5, 0.75];
@@ -867,7 +944,7 @@ function keyboard(): Child[] {
         tutorialSeen = false;
         render();
       })))),
-    section('In the player', null,
+    section('In the player', sharedNote(),
       card(...ACTIONS.map(({ name, label: text, note }) => {
         const message = said?.action === name ? said.text : null;
         const keys = player.keys[name] ?? [];
@@ -1047,9 +1124,11 @@ async function start() {
   $('version').textContent = `Version ${api.runtime.getManifest().version}`;
   const stored = (await api.storage.local.get(['tutorialSeen', 'view'])) as { tutorialSeen?: boolean; view?: { fill?: boolean; rounded?: boolean } };
   tutorialSeen = !!stored.tutorialSeen;
+  quiet = await quietHelp();
   fill = !!stored.view?.fill;
   rounded = !!stored.view?.rounded;
   render();
+  followInstalls(heardInstalls);
   await findEngine();
 }
 

@@ -30,6 +30,7 @@ import app.mizune.anki.AnkiDroid
 import app.mizune.anki.CardFormat
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardSource
+import app.mizune.anki.MizuneNoteType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -65,13 +66,10 @@ fun AnkiSettings(app: App) {
         collection = withContext(Dispatchers.IO) {
             runCatching {
                 val anki = AnkiDroid(context)
+                // Mizune's own note type and deck, when they're the ones chosen and AnkiDroid hasn't got them
+                runCatching { MizuneNoteType.ensure(anki, noteType, deck) }
                 AnkiCollection(anki.noteTypes(), anki.decks())
             }
-        }
-        // first time: the note type of a format known field by field, if the collection has one
-        val noteTypes = collection?.getOrNull()?.noteTypes.orEmpty()
-        if (noteType == null) {
-            CardFormats.pick(noteTypes)?.let { noteType = it; prefs.ankiNoteType = it }
         }
     }
 
@@ -94,14 +92,24 @@ fun AnkiSettings(app: App) {
         return
     }
 
-    ChoiceRow("Note type", noteType, connected.noteTypes) { noteType = it; prefs.ankiNoteType = it }
-    NoteTypeSource(
-        if (CardFormats.pick(connected.noteTypes) != null) "Cards are set up for Japanese sentences, the mpvacious note type."
-        else "Cards are set up for Japanese sentences, the mpvacious note type, which isn't in AnkiDroid yet.",
-        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+    // Mizune's own are offered before they're in AnkiDroid; choosing one makes it there
+    ChoiceRow("Note type", noteType, (connected.noteTypes + MizuneNoteType.NAME).distinct()) {
+        noteType = it
+        prefs.ankiNoteType = it
+        if (it !in connected.noteTypes) refresh++
+    }
+    Text(
+        "Mizune makes its own deck and note type in AnkiDroid for cards, unless you choose others.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
     )
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-    ChoiceRow("Deck", deck, connected.decks) { deck = it; prefs.ankiDeck = it }
+    ChoiceRow("Deck", deck, (connected.decks + MizuneNoteType.DECK).distinct()) {
+        deck = it
+        prefs.ankiDeck = it
+        if (it !in connected.decks) refresh++
+    }
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
     var tags by remember { mutableStateOf(prefs.ankiTags) }
     SettingRow("Tags", "Separated by spaces.") {
@@ -116,10 +124,12 @@ fun AnkiSettings(app: App) {
     // the chosen note type's fields, in AnkiDroid's order, with a source for every one of them
     var format by remember { mutableStateOf<CardFormat?>(null) }
     var fields by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(noteType) {
-        val name = noteType ?: return@LaunchedEffect
+    // once AnkiDroid's answered, so Mizune's own note type has been made if it's the one chosen
+    LaunchedEffect(noteType, connected) {
+        if (connected == null) return@LaunchedEffect
+        val name = noteType
         val names = withContext(Dispatchers.IO) { runCatching { AnkiDroid(context).fieldNames(name) }.getOrNull() }
-            ?: return@LaunchedEffect
+            ?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
         format = prefs.fillCardFormat(name, names)
         fields = names
     }

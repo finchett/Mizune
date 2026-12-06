@@ -20,9 +20,16 @@ data class CardTemplate(val name: String, val front: String, val back: String)
 
 open class AnkiException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+/** Nothing answers at Anki's address: Anki isn't running, or it hasn't AnkiConnect. */
+class AnkiUnreachable(cause: Throwable? = null) : AnkiException("Anki isn't running, or AnkiConnect isn't installed", cause)
+
+/** AnkiConnect turns this browser away until it's allowed in, in Anki ([AnkiConnect.requestPermission]). */
+class AnkiNotAllowed : AnkiException("Anki hasn't allowed this browser yet")
+
 /**
  * Sends a request to AnkiConnect and returns its reply. Each platform has its own way of
- * making the request; it reports a refused connection as [AnkiException].
+ * making the request; it reports a refused connection as [AnkiUnreachable], AnkiConnect's
+ * 403 as [AnkiNotAllowed], and anything else as [AnkiException].
  */
 fun interface AnkiTransport {
     fun post(url: String, body: String): String
@@ -52,6 +59,15 @@ class AnkiConnect(
     override fun decks(): List<String> = strings(call("deckNames"))
 
     override fun noteTypes(): List<String> = strings(call("modelNames"))
+
+    override fun createNoteType(name: String, fields: List<String>, css: String, templates: List<CardTemplate>) {
+        val cards = templates.map { mapOf("Name" to it.name, "Front" to it.front, "Back" to it.back) }
+        call("createModel", jsonOf("modelName" to name, "inOrderFields" to fields, "css" to css, "isCloze" to false, "cardTemplates" to cards))
+    }
+
+    override fun createDeck(name: String) {
+        call("createDeck", jsonOf("deck" to name))
+    }
 
     override fun fieldNames(noteType: String): List<String> =
         strings(call("modelFieldNames", jsonOf("modelName" to noteType)))
@@ -103,6 +119,10 @@ class AnkiConnect(
         val query = AnkiBackend.quote("deck:$deck") + " " + AnkiBackend.quote("$field:$value")
         val array = call("findNotes", jsonOf("query" to query)) as? JsonArray ?: return emptyList()
         return array.mapNotNull { it.long() }
+    }
+
+    override fun updateFields(noteId: Long, fields: Map<String, String>) {
+        call("updateNoteFields", jsonOf("note" to mapOf("id" to noteId, "fields" to fields)))
     }
 
     override fun deleteNotes(ids: List<Long>) {

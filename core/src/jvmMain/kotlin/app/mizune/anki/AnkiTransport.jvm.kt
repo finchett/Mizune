@@ -15,9 +15,10 @@ actual fun defaultAnkiTransport(): AnkiTransport = AnkiTransport { url, body ->
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         connection.outputStream.use { it.write(body.toByteArray()) }
+        if (connection.responseCode == 403) throw AnkiNotAllowed()
         connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
     } catch (e: ConnectException) {
-        throw AnkiException("Anki isn't running, or AnkiConnect isn't installed", e)
+        throw AnkiUnreachable(e)
     } catch (e: IOException) {
         throw AnkiException("Couldn't reach Anki: ${e.message}", e)
     } catch (e: IllegalArgumentException) {

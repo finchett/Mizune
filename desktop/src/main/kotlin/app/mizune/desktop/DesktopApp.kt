@@ -39,6 +39,7 @@ class DesktopApp(
         mediaDir = File(cacheDir, "anki"),
         logError = ::logError,
         asksAboutDuplicates = true,
+        startAnki = AnkiLauncher::open,
     )
     /** Where the settings' card preview puts a card's pages and Anki's media for the system's web engine. */
     internal val cardPreviewDir = File(cacheDir, "card-preview")
@@ -80,7 +81,7 @@ class DesktopApp(
         }
     }
 
-    /** One import at a time: the bundled JMdict on first launch, then whatever onboarding picked. */
+    /** One import at a time: the bundled JMdict on first launch, then whatever's downloaded. */
     private val imports = Any()
 
     /** Where each dictionary [installFromCatalog] was asked for has got to. */
@@ -97,7 +98,8 @@ class DesktopApp(
 
     /** Downloads and imports [entries] one after another in the background, skipping any already under way. */
     fun installFromCatalog(entries: List<DictionaryCatalog.Entry>) {
-        val todo = entries.filter { val state = _catalogInstalls.value[it.id]; state == null || state is CatalogInstall.Failed }
+        // (one that's in may be asked for again, having been removed since)
+        val todo = entries.filter { val state = _catalogInstalls.value[it.id]; state == null || state is CatalogInstall.Failed || state == CatalogInstall.Done }
         if (todo.isEmpty()) return
         _catalogInstalls.update { it + todo.map { entry -> entry.id to CatalogInstall.Queued } }
         Thread({ todo.forEach(::install) }, "dictionary-install").apply { isDaemon = true }.start()
@@ -107,6 +109,8 @@ class DesktopApp(
         fun status(state: CatalogInstall) = _catalogInstalls.update { it + (entry.id to state) }
         val zip = File(cacheDir, "dictionaries/${entry.id}.zip")
         try {
+            // (in already: asked for twice, the second as the first landed)
+            if (DictionaryCatalog.installed(entry, database.dictionaries()) != null) return status(CatalogInstall.Done)
             DictionaryCatalog.download(entry, zip) { status(CatalogInstall.Downloading(it)) }
             status(CatalogInstall.Queued)
             synchronized(imports) {
@@ -119,6 +123,7 @@ class DesktopApp(
                         .forEach { database.setEnabled(it.id, false) }
                 }
             }
+            if (entry == DictionaryCatalog.JPDB) settings.frequencyListLanded()
             status(CatalogInstall.Done)
         } catch (e: Exception) {
             logError("install ${entry.id}", e)
@@ -128,9 +133,21 @@ class DesktopApp(
         }
     }
 
-    /** Removes interrupted imports and installs bundled dictionaries not yet installed. Slow; call off the UI thread. */
+    /**
+     * On a new install the frequency list is downloaded by itself, as nothing lets it be bundled:
+     * asked for at each start until it's in. It downloads while the bundled JMdict goes in, and goes in after it.
+     */
+    private fun fetchFrequencyList() {
+        if (!settings.onboarded) settings.wantFrequencyList()
+        if (!settings.frequencyListWanted) return
+        if (DictionaryCatalog.installed(DictionaryCatalog.JPDB, database.dictionaries()) != null) settings.frequencyListLanded()
+        else installFromCatalog(listOf(DictionaryCatalog.JPDB))
+    }
+
+    /** Removes interrupted imports, installs bundled dictionaries not yet installed, and sends for the frequency list on a new install. Slow; call off the UI thread. */
     fun prepareDictionaries() = synchronized(imports) {
         database.deleteIncomplete()
+        fetchFrequencyList()
         for (name in BUNDLED) {
             if (settings.isBundledInstalled(name)) continue
             val label = name.removeSuffix(".zip").replace('_', ' ')

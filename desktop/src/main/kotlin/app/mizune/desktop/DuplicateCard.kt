@@ -36,7 +36,7 @@ fun DuplicateCardDialog(app: DesktopApp) {
             Column(Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) {
                 Text("You already have this", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
                 Text(
-                    (if (deck != null) "“$deck”" else "Your deck") + " has a card for ${word.entry.expression} in this line.",
+                    "“$deck” has a card for ${word.entry.expression} in this line.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),

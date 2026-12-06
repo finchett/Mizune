@@ -9,15 +9,13 @@ import app.mizune.anki.CardSource
 import app.mizune.anki.CardMedia
 import app.mizune.anki.CardTarget
 import app.mizune.anki.MinedWord
+import app.mizune.anki.MizuneNoteType
 import app.mizune.anki.OggOpus
 import app.mizune.anki.Picture
 import app.mizune.boolean
-import app.mizune.dictionary.Definition
 import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryDatabase
-import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.SqliteWasmSql
-import app.mizune.dictionary.TermEntry
 import app.mizune.dictionary.YomitanImporter
 import app.mizune.dictionary.ZipBytes
 import app.mizune.jsonOf
@@ -56,8 +54,10 @@ class LocalEngine(db: dynamic) {
         override fun anki(): AnkiBackend = AnkiConnect(settings.string("ankiUrl").ifEmpty { AnkiConnect.DEFAULT_URL })
 
         override fun cardTarget(): CardTarget {
-            val noteType = settings.string("noteType").ifEmpty { throw AnkiException("Choose a note type in Mizune's options") }
-            val deck = settings.string("deck").ifEmpty { throw AnkiException("Choose a deck in Mizune's options") }
+            val noteType = settings.string("noteType").ifEmpty { MizuneNoteType.NAME }
+            val deck = settings.string("deck").ifEmpty { MizuneNoteType.DECK }
+            // Mizune's own, made in Anki the first time they're needed
+            MizuneNoteType.ensure(anki(), noteType, deck)
             val format = cardFormat(settings, noteType, anki().fieldNames(noteType))
             val tags = settings.string("tags", "mizune").split(' ', '　').filter { it.isNotBlank() }
             return CardTarget(format, deck, tags, allowDuplicates = settings["warnDuplicates"].boolean() == false)
@@ -114,7 +114,14 @@ class LocalEngine(db: dynamic) {
                 database.delete(message["id"].long() ?: 0)
                 dictionaries()
             }
-            "anki" -> anki(BrowserSetup(settings).anki() as AnkiConnect, settings, message.string("noteType"), message.string("translation"))
+            "anki" -> try {
+                anki(BrowserSetup(settings).anki() as AnkiConnect, settings, message.string("noteType"), message.string("translation"))
+            } catch (e: AnkiException) {
+                // Anki can't say how the card looks; Mizune's own note type is known without it
+                val failure = ExtensionEngine.failure(e.message ?: "Couldn't reach Anki")
+                if (message.string("noteType").ifEmpty { MizuneNoteType.NAME } != MizuneNoteType.NAME) failure
+                else JsonObject(failure + jsonOf("look" to mizuneLook(message.string("translation"))))
+            }
             "ankiPermission" -> jsonOf("type" to "ankiPermission", "granted" to (BrowserSetup(settings).anki() as AnkiConnect).requestPermission())
             else -> null
         }
@@ -142,50 +149,44 @@ class LocalEngine(db: dynamic) {
     }
 
     /**
-     * Anki's decks and note types, the note type to start with if none's chosen, and [noteType]'s
-     * fields with what fills each, for the options page.
+     * Anki's decks and note types, and the chosen note type's fields with what fills each, for the
+     * options page. With cards on, Mizune's own note type and deck are made first if they're chosen
+     * and missing.
      */
-    private fun anki(anki: AnkiConnect, settings: JsonObject, noteType: String, translation: String): JsonObject {
+    private fun anki(anki: AnkiConnect, settings: JsonObject, chosen: String, translation: String): JsonObject {
+        val noteType = chosen.ifEmpty { MizuneNoteType.NAME }
+        if (settings["anki"].boolean() == true) MizuneNoteType.ensure(anki, noteType, settings.string("deck").ifEmpty { MizuneNoteType.DECK })
         val noteTypes = anki.noteTypes()
-        val fields = noteType.ifEmpty { null }?.let { anki.fieldNames(it) }
+        val fields = noteType.takeIf { it in noteTypes }?.let { anki.fieldNames(it) }
         val format = fields?.let { cardFormat(settings, noteType, it) }
         return jsonOf(
             "type" to "anki",
             "version" to anki.version(),
             "decks" to anki.decks(),
             "noteTypes" to noteTypes,
-            "pick" to CardFormats.pick(noteTypes),
             "fields" to fields,
             "format" to format?.fields?.mapValues { it.value.name },
             "preset" to fields?.let { names -> CardFormats.known(names) != null },
             "suggested" to fields?.let { names -> CardFormats.forNoteType(noteType, names).fields.mapValues { it.value.name } },
             "sources" to CardSource.entries.map { mapOf("name" to it.name, "label" to it.label) },
-            "look" to format?.let { look(anki, it, translation) },
+            // Mizune's own note type looks as it will before it's made in Anki
+            "look" to (format?.let { look(anki, it, translation) } ?: mizuneLook(translation).takeIf { noteType == MizuneNoteType.NAME }),
         )
     }
 
     /**
      * How a card of [format] looks, for the options' preview: the note type's own templates and
-     * CSS, and its fields filled as a card's would be, from a word looked up in the dictionaries
-     * there are (or a stand-in), with [SAMPLE_AUDIO] and [SAMPLE_IMAGE] for its media. Null if
-     * this AnkiConnect can't say.
+     * CSS over a sample card's fields ([ExtensionEngine.sampleCard]). Null if this AnkiConnect can't say.
      */
     private fun look(anki: AnkiConnect, format: CardFormat, translation: String): Map<String, Any?>? = try {
-        val found = runCatching { DictionaryLookup(database).lookup(SAMPLE_SENTENCE, SAMPLE_START) }.getOrNull()
-            ?.takeIf { it.entries.isNotEmpty() }
-        val entry = found?.entries?.first() ?: SAMPLE_ENTRY
-        val word = MinedWord(
-            SAMPLE_SENTENCE, SAMPLE_START, found?.matchLength ?: 2, entry, translation.ifEmpty { null },
-            "Show 01", 83.765, 85.345, audioFile = SAMPLE_AUDIO, imageFile = SAMPLE_IMAGE,
-        )
-        mapOf(
-            "templates" to anki.templates(format.noteType).map { mapOf("name" to it.name, "front" to it.front, "back" to it.back) },
-            "css" to anki.styling(format.noteType),
-            "fields" to word.fields(format),
-        )
+        ExtensionEngine.sampleCard(database, anki.templates(format.noteType), anki.styling(format.noteType), format, translation)
     } catch (e: AnkiException) {
         null
     }
+
+    /** Mizune's own note type, as it looks before it's made in Anki. */
+    private fun mizuneLook(translation: String) =
+        ExtensionEngine.sampleCard(database, MizuneNoteType.templates, MizuneNoteType.css, MizuneNoteType.FORMAT, translation)
 
     /**
      * Imports a Yomitan dictionary zip, telling [onProgress] how far it's got (JSON: file,
@@ -223,20 +224,3 @@ private fun cardFormat(settings: JsonObject, noteType: String, fieldNames: List<
     val saved = settings.obj("cardFormats")?.obj(noteType)?.let { CardFormats.upgrade(CardFormat.fromJson(noteType, it.toString())) }
     return CardFormats.fill(saved, noteType, fieldNames)
 }
-
-private const val SAMPLE_SENTENCE = "今日はいい天気ですね"
-/** Where 天気 starts in it. */
-private const val SAMPLE_START = 5
-/** The media a sample card names, which the preview puts its own pictures in for. */
-private const val SAMPLE_AUDIO = "mizune-sample.ogg"
-private const val SAMPLE_IMAGE = "mizune-sample.webp"
-
-/** 天気, for a preview when no dictionary has it. */
-private val SAMPLE_ENTRY = TermEntry(
-    "天気", "てんき", 2, emptyList(),
-    listOf(
-        Definition("Sample", "[\"weather\",\"the elements\"]", "n", ""),
-        Definition("Sample", "[\"fair weather\",\"fine weather\"]", "n", ""),
-    ),
-    emptyList(), listOf(1),
-)

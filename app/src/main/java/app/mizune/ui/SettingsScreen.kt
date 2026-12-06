@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import app.mizune.App
 import app.mizune.dictionary.BundledDictionaries
+import app.mizune.dictionary.CatalogDictionaries
+import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryInfo
 import app.mizune.dictionary.YomitanImporter
 import app.mizune.triggers.ShoulderTriggers
@@ -78,7 +80,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
         dictionaries = withContext(Dispatchers.IO) { app.dictionaryDatabase.dictionaries() }
     }
     val setupStatus by BundledDictionaries.status.collectAsState()
-    LaunchedEffect(setupStatus) { refresh() }
+    val installs by CatalogDictionaries.installs.collectAsState()
+    // (read again as each download lands, which only its state going to Done says)
+    LaunchedEffect(setupStatus, installs.count { it.value == CatalogDictionaries.Install.Done }) { refresh() }
 
     val pickZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -326,9 +330,26 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                             Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary)
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                         } else {
-                            Button(onClick = {
-                                pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-                            }) { Text("Import dictionary (.zip)") }
+                            Button(
+                                // (one import at a time)
+                                enabled = installs.values.none { CatalogDictionaries.underWay(it) },
+                                onClick = {
+                                    pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                                },
+                            ) { Text("Import dictionary (.zip)") }
+                        }
+                    }
+                }
+
+                // the ones worth having that aren't here, or are on their way
+                val more = DictionaryCatalog.ENTRIES.filter { entry ->
+                    CatalogDictionaries.underWay(installs[entry.id]) || DictionaryCatalog.installed(entry, dictionaries) == null
+                }
+                if (more.isNotEmpty()) SettingsSection("More dictionaries") {
+                    more.forEachIndexed { index, entry ->
+                        if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                        CatalogRow(entry, installs[entry.id]) {
+                            CatalogDictionaries.install(context, app.dictionaryDatabase, listOf(entry))
                         }
                     }
                 }
@@ -422,6 +443,42 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { importError = null }) { Text("OK") } },
         )
+    }
+}
+
+/** A dictionary that can be downloaded: its size and a button, or how the download's getting on. */
+@Composable
+private fun CatalogRow(entry: DictionaryCatalog.Entry, state: CatalogDictionaries.Install?, onDownload: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(entry.name, style = MaterialTheme.typography.titleSmall)
+            Text(entry.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val status = when (state) {
+                null, CatalogDictionaries.Install.Done -> "${entry.megabytes} MB, from its maker"
+                CatalogDictionaries.Install.Queued -> "Waiting its turn…"
+                is CatalogDictionaries.Install.Downloading -> "Downloading… ${(state.fraction * 100).toInt()}%"
+                is CatalogDictionaries.Install.Importing -> "Setting up… ${"%,d".format(state.terms)} terms"
+                is CatalogDictionaries.Install.Failed -> "Couldn't download"
+            }
+            Text(
+                status,
+                style = MaterialTheme.typography.bodySmall,
+                color = when {
+                    state is CatalogDictionaries.Install.Failed -> MaterialTheme.colorScheme.error
+                    CatalogDictionaries.underWay(state) -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+        if (!CatalogDictionaries.underWay(state)) {
+            TextButton(onClick = onDownload) {
+                Text(if (state is CatalogDictionaries.Install.Failed) "Try again" else "Download")
+            }
+        }
     }
 }
 

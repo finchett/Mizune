@@ -9,6 +9,7 @@ import app.mizune.anki.AnkiException
 import app.mizune.anki.CardFormat
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardTarget
+import app.mizune.anki.MizuneNoteType
 import app.mizune.library.RecentVideos
 import app.mizune.library.Titles
 import app.mizune.library.isVideoName
@@ -157,14 +158,15 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     // --- Anki ---
 
     /** Making Anki cards from the player: off until turned on in settings. */
-    var ankiEnabled by mutableStateOf(prefs.getBoolean("anki_enabled", false))
+    var ankiEnabled by mutableStateOf(prefs.getBoolean("anki_enabled", true))
         private set
     /** Where AnkiConnect listens. */
     var ankiUrl by mutableStateOf(prefs.get("anki_url", AnkiConnect.DEFAULT_URL))
         private set
-    var ankiDeck by mutableStateOf(prefs.get("anki_deck", null))
+    /** Mizune's own deck and note type (made in Anki when first needed) until others are chosen. */
+    var ankiDeck: String by mutableStateOf(prefs.get("anki_deck", MizuneNoteType.DECK))
         private set
-    var ankiNoteType by mutableStateOf(prefs.get("anki_note_type", null))
+    var ankiNoteType: String by mutableStateOf(prefs.get("anki_note_type", MizuneNoteType.NAME))
         private set
     /** Tags for new cards, separated by spaces. */
     var ankiTags by mutableStateOf(prefs.get("anki_tags", "mizune"))
@@ -186,17 +188,18 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
 
     /** How the chosen note type's fields are filled, once set up. */
     val ankiFormat: CardFormat?
-        get() = ankiNoteType?.let(::cardFormat)
+        get() = cardFormat(ankiNoteType)
 
     /** Where new cards go, or an [AnkiException] saying what still has to be chosen. */
     fun cardTarget(): CardTarget {
-        val format = ankiFormat ?: throw AnkiException("Choose a note type under Settings › Anki")
-        val deck = ankiDeck ?: throw AnkiException("Choose a deck under Settings › Anki")
-        return CardTarget(format, deck, ankiTags.split(' ', '\u3000').filter { it.isNotBlank() }, allowDuplicates = !ankiWarnDuplicates)
+        val format = ankiFormat ?: throw AnkiException("Set up the fields of $ankiNoteType under Settings › Anki")
+        return CardTarget(format, ankiDeck, ankiTags.split(' ', '\u3000').filter { it.isNotBlank() }, allowDuplicates = !ankiWarnDuplicates)
     }
 
+    /** [noteType]'s fields as saved; Mizune's own as they come until changed. */
     fun cardFormat(noteType: String): CardFormat? =
         ankiFormats.optJSONObject(noteType)?.let { CardFormats.upgrade(CardFormat.fromJson(noteType, it.toString())) }
+            ?: MizuneNoteType.FORMAT.takeIf { noteType == MizuneNoteType.NAME }
 
     fun saveCardFormat(format: CardFormat) {
         val all = JSONObject(ankiFormats.toString()).put(format.noteType, JSONObject(format.toJson()))
@@ -323,6 +326,17 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
 
     fun isBundledInstalled(name: String) = prefs.getBoolean("bundled:$name", false)
     fun setBundledInstalled(name: String) = prefs.putBoolean("bundled:$name", true)
+
+    /**
+     * The frequency list comes by itself on a new install: wanted from the first launch until it's
+     * in, and after that left alone, so one removed stays removed. Never wanted on an install from
+     * before this, which has no value here.
+     */
+    val frequencyListWanted get() = prefs.get("frequency_list", null) == "wanted"
+    fun wantFrequencyList() {
+        if (prefs.get("frequency_list", null) == null) prefs.put("frequency_list", "wanted")
+    }
+    fun frequencyListLanded() = prefs.put("frequency_list", "done")
 
     // per video, keyed by a hash of the path (Preferences keys are limited to 80 characters)
 

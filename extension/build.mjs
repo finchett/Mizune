@@ -2,10 +2,12 @@
 //   node build.mjs           dist/chrome and dist/firefox
 //   node build.mjs --watch   the same, again on every change
 //   node build.mjs --zip     and a zip of each, for the stores (Chrome's without its key)
+//   node build.mjs --dev     and Chrome's copied to ~/.mizune-dev/chrome, which reloads itself
+//                            in a browser that has it loaded unpacked whenever it's built again
 // The two differ only in their manifests: manifest.json holds what they share, and its
 // "chrome" and "firefox" parts are merged into each one's own.
 import * as esbuild from 'esbuild';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -14,6 +16,10 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const watch = process.argv.includes('--watch');
 const zip = process.argv.includes('--zip');
+const dev = process.argv.includes('--dev');
+// a development build's own id: the background reloads the extension when the folder's has changed
+const devBuild = dev ? String(Date.now()) : '';
+const devFolder = join(homedir(), '.mizune-dev', 'chrome');
 // the extension's version follows the app's
 const version = readFileSync(join(here, '../gradle.properties'), 'utf8').match(/^appVersion=(.+)$/m)[1].trim();
 
@@ -37,7 +43,7 @@ const entries = {
   page: 'src/page/page.ts',
   content: 'src/content/main.ts',
   options: 'src/options.ts',
-  popup: 'src/popup.ts',
+  note: 'src/note.ts',
   welcome: 'src/welcome.ts',
   card: 'src/card.ts',
 };
@@ -92,11 +98,15 @@ function manifest(target) {
   delete base.chrome;
   delete base.firefox;
   const merged = { ...base, ...own, version };
+  // (Firefox's button starts out on the toolbar; Chrome's is pinned by hand)
+  merged.action = { ...base.action, ...(own.action ?? {}) };
   merged.permissions = [...(base.permissions ?? []), ...(own.permissions ?? [])];
   merged.host_permissions = [...(base.host_permissions ?? []), ...(own.host_permissions ?? [])];
   // a site one browser has from the start isn't also one it asks for later
   merged.optional_host_permissions = (base.optional_host_permissions ?? []).filter((o) => !merged.host_permissions.includes(o));
   if (!merged.optional_host_permissions.length) delete merged.optional_host_permissions;
+  // a development build looks for a newer one every half minute too, while nothing else wakes it
+  if (dev && target === 'chrome') merged.permissions.push('alarms');
   return merged;
 }
 
@@ -120,8 +130,10 @@ async function build(target) {
     logLevel: 'warning',
     // core's build imports fflate, which is installed here
     nodePaths: [join(here, 'node_modules')],
-    define: analytics,
+    define: { ...analytics, DEV_BUILD: JSON.stringify(target === 'chrome' ? devBuild : '') },
     plugins: [steadyKotlin],
+    // the toolbar button's icon, drawn in the page's dialogs, which can't load the extension's files
+    loader: { '.png': 'dataurl' },
   };
   const builds = [
     {
@@ -162,4 +174,15 @@ async function build(target) {
 
 await build('chrome');
 await build('firefox');
+if (dev) {
+  writeFileSync(join(here, 'dist/chrome/build-id.txt'), devBuild);
+  // copied beside it, then swapped in whole, so the browser never reloads half a build
+  const next = `${devFolder}.next`;
+  rmSync(next, { recursive: true, force: true });
+  mkdirSync(dirname(devFolder), { recursive: true });
+  cpSync(join(here, 'dist/chrome'), next, { recursive: true });
+  rmSync(devFolder, { recursive: true, force: true });
+  renameSync(next, devFolder);
+  console.log(`development build in ${devFolder}`);
+}
 if (watch) console.log('watching for changes');

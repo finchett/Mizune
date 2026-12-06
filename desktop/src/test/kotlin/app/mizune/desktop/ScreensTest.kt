@@ -137,11 +137,11 @@ class ScreensTest {
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Test dictionary").fetchSemanticsNodes().isNotEmpty() }
                 shots?.let { ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(it, "settings-dictionaries.png")) }
 
-                // Anki: off by default; on, it reports whether AnkiConnect answers (a live Anki
+                // Anki: on by default, and it reports whether AnkiConnect answers (a live Anki
                 // in MIZUNE_TEST_ANKI, else a port nothing listens on)
                 pane = SettingsPane.Anki
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Make Anki cards").fetchSemanticsNodes().isNotEmpty() }
-                assertTrue(!settings.ankiEnabled)
+                assertTrue(settings.ankiEnabled)
                 val ankiUrl = System.getenv("MIZUNE_TEST_ANKI")
                 settings.updateAnkiUrl(ankiUrl ?: "http://127.0.0.1:9")
                 settings.updateAnkiEnabled(true)

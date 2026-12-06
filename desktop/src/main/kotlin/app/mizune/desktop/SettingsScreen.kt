@@ -88,12 +88,13 @@ import androidx.compose.ui.unit.sp
 import app.mizune.anki.AnkiConnect
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardSource
+import app.mizune.anki.MizuneNoteType
+import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryInfo
 import app.mizune.dictionary.YomitanImporter
 import app.mizune.subs.ImageSubtitles
 import app.mizune.subs.SubtitleFiles
 import app.mizune.ui.AppTheme
-import app.mizune.ui.NoteTypeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -506,8 +507,10 @@ private fun DictionariesPane(app: DesktopApp) {
     var importing by remember { mutableStateOf<String?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     val setupStatus by app.setupStatus.collectAsState()
+    val installs by app.catalogInstalls.collectAsState()
     val facts = LocalPaneFacts.current
-    LaunchedEffect(refreshCount, setupStatus) {
+    // (read again as each download lands, which only its state going to Done says)
+    LaunchedEffect(refreshCount, setupStatus, installs.count { it.value == DesktopApp.CatalogInstall.Done }) {
         dictionaries = withContext(Dispatchers.IO) { app.database.dictionaries() }
         facts.dictionaries = dictionaries
     }
@@ -592,6 +595,40 @@ private fun DictionariesPane(app: DesktopApp) {
         importError?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(start = 2.dp, top = 8.dp))
+        }
+    }
+
+    // the ones worth having that aren't here, or are on their way
+    val more = DictionaryCatalog.ENTRIES.filter { entry ->
+        val state = installs[entry.id]
+        (state != null && state != DesktopApp.CatalogInstall.Done) || DictionaryCatalog.installed(entry, dictionaries) == null
+    }
+    if (more.isNotEmpty()) Section("More dictionaries", note = "Downloaded from the people who make them") {
+        Card {
+            more.forEachIndexed { index, entry ->
+                if (index > 0) RowDivider()
+                val state = installs[entry.id]
+                SettingRow(entry.name, detail = entry.description) {
+                    val small = MaterialTheme.typography.bodySmall
+                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                    val fetch = { app.installFromCatalog(listOf(entry)) }
+                    when (state) {
+                        null, DesktopApp.CatalogInstall.Done -> {
+                            Text("${entry.megabytes} MB", style = small, color = muted)
+                            TextAction("Download", color = MaterialTheme.colorScheme.primary, style = small, onClick = fetch)
+                        }
+                        DesktopApp.CatalogInstall.Queued -> Text("Waiting its turn…", style = small, color = muted)
+                        is DesktopApp.CatalogInstall.Downloading ->
+                            Text("Downloading… ${(state.fraction * 100).toInt()}%", style = small, color = muted)
+                        is DesktopApp.CatalogInstall.Importing ->
+                            Text("Setting up… ${count(state.terms)} terms", style = small, color = muted)
+                        is DesktopApp.CatalogInstall.Failed -> {
+                            Text("Couldn't download", style = small, color = MaterialTheme.colorScheme.error)
+                            TextAction("Try again", color = MaterialTheme.colorScheme.primary, style = small, onClick = fetch)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -759,16 +796,13 @@ private fun AnkiPane(app: DesktopApp) {
             runCatching {
                 val anki = AnkiConnect(settings.ankiUrl)
                 anki.version()
+                // Mizune's own note type and deck, when they're the ones chosen and Anki hasn't got them
+                runCatching { MizuneNoteType.ensure(anki, settings.ankiNoteType, settings.ankiDeck) }
                 AnkiCollection(anki.noteTypes(), anki.decks())
             }
         }
         collection = result
         facts.ankiConnected = result.isSuccess
-        // first time: the note type of a format known field by field, if the collection has one
-        val noteTypes = result.getOrNull()?.noteTypes.orEmpty()
-        if (settings.ankiNoteType == null) {
-            CardFormats.pick(noteTypes)?.let(settings::updateAnkiNoteType)
-        }
     }
 
     // the chosen note type's fields, in Anki's order, with a mapping for every one of them
@@ -776,7 +810,7 @@ private fun AnkiPane(app: DesktopApp) {
     val connected = collection?.getOrNull()
     LaunchedEffect(connected, settings.ankiNoteType) {
         fields = emptyList()
-        val noteType = settings.ankiNoteType ?: return@LaunchedEffect
+        val noteType = settings.ankiNoteType
         if (connected == null) return@LaunchedEffect
         val names = withContext(Dispatchers.IO) {
             runCatching { AnkiConnect(settings.ankiUrl).fieldNames(noteType) }.getOrNull()
@@ -833,18 +867,27 @@ private fun AnkiPane(app: DesktopApp) {
     Section("Cards") {
         Card {
             SettingRow("Note type") {
+                // Mizune's own is offered before it's in Anki; choosing it makes it there
+                val noteTypes = (connected.noteTypes + MizuneNoteType.NAME).distinct()
                 Select(
-                    settings.ankiNoteType ?: "Choose…", connected.noteTypes,
-                    onSelect = { settings.updateAnkiNoteType(connected.noteTypes[it]) },
-                    width = 220.dp, muted = settings.ankiNoteType == null,
+                    settings.ankiNoteType, noteTypes,
+                    onSelect = {
+                        settings.updateAnkiNoteType(noteTypes[it])
+                        if (noteTypes[it] !in connected.noteTypes) refresh++
+                    },
+                    width = 220.dp,
                 )
             }
             RowDivider()
             SettingRow("Deck") {
+                val decks = (connected.decks + MizuneNoteType.DECK).distinct()
                 Select(
-                    settings.ankiDeck ?: "Choose…", connected.decks,
-                    onSelect = { settings.updateAnkiDeck(connected.decks[it]) },
-                    width = 220.dp, muted = settings.ankiDeck == null,
+                    settings.ankiDeck, decks,
+                    onSelect = {
+                        settings.updateAnkiDeck(decks[it])
+                        if (decks[it] !in connected.decks) refresh++
+                    },
+                    width = 220.dp,
                 )
             }
             RowDivider()
@@ -858,16 +901,18 @@ private fun AnkiPane(app: DesktopApp) {
                 settings.ankiWarnDuplicates, settings::updateAnkiWarnDuplicates,
             )
         }
-        NoteTypeSource(
-            if (CardFormats.pick(connected.noteTypes) != null) "Cards are set up for Japanese sentences, the mpvacious note type."
-            else "Cards are set up for Japanese sentences, the mpvacious note type, which isn't in your collection.",
-            Modifier.padding(start = 2.dp, top = 8.dp),
+        Text(
+            "Mizune makes its own deck and note type in Anki for cards, unless you choose others. " +
+                "Japanese sentences, Lapis, JP Mining Note and Senren are known field by field too.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 2.dp, top = 8.dp),
         )
     }
 
     val noteType = settings.ankiNoteType
     val format = settings.ankiFormat
-    if (noteType != null && format != null && fields.isNotEmpty()) {
+    if (format != null && fields.isNotEmpty()) {
         val preset = CardFormats.known(fields) != null
         Section("Fields", note = if (preset) "A known format: set up already" else "Guessed from the field names") {
             Card {

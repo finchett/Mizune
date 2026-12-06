@@ -69,8 +69,6 @@ export class Panel {
   readonly element = h('div', 'panel');
   private grip = h('div', 'grip');
   private offset = h('span', 'offset');
-  private anki = h('span', 'anki');
-  private ankiTimer = 0;
   private cog = h('button', 'icon cog');
   private current = h('div', 'current');
   private stack = h('div', 'lines');
@@ -106,7 +104,7 @@ export class Panel {
     // then how adding a card went and the subtitle offset, if it isn't nothing; and the track menu at
     // the far end, in line with the video's own controls
     const notes = h('div', 'notes');
-    notes.append(this.anki, this.offset);
+    notes.append(this.offset);
     footer.append(this.previous, this.replay, this.next, this.stop, notes, this.cog, this.hint);
     // a card inset from the window's edge, as the app's; the grip is the gap beside it
     const card = h('div', 'sheet');
@@ -231,24 +229,6 @@ export class Panel {
 
   setOffset(offset: number) {
     this.offset.textContent = offset ? `${offset > 0 ? '+' : '-'}${Math.abs(offset).toFixed(1)} s` : '';
-  }
-
-  /**
-   * What adding a card is doing, or how it went, as the app says it; done or failed, it
-   * fades out a few seconds after.
-   */
-  setStatus(text: string, state: 'working' | 'done' | 'failed') {
-    clearTimeout(this.ankiTimer);
-    this.anki.textContent = text;
-    this.anki.title = text;
-    this.anki.classList.toggle('failed', state === 'failed');
-    this.anki.classList.add('shown');
-    if (state !== 'working') this.ankiTimer = window.setTimeout(() => this.anki.classList.remove('shown'), 4000);
-  }
-
-  clearStatus() {
-    clearTimeout(this.ankiTimer);
-    this.anki.classList.remove('shown');
   }
 
   setFooter(stop: LineStop, keys: Record<string, string[]>) {
@@ -439,12 +419,6 @@ export const PANEL_STYLES = `
   font: 500 12px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 .panel .footer .offset { flex: none; color: var(--tertiary); }
-.panel .footer .anki {
-  flex: 0 1 auto; min-width: 0; color: var(--onSurfaceVariant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  opacity: 0; transition: opacity 0.22s ${EASE};
-}
-.panel .footer .anki.shown { opacity: 1; }
-.panel .footer .anki.failed { color: var(--error); }
 
 .panel button.stop.every { color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); }
 .panel button.stop.this { color: var(--primary); }

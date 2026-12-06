@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mizune.anki.AnkiConnect
 import app.mizune.anki.MinedWord
+import app.mizune.anki.MizuneNoteType
 import app.mizune.dictionary.Definition
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.TermEntry
@@ -95,7 +96,7 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
     var answered by remember { mutableStateOf<List<Any?>?>(null) }
     var drawn by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(asked) {
-        if (!on || noteType == null || format == null || fields.isEmpty()) {
+        if (!on || format == null || fields.isEmpty()) {
             real = null
             answered = asked
             return@LaunchedEffect
@@ -118,8 +119,14 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
         }
         gathered = look
     }
-    val look = real ?: PLAIN_LOOK
-    val own = mapOf("Tags" to settings.ankiTags, "Deck" to settings.ankiDeck.orEmpty(), "Type" to (noteType ?: "Basic"))
+    // Mizune's own note type looks as it will in Anki before Anki's there to ask
+    val builtIn by produceState<CardLook?>(null, noteType, format, translation) {
+        value = if (noteType == MizuneNoteType.NAME && format != null) {
+            withContext(Dispatchers.IO) { CardLook(MizuneNoteType.templates, MizuneNoteType.css, sampleWord(app, translation).fields(format)) }
+        } else null
+    }
+    val look = real ?: builtIn ?: PLAIN_LOOK
+    val own = mapOf("Tags" to settings.ankiTags, "Deck" to settings.ankiDeck, "Type" to noteType)
     val dark = scheme.background.luminance() < 0.5f
     val sides = remember(look, own, dark) {
         CardTemplates.sides(look, own).map { side -> side.name to CardPage(side.html, look.css, dark) }
@@ -204,9 +211,9 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val muted = scheme.onSurfaceVariant
-                    Text(settings.ankiDeck ?: "No deck yet", style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text(settings.ankiDeck, style = MaterialTheme.typography.bodySmall, color = muted)
                     Text("›", style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.6f))
-                    Text(noteType ?: "No note type yet", style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text(noteType, style = MaterialTheme.typography.bodySmall, color = muted)
                 }
                 Column(Modifier.fillMaxWidth().onSizeChanged { room = with(density) { it.width.toDp().value } }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     sides.forEach { (name, page) ->

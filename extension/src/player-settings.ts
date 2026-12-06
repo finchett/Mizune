@@ -1,4 +1,4 @@
-// The player's settings as the options page and the toolbar's popup show and change them: the
+// The player's settings as the options page shows and changes them: the
 // app's while they're shared with it, else the extension's own; and the theme those pages are in.
 import { api, Colors, DEFAULT_SETTINGS, Hello, saveSettings, Settings } from './shared';
 import { family, FAMILIES, luminance, resolve, ThemeMode } from './themes';
@@ -25,6 +25,8 @@ export interface Read {
   colors: AppColors;
   /** Why the app's couldn't be read or changed, while they're shared. */
   error: string | null;
+  /** A card's picture moves, the whole line long, as whoever makes the cards has it set. */
+  animated: boolean;
 }
 
 /** The app's version while it answers lookups; undefined while the extension's own engine does. */
@@ -33,7 +35,33 @@ export async function appVersion(): Promise<string | undefined> {
   return which?.engine === 'browser' ? undefined : which?.version ?? '';
 }
 
-export const isShared = (settings: Settings, app: string | undefined) => app !== undefined && settings.syncWithApp;
+/** The app's version if it's on this computer, even while the extension's own engine answers; undefined if it isn't. */
+export async function appInstalled(): Promise<string | undefined> {
+  const reply = await api.runtime.sendMessage({ type: 'appInstalled' }).catch(() => null);
+  return typeof reply?.version === 'string' ? reply.version : undefined;
+}
+
+/** A look, to tell one from another. */
+export const lookOf = (read: Read | undefined) => read && JSON.stringify([read.player.themeFamily, read.player.themeMode, read.colors]);
+
+let easing: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * [change] made to the page, the old look's colours easing into the new where [fade]: design.css
+ * eases them while the page is marked. The page is never held still for it, as it would be by a
+ * view transition, which takes no clicks till it's done.
+ */
+export function crossFade(fade: boolean, change: () => void) {
+  if (fade) {
+    document.documentElement.classList.add('easing');
+    clearTimeout(easing);
+    easing = setTimeout(() => document.documentElement.classList.remove('easing'), 400);
+  }
+  change();
+}
+
+/** With the app in use, the player's settings and keys are the app's. */
+export const isShared = (app: string | undefined) => app !== undefined;
 
 export function fromHello(hello: Hello): Read {
   return {
@@ -49,18 +77,19 @@ export function fromHello(hello: Hello): Read {
     },
     colors: { light: hello.theme?.light, dark: hello.theme?.dark },
     error: null,
+    animated: !!hello.imageAnimated,
   };
 }
 
 export function ownPlayer(settings: Settings): Read {
   const { themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, autoPause, copyLines, keys } = settings;
-  return { player: { themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, autoPause, copyLines, keys }, colors: {}, error: null };
+  return { player: { themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, autoPause, copyLines, keys }, colors: {}, error: null, animated: settings.imageAnimated };
 }
 
 /** The settings as the player has them. */
 export async function readPlayer(settings: Settings, app: string | undefined): Promise<Read> {
-  if (!isShared(settings, app)) return ownPlayer(settings);
-  const hello = await api.runtime.sendMessage({ type: 'host', message: { type: 'hello', asApp: true } });
+  if (!isShared(app)) return ownPlayer(settings);
+  const hello = await api.runtime.sendMessage({ type: 'host', message: { type: 'hello' } });
   if (hello?.type === 'hello') return fromHello(hello);
   return { ...ownPlayer(settings), error: 'Couldn’t read the app’s settings, so these are the extension’s own.' };
 }
@@ -71,7 +100,7 @@ export async function readPlayer(settings: Settings, app: string | undefined): P
  */
 export async function changePlayer(settings: Settings, app: string | undefined, current: Read, change: Partial<PlayerSettings>): Promise<{ read: Read; settings: Settings }> {
   let read: Read;
-  if (isShared(settings, app)) {
+  if (isShared(app)) {
     const hello = await api.runtime.sendMessage({ type: 'host', message: { type: 'updateSettings', settings: change } });
     if (hello?.type === 'hello') {
       read = fromHello(hello);
@@ -80,7 +109,7 @@ export async function changePlayer(settings: Settings, app: string | undefined, 
         ...current,
         player: { ...current.player, ...change },
         error: /unknown|updateSettings/i.test(hello?.message ?? '')
-          ? 'This Mizune is too old to take settings from here. Update it, or stop sharing.'
+          ? 'This Mizune is too old to take settings from here. Update it, or turn off Use the Mizune app.'
           : `Couldn’t change the app’s settings: ${hello?.message ?? 'no answer'}`,
       };
     }

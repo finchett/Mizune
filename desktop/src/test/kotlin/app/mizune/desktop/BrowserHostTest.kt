@@ -4,6 +4,7 @@ import app.mizune.anki.AnkiBackend
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardMedia
 import app.mizune.anki.MinedWord
+import app.mizune.anki.MizuneNoteType
 import app.mizune.anki.Picture
 import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.JdbcSql
@@ -40,10 +41,18 @@ class BrowserHostTest {
     private class FakeAnki : AnkiBackend {
         val notes = mutableMapOf<Long, Map<String, String>>()
         val media = mutableListOf<String>()
-        override fun noteTypes() = listOf("Japanese sentences+")
-        override fun fieldNames(noteType: String) = CardFormats.JapaneseSentencesPlus.fields.keys.toList()
-        override fun decks() = listOf("Mining")
+        /** Anki closed: nothing answers. */
+        var closed = false
+        val types = mutableListOf("Japanese sentences+")
+        val deckNames = mutableListOf("Mining")
+        override fun noteTypes() = if (closed) throw app.mizune.anki.AnkiUnreachable() else types.toList()
+        override fun fieldNames(noteType: String) =
+            if (noteType == MizuneNoteType.NAME) MizuneNoteType.fields else CardFormats.JapaneseSentencesPlus.fields.keys.toList()
+        override fun decks() = if (closed) throw app.mizune.anki.AnkiUnreachable() else deckNames.toList()
+        override fun createNoteType(name: String, fields: List<String>, css: String, templates: List<app.mizune.anki.CardTemplate>) { types += name }
+        override fun createDeck(name: String) { deckNames += name }
         override fun findNotes(deck: String, field: String, value: String) = notes.filterValues { it[field] == value }.keys.toList()
+        override fun updateFields(noteId: Long, fields: Map<String, String>) { notes[noteId] = notes.getValue(noteId) + fields }
         override fun storeMedia(name: String, data: ByteArray): String = name.also { media += it }
         override fun addNote(deck: String, noteType: String, fields: Map<String, String>, tags: List<String>, allowDuplicate: Boolean): Long =
             (notes.size + 1L).also { notes[it] = fields }
@@ -52,8 +61,9 @@ class BrowserHostTest {
 
     private class Media : CardMedia {
         var audio: ByteArray? = null
+        var image: ByteArray? = null
         override fun audio(word: MinedWord): ByteArray = "ogg".encodeToByteArray()
-        override fun image(word: MinedWord): Picture? = null
+        override fun image(word: MinedWord): Picture? = image?.let { Picture("webp", it) }
     }
 
     private val anki = FakeAnki()
@@ -66,6 +76,8 @@ class BrowserHostTest {
             settings.updateAnkiDeck("Mining")
             settings.updateAnkiNoteType("Japanese sentences+")
             settings.fillCardFormat("Japanese sentences+", CardFormats.JapaneseSentencesPlus.fields.keys.toList())
+        } else {
+            settings.updateAnkiEnabled(false)
         }
         // a made-up dictionary of two words
         val database = DictionaryDatabase { JdbcSql("jdbc:sqlite:" + File(dir, "dictionaries.db").path) }
@@ -75,9 +87,12 @@ class BrowserHostTest {
             cacheDir = File(dir, "cache"),
             settings = { Settings(node) },
             anki = { anki },
-            media = { _, attachments -> media.also { it.audio = attachments.audio } },
+            media = { _, attachments -> media.also { it.audio = attachments.audio; it.image = attachments.image } },
+            openAnki = { opened++; app.mizune.browser.ExtensionEngine.AnkiStart.Opening },
         )
     }
+
+    private var opened = 0
 
     private fun dictionary(): ByteArray {
         val out = ByteArrayOutputStream()
@@ -112,6 +127,25 @@ class BrowserHostTest {
     private fun readAll(bytes: ByteArray): List<JSONObject> {
         val input = DataInputStream(ByteArrayInputStream(bytes))
         return buildList { while (input.available() > 0) add(BrowserHost.read(input)) }
+    }
+
+    @Test fun saysHowItsCardLooks() {
+        // off: nothing more to say
+        assertEquals(false, host(ankiOn = false).handle(JSONObject().put("type", "cardLook")).getBoolean("enabled"))
+        // on, with a note type only Anki knows the look of, and this Anki can't say: where it goes, no look
+        var look = host().handle(JSONObject().put("type", "cardLook"))
+        assertEquals("cardLook", look.getString("type"))
+        assertTrue(look.getBoolean("enabled"))
+        assertEquals("Mining", look.getString("deck"))
+        assertEquals("Japanese sentences+", look.getString("noteType"))
+        assertTrue(look.isNull("look"))
+        // Mizune's own note type is known without Anki: its templates and CSS, over a sample card's fields
+        look = host().also { Settings(node).updateAnkiNoteType(MizuneNoteType.NAME) }.handle(JSONObject().put("type", "cardLook").put("translation", "It's nice out today"))
+        assertEquals(MizuneNoteType.NAME, look.getString("noteType"))
+        val drawn = look.getJSONObject("look")
+        assertEquals(MizuneNoteType.css, drawn.getString("css"))
+        assertEquals(MizuneNoteType.templates.size, drawn.getJSONArray("templates").length())
+        assertTrue(drawn.getJSONObject("fields").toString().contains("天気"))
     }
 
     @Test fun recognisesHowBrowsersStartIt() {
@@ -247,9 +281,78 @@ class BrowserHostTest {
         assertTrue(avif != null && avif.readBytes().take(32).toByteArray().toString(Charsets.ISO_8859_1).contains("ftypavif"))
     }
 
+    @Test fun aMovingPictureGoesInAsItCame() {
+        // the head of an animated WebP: RIFF, size, WEBP, VP8X with the animation flag
+        val webp = "RIFF\u0000\u0000\u0000\u0000WEBPVP8X".encodeToByteArray() + byteArrayOf(10, 0, 0, 0, 0x02, 0, 0, 0)
+        val media = BrowserMedia(Settings(node), app.mizune.browser.ExtensionEngine.Attachments(null, null, webp, "image/webp"), File(dir, "work"))
+        val out = media.image(dummyWord, File(dir, "card"))
+        assertEquals("webp", out?.extension)
+        assertTrue(out!!.readBytes().contentEquals(webp))
+        assertTrue(!isAnimatedWebp(webp.copyOf().also { it[20] = 0 }))
+    }
+
     private val dummyWord = MinedWord(
         "駅", 0, 1,
         app.mizune.dictionary.TermEntry("駅", "えき", 1, emptyList(), emptyList(), emptyList(), emptyList()),
         null, "Made-up Show", 0.0, 1.0,
     )
+
+    private fun cardMessage(type: String) = JSONObject().put("type", type)
+        .put("line", JSONObject().put("text", "駅まで食べさせられなかった").put("start", 12.0).put("end", 14.5))
+        .put("start", 3).put("expression", "食べる").put("reading", "たべる")
+        .put("title", "Made-up Show: Episode 1")
+
+    @Test fun addsTheAudioOnceTheCardIsIn() {
+        val host = host()
+        val added = host.handle(cardMessage("addCard"))
+        assertEquals("added", added.getString("type"))
+        val noteId = added.getLong("noteId")
+        // as a card added before the toolbar button let the page record
+        anki.notes[noteId] = anki.notes.getValue(noteId) + ("SentAudio" to "")
+
+        val reply = host.handle(cardMessage("addAudio").put("noteId", noteId)
+            .put("audio", Base64.getEncoder().encodeToString(byteArrayOf(4, 5))).put("audioType", "audio/webm"))
+        assertEquals("audioAdded", reply.getString("type"))
+        assertTrue(reply.getBoolean("added"))
+        assertTrue(anki.notes.getValue(noteId).getValue("SentAudio").startsWith("[sound:"))
+        assertEquals("Added 食べる’s line", reply.getString("message"))
+
+        val moving = host.handle(cardMessage("addAudio").put("noteId", noteId)
+            .put("audio", Base64.getEncoder().encodeToString(byteArrayOf(4, 5))).put("audioType", "audio/webm")
+            .put("image", Base64.getEncoder().encodeToString(byteArrayOf(6, 7))).put("imageType", "image/webp"))
+        assertEquals("Added 食べる’s line and a moving picture", moving.getString("message"))
+        assertTrue(anki.notes.getValue(noteId).values.any { "_moving.webp" in it })
+    }
+
+    @Test fun saysWhatsWrongSoThePageCanHelp() {
+        val off = host(ankiOn = false)
+        assertEquals("cardsOff", off.handle(cardMessage("checkCard")).getString("problem"))
+
+        val host = host()
+        anki.closed = true
+        val closed = host.handle(cardMessage("checkCard"))
+        assertEquals("error", closed.getString("type"))
+        assertEquals("ankiClosed", closed.getString("problem"))
+        assertEquals("opening", host.handle(JSONObject().put("type", "openAnki")).getString("state"))
+        assertEquals(1, opened)
+        anki.closed = false
+        assertEquals("canAdd", host.handle(cardMessage("checkCard")).getString("type"))
+    }
+
+    @Test fun nothingChosenGoesInMizunesOwnOnceAnkiIsOpen() {
+        val host = host(ankiOn = false)
+        Settings(node).apply { updateAnkiEnabled(true) }
+        anki.closed = true
+        assertEquals("ankiClosed", host.handle(cardMessage("checkCard")).getString("problem"))
+        anki.closed = false
+        assertEquals("canAdd", host.handle(cardMessage("checkCard")).getString("type"))
+        assertTrue(MizuneNoteType.NAME in anki.types)
+        assertTrue(MizuneNoteType.DECK in anki.deckNames)
+    }
+
+    @Test fun turnsCardsOnFromTheDialog() {
+        val host = host(ankiOn = false)
+        assertTrue(host.handle(JSONObject().put("type", "enableCards")).getBoolean("enabled"))
+        assertTrue(Settings(node).ankiEnabled)
+    }
 }

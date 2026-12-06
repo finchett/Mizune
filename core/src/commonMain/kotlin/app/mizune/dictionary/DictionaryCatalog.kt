@@ -23,7 +23,8 @@ object DictionaryCatalog {
         url = "https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip",
         megabytes = 39,
         titlePrefix = "Jitendex",
-        recommended = true,
+        // (the bundled JMdict is the one to start with: this is for those who'd rather have it)
+        recommended = false,
     )
     val JPDB = Entry(
         id = "jpdb",

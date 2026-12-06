@@ -46,6 +46,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -89,7 +90,7 @@ import app.mizune.App
 import app.mizune.R
 import app.mizune.anki.AnkiDroid
 import app.mizune.anki.AnkiException
-import app.mizune.anki.CardFormats
+import app.mizune.anki.MizuneNoteType
 import app.mizune.subs.SubtitleFiles
 import app.mizune.update.Updates
 import kotlinx.coroutines.Dispatchers
@@ -106,9 +107,8 @@ import kotlin.random.Random
 @Composable
 fun Onboarding(app: App, onFinish: () -> Unit) {
     var step by rememberSaveable { mutableStateOf(OnboardingStep.Welcome) }
-    // Prefs aren't observed, so the footer's words follow these, set by the steps
+    // Prefs aren't observed, so the footer's words follow this, set by the steps
     var folderChosen by remember { mutableStateOf(app.prefs.libraryTreeUri != null) }
-    var ankiOn by remember { mutableStateOf(app.prefs.ankiEnabled) }
     fun go(to: OnboardingStep) { step = to }
     BackHandler(enabled = step != OnboardingStep.Welcome) { go(OnboardingStep.entries[step.ordinal - 1]) }
 
@@ -141,7 +141,7 @@ fun Onboarding(app: App, onFinish: () -> Unit) {
                                 OnboardingStep.Look -> LookStep(app)
                                 OnboardingStep.Peek -> PeekStep(app)
                                 OnboardingStep.Videos -> VideosStep(app) { folderChosen = true }
-                                OnboardingStep.Anki -> AnkiStep(app) { ankiOn = it }
+                                OnboardingStep.Anki -> AnkiStep(app)
                                 OnboardingStep.Done -> DoneStep(app)
                             }
                         }
@@ -152,7 +152,7 @@ fun Onboarding(app: App, onFinish: () -> Unit) {
                         onBack = { go(OnboardingStep.entries[step.ordinal - 1]) },
                         next = when (step) {
                             OnboardingStep.Videos -> if (folderChosen) "Continue" else "Skip for now"
-                            OnboardingStep.Anki -> if (ankiOn) "Continue" else "Maybe later"
+                            OnboardingStep.Anki -> "Continue"
                             OnboardingStep.Done -> "Start watching"
                             else -> "Continue"
                         },
@@ -292,12 +292,12 @@ private fun ColumnScope.VideosStep(app: App, onChosen: () -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.AnkiStep(app: App, onEnabled: (Boolean) -> Unit) {
+private fun ColumnScope.AnkiStep(app: App) {
     val context = LocalContext.current
     val prefs = app.prefs
     var enabled by remember { mutableStateOf(prefs.ankiEnabled) }
-    var noteType by remember { mutableStateOf(prefs.ankiNoteType) }
-    var deck by remember { mutableStateOf(prefs.ankiDeck) }
+    val deck = prefs.ankiDeck
+    var made by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { attempt++ }
     var collection by remember { mutableStateOf<Result<AnkiCollection>?>(null) }
@@ -323,16 +323,18 @@ private fun ColumnScope.AnkiStep(app: App, onEnabled: (Boolean) -> Unit) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     val connected = collection?.getOrNull()
-    // with cards on, what Settings › Anki would set up: the known note type, and a source for each of its fields
-    LaunchedEffect(connected, enabled, noteType) {
+    // with cards on, what Settings › Anki would set up: Mizune's own note type and deck in
+    // AnkiDroid if they're the ones chosen, and a source for each of the note type's fields
+    LaunchedEffect(connected, enabled) {
         if (connected == null || !enabled) return@LaunchedEffect
-        val name = noteType
-        if (name == null) {
-            CardFormats.pick(connected.noteTypes)?.let { noteType = it; prefs.ankiNoteType = it }
-            return@LaunchedEffect
-        }
-        val names = withContext(Dispatchers.IO) { runCatching { AnkiDroid(context).fieldNames(name) }.getOrNull() }
-            ?: return@LaunchedEffect
+        val name = prefs.ankiNoteType
+        val names = withContext(Dispatchers.IO) {
+            runCatching {
+                val anki = AnkiDroid(context)
+                if (MizuneNoteType.ensure(anki, name, deck)) made = true
+                anki.fieldNames(name)
+            }.getOrNull()
+        }?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
         prefs.fillCardFormat(name, names)
     }
     val scheme = MaterialTheme.colorScheme
@@ -345,71 +347,88 @@ private fun ColumnScope.AnkiStep(app: App, onEnabled: (Boolean) -> Unit) {
     )
     Spacer(Modifier.height(22.dp))
     val installed = AnkiDroid.installed(context)
-    // a note type is asked for only when the collection has none known field by field
-    val askNoteType = connected != null && CardFormats.pick(connected.noteTypes) == null
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant)) {
+        // the question first, whether or not AnkiDroid's ready yet
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val dot = when {
-                connected != null -> scheme.primary
-                collection != null -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
-                else -> scheme.onSurfaceVariant.copy(alpha = 0.25f)
-            }
-            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Make Anki cards", style = MaterialTheme.typography.titleSmall)
                 Text(
                     when {
-                        collection == null -> "Looking for AnkiDroid…"
-                        connected != null -> "AnkiDroid is ready"
-                        !installed -> "AnkiDroid isn't installed"
-                        !AnkiDroid.permitted(context) -> "AnkiDroid needs your OK"
-                        else -> "AnkiDroid isn't answering"
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    when {
-                        collection == null -> "Cards go straight into AnkiDroid on this phone."
-                        connected == null && !installed -> "Cards go into AnkiDroid on this phone. Or set it up later in Settings › Anki."
-                        connected == null && !AnkiDroid.permitted(context) -> "Allow Mizune to add cards to it."
-                        // AnkiDroid answers other apps only with its API on, and only once it has a collection
-                        connected == null -> "In AnkiDroid, turn on Settings › Advanced › Enable AnkiDroid API. If it's new, opening it once sets it up."
-                        !enabled -> "Turn cards on to start making them."
-                        askNoteType && noteType == null -> "Cards are on. Pick a note type and the deck they go in."
-                        deck == null -> "Cards are on. Pick the deck they go in."
-                        else -> "Cards are on. Fields and tags are under Settings › Anki."
+                        !enabled -> "Turn them on whenever you like, under Settings › Anki."
+                        deck == MizuneNoteType.DECK ->
+                            if (made) "Mizune made a deck for them in AnkiDroid, called Mizune." else "They go in the Mizune deck."
+                        else -> "They go in $deck."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
             }
-            when {
-                collection == null -> Unit
-                connected != null -> Switch(checked = enabled, onCheckedChange = {
-                    enabled = it
-                    prefs.ankiEnabled = it
-                    onEnabled(it)
-                })
-                installed && !AnkiDroid.permitted(context) -> OutlinedButton(onClick = { permission.launch(AnkiDroid.PERMISSION) }) { Text("Allow") }
-                installed -> OutlinedButton(onClick = {
-                    context.packageManager.getLaunchIntentForPackage(AnkiDroid.PACKAGE)?.let(context::startActivity)
-                }) { Text("Open AnkiDroid") }
-                else -> TextButton(onClick = { attempt++ }) { Text("Check again") }
-            }
+            Switch(checked = enabled, onCheckedChange = {
+                enabled = it
+                prefs.ankiEnabled = it
+            })
         }
-        if (connected != null && enabled) {
-            if (askNoteType) {
-                Divider()
-                AnkiChoice("Note type", noteType, connected.noteTypes) { noteType = it; prefs.ankiNoteType = it }
+        if (enabled) {
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val dot = when {
+                    connected != null -> scheme.primary
+                    collection != null -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    else -> scheme.onSurfaceVariant.copy(alpha = 0.25f)
+                }
+                Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        when {
+                            collection == null -> "Looking for AnkiDroid…"
+                            connected != null -> "AnkiDroid is ready"
+                            !installed -> "AnkiDroid isn't installed"
+                            !AnkiDroid.permitted(context) -> "AnkiDroid needs your OK"
+                            else -> "AnkiDroid isn't answering"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        when {
+                            collection == null -> "Cards go straight into AnkiDroid on this phone."
+                            connected != null -> "Cards go straight into it as you add them."
+                            !installed -> "Cards go into AnkiDroid on this phone. Get it now, or later."
+                            !AnkiDroid.permitted(context) -> "Allow Mizune to add cards to it."
+                            // AnkiDroid answers other apps only with its API on, and only once it has a collection
+                            else -> "In AnkiDroid, turn on Settings › Advanced › Enable AnkiDroid API. If it's new, opening it once sets it up."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                when {
+                    collection == null || connected != null -> Unit
+                    installed && !AnkiDroid.permitted(context) -> OutlinedButton(onClick = { permission.launch(AnkiDroid.PERMISSION) }) { Text("Allow") }
+                    installed -> OutlinedButton(onClick = {
+                        context.packageManager.getLaunchIntentForPackage(AnkiDroid.PACKAGE)?.let(context::startActivity)
+                    }) { Text("Open AnkiDroid") }
+                    else -> TextButton(onClick = { attempt++ }) { Text("Check again") }
+                }
             }
-            Divider()
-            AnkiChoice("Deck", deck, connected.decks) { deck = it; prefs.ankiDeck = it }
         }
     }
-    if (collection != null && !installed) {
+    Spacer(Modifier.height(10.dp))
+    Text(
+        "Cards go in a deck called Mizune, with Mizune's own note type, both made in AnkiDroid for you. Choose others under Settings › Anki.",
+        style = MaterialTheme.typography.bodySmall,
+        color = scheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (enabled && collection != null && !installed) {
         Spacer(Modifier.height(10.dp))
         TextButton(onClick = { context.open("https://play.google.com/store/apps/details?id=${AnkiDroid.PACKAGE}") }) {
             Text("Get AnkiDroid ↗", style = MaterialTheme.typography.bodySmall)
@@ -609,35 +628,6 @@ private fun LanguageTile(title: String, detail: String?, selected: Boolean, modi
             Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-}
-
-/** One of the Anki step's choices: [title], and a menu of [options] showing [chosen]. */
-@Composable
-private fun AnkiChoice(title: String, chosen: String?, options: List<String>, onChoose: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        Box {
-            OutlinedButton(onClick = { open = true }, modifier = Modifier.widthIn(max = 200.dp)) {
-                Text(
-                    (chosen ?: "Choose…") + "  ▾",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (chosen == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
-                )
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEach { option ->
-                    DropdownMenuItem(text = { Text(option) }, onClick = { onChoose(option); open = false })
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Divider() {
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)))
 }
 
 /** A folder, outlined until one's chosen. */
