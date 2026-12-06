@@ -101,14 +101,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = OnboardingStep.Welcome) {
     var step by remember { mutableStateOf(start) }
-    // the dictionaries ticked so far, kept while moving back and forth
-    val picked = remember { mutableStateOf(DictionaryCatalog.ENTRIES.filter { it.recommended }.map { it.id }.toSet()) }
     val scheme = MaterialTheme.colorScheme
     fun go(to: OnboardingStep) { step = to }
-    // what's installed already, so the button only offers to install what isn't
-    val installs by app.catalogInstalls.collectAsState()
-    var installed by remember { mutableStateOf<List<DictionaryInfo>>(emptyList()) }
-    LaunchedEffect(step, installs) { installed = withContext(Dispatchers.IO) { app.database.dictionaries() } }
     // a store opened, or the extension already talking to the app
     var gotExtension by remember { mutableStateOf(BrowserHost.everConnected(app.dataDir)) }
 
@@ -140,7 +134,7 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                             OnboardingStep.Look -> LookStep(app)
                             OnboardingStep.Peek -> PeekStep(app)
                             OnboardingStep.Videos -> VideosStep(app)
-                            OnboardingStep.Dictionaries -> DictionariesStep(app, picked.value) { picked.value = it }
+                            OnboardingStep.Dictionaries -> DictionariesStep(app)
                             OnboardingStep.Anki -> AnkiStep(app)
                             OnboardingStep.Browser -> BrowserStep(onOpened = { gotExtension = true })
                             OnboardingStep.Done -> DoneStep(app)
@@ -153,8 +147,6 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                     onBack = { go(OnboardingStep.entries[step.ordinal - 1]) },
                     next = when (step) {
                         OnboardingStep.Videos -> if (app.settings.libraryRoot == null) "Skip for now" else "Continue"
-                        OnboardingStep.Dictionaries ->
-                            if (toInstall(picked.value, installed, installs).isEmpty()) "Continue" else "Install and continue"
                         OnboardingStep.Anki -> "Continue"
                         OnboardingStep.Browser -> if (gotExtension) "Continue" else "Maybe later"
                         OnboardingStep.Done -> "Start watching"
@@ -162,10 +154,6 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                     },
                     onNext = {
                         when (step) {
-                            OnboardingStep.Dictionaries -> {
-                                app.installFromCatalog(toInstall(picked.value, installed, installs))
-                                go(OnboardingStep.Anki)
-                            }
                             OnboardingStep.Done -> onFinish()
                             else -> go(OnboardingStep.entries[step.ordinal + 1])
                         }
@@ -178,12 +166,6 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
 }
 
 enum class OnboardingStep { Welcome, Look, Peek, Videos, Dictionaries, Anki, Browser, Done }
-
-/** The ticked dictionaries not installed and not already on their way. */
-private fun toInstall(picked: Set<String>, installed: List<DictionaryInfo>, installs: Map<String, DesktopApp.CatalogInstall>) =
-    DictionaryCatalog.ENTRIES.filter {
-        it.id in picked && DictionaryCatalog.installed(it, installed) == null && installs[it.id] == null
-    }
 
 // ---- the steps ----
 
@@ -312,15 +294,18 @@ private fun ColumnScope.VideosStep(app: DesktopApp) {
 }
 
 @Composable
-private fun ColumnScope.DictionariesStep(app: DesktopApp, picked: Set<String>, onPicked: (Set<String>) -> Unit) {
+private fun ColumnScope.DictionariesStep(app: DesktopApp) {
     var installed by remember { mutableStateOf<List<DictionaryInfo>>(emptyList()) }
     val setup by app.setupStatus.collectAsState()
     val installs by app.catalogInstalls.collectAsState()
     LaunchedEffect(setup, installs) { installed = withContext(Dispatchers.IO) { app.database.dictionaries() } }
     Eyebrow("Step 4 of 6")
-    Headline("Choose your dictionaries")
+    Headline("Your dictionaries")
     Spacer(Modifier.height(10.dp))
-    Body("JMdict comes built in. These add more, downloaded straight from the people who make them.")
+    Body(
+        "Words are looked up in dictionaries kept on this computer. JMdict comes built in, and a " +
+            "frequency list is downloaded from its maker to show how common each word is.",
+    )
     Spacer(Modifier.height(24.dp))
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
@@ -329,34 +314,37 @@ private fun ColumnScope.DictionariesStep(app: DesktopApp, picked: Set<String>, o
             name = "JMdict",
             detail = "The free Japanese–English dictionary everything else builds on.",
             badge = "Built in",
-            trailing = { Status(setup ?: "Ready", done = setup == null) },
+            trailing = { Status(setup ?: "Installed", done = setup == null) },
         )
-        DictionaryCatalog.ENTRIES.forEach { entry ->
-            Divider()
-            val state = installs[entry.id]
-            val already = DictionaryCatalog.installed(entry, installed) != null
-            val ticked = entry.id in picked
-            DictionaryRow(
-                name = entry.name,
-                detail = entry.description,
-                badge = if (entry.recommended) "Recommended" else null,
-                onClick = if (already || state != null) null else ({ onPicked(if (ticked) picked - entry.id else picked + entry.id) }),
-                trailing = {
-                    when {
-                        already && state == null -> Status("Installed", done = true)
-                        state != null -> InstallStatus(state)
-                        else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("${entry.megabytes} MB", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Check(ticked)
-                        }
+        Divider()
+        // nothing to choose: it's sent for as the app first starts
+        val entry = DictionaryCatalog.JPDB
+        val state = installs[entry.id]
+        val fetch = { app.installFromCatalog(listOf(entry)) }
+        DictionaryRow(
+            name = entry.name,
+            detail = entry.description,
+            badge = null,
+            trailing = {
+                when {
+                    state is DesktopApp.CatalogInstall.Failed -> Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        InstallStatus(state)
+                        TextAction("Try again", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, onClick = fetch)
                     }
-                },
-            )
-        }
+                    state != null && state != DesktopApp.CatalogInstall.Done -> InstallStatus(state)
+                    DictionaryCatalog.installed(entry, installed) != null -> Status("Installed", done = true)
+                    // (the setup's being gone through again on an install that never sent for it, or it was removed)
+                    else -> TextAction("Download", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, onClick = fetch)
+                }
+            },
+        )
     }
     Spacer(Modifier.height(14.dp))
     Text(
-        "More in Settings › Dictionaries, where any Yomitan dictionary can be added.",
+        "Jitendex and any other Yomitan dictionary can be added in Settings › Dictionaries.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -836,20 +824,6 @@ private fun Divider() {
     Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(1.dp).background(MaterialTheme.colorScheme.hairline))
 }
 
-/** A round tick box. */
-@Composable
-private fun Check(checked: Boolean) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        Modifier.size(22.dp).clip(CircleShape)
-            .background(if (checked) scheme.primary else Color.Transparent)
-            .border(1.5.dp, if (checked) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.45f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (checked) Text("✓", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = scheme.onPrimary)
-    }
-}
-
 @Composable
 private fun Status(text: String, done: Boolean) {
     Text(
@@ -879,7 +853,7 @@ private fun InstallStatus(state: DesktopApp.CatalogInstall) {
         is DesktopApp.CatalogInstall.Importing -> Status("Setting up… ${"%,d".format(state.terms)}", done = false)
         DesktopApp.CatalogInstall.Done -> Status("Installed", done = true)
         is DesktopApp.CatalogInstall.Failed -> Text(
-            "Couldn't install",
+            "Couldn't download",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )

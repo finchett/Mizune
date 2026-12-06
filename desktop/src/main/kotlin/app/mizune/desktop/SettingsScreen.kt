@@ -89,6 +89,7 @@ import app.mizune.anki.AnkiConnect
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardSource
 import app.mizune.anki.MizuneNoteType
+import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryInfo
 import app.mizune.dictionary.YomitanImporter
 import app.mizune.subs.ImageSubtitles
@@ -506,8 +507,10 @@ private fun DictionariesPane(app: DesktopApp) {
     var importing by remember { mutableStateOf<String?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     val setupStatus by app.setupStatus.collectAsState()
+    val installs by app.catalogInstalls.collectAsState()
     val facts = LocalPaneFacts.current
-    LaunchedEffect(refreshCount, setupStatus) {
+    // (read again as each download lands, which only its state going to Done says)
+    LaunchedEffect(refreshCount, setupStatus, installs.count { it.value == DesktopApp.CatalogInstall.Done }) {
         dictionaries = withContext(Dispatchers.IO) { app.database.dictionaries() }
         facts.dictionaries = dictionaries
     }
@@ -592,6 +595,40 @@ private fun DictionariesPane(app: DesktopApp) {
         importError?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(start = 2.dp, top = 8.dp))
+        }
+    }
+
+    // the ones worth having that aren't here, or are on their way
+    val more = DictionaryCatalog.ENTRIES.filter { entry ->
+        val state = installs[entry.id]
+        (state != null && state != DesktopApp.CatalogInstall.Done) || DictionaryCatalog.installed(entry, dictionaries) == null
+    }
+    if (more.isNotEmpty()) Section("More dictionaries", note = "Downloaded from the people who make them") {
+        Card {
+            more.forEachIndexed { index, entry ->
+                if (index > 0) RowDivider()
+                val state = installs[entry.id]
+                SettingRow(entry.name, detail = entry.description) {
+                    val small = MaterialTheme.typography.bodySmall
+                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                    val fetch = { app.installFromCatalog(listOf(entry)) }
+                    when (state) {
+                        null, DesktopApp.CatalogInstall.Done -> {
+                            Text("${entry.megabytes} MB", style = small, color = muted)
+                            TextAction("Download", color = MaterialTheme.colorScheme.primary, style = small, onClick = fetch)
+                        }
+                        DesktopApp.CatalogInstall.Queued -> Text("Waiting its turn…", style = small, color = muted)
+                        is DesktopApp.CatalogInstall.Downloading ->
+                            Text("Downloading… ${(state.fraction * 100).toInt()}%", style = small, color = muted)
+                        is DesktopApp.CatalogInstall.Importing ->
+                            Text("Setting up… ${count(state.terms)} terms", style = small, color = muted)
+                        is DesktopApp.CatalogInstall.Failed -> {
+                            Text("Couldn't download", style = small, color = MaterialTheme.colorScheme.error)
+                            TextAction("Try again", color = MaterialTheme.colorScheme.primary, style = small, onClick = fetch)
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -51,7 +51,7 @@ class OnboardingTest {
             OnboardingStep.Look to "Pick a look",
             OnboardingStep.Peek to "Peek in your language",
             OnboardingStep.Videos to "Where do your videos live?",
-            OnboardingStep.Dictionaries to "Choose your dictionaries",
+            OnboardingStep.Dictionaries to "Your dictionaries",
             OnboardingStep.Anki to "Make flashcards with Anki",
             OnboardingStep.Browser to "Mizune in your browser",
             OnboardingStep.Done to "You're all set!",

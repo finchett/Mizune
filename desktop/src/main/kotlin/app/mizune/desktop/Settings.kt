@@ -327,6 +327,17 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     fun isBundledInstalled(name: String) = prefs.getBoolean("bundled:$name", false)
     fun setBundledInstalled(name: String) = prefs.putBoolean("bundled:$name", true)
 
+    /**
+     * The frequency list comes by itself on a new install: wanted from the first launch until it's
+     * in, and after that left alone, so one removed stays removed. Never wanted on an install from
+     * before this, which has no value here.
+     */
+    val frequencyListWanted get() = prefs.get("frequency_list", null) == "wanted"
+    fun wantFrequencyList() {
+        if (prefs.get("frequency_list", null) == null) prefs.put("frequency_list", "wanted")
+    }
+    fun frequencyListLanded() = prefs.put("frequency_list", "done")
+
     // per video, keyed by a hash of the path (Preferences keys are limited to 80 characters)
 
     fun position(path: String): Double = videos.getDouble("${key(path)}.pos", 0.0)
