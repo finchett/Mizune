@@ -70,6 +70,31 @@ class AnkiDroid(private val context: Context) : AnkiBackend {
         return note.lastPathSegment?.toLongOrNull() ?: throw AnkiException("AnkiDroid didn't say which note it added")
     }
 
+    // as AnkiDroid's own API makes a note type: the model with its fields and number of cards,
+    // then each card's templates
+    override fun createNoteType(name: String, fields: List<String>, css: String, templates: List<CardTemplate>) {
+        val values = ContentValues().apply {
+            put("name", name)
+            put("field_names", fields.joinToString(FIELD_SEPARATOR))
+            put("num_cards", templates.size)
+            put("css", css)
+            put("sort_field_index", 0)
+        }
+        val model = call { resolver.insert(MODELS, values) } ?: throw AnkiException("AnkiDroid didn't make the $name note type")
+        templates.forEachIndexed { ord, template ->
+            val card = ContentValues().apply {
+                put("name", template.name)
+                put("question_format", template.front)
+                put("answer_format", template.back)
+            }
+            call { resolver.update(Uri.withAppendedPath(model, "templates/$ord"), card, null, null) }
+        }
+    }
+
+    override fun createDeck(name: String) {
+        call { resolver.insert(DECKS, ContentValues().apply { put("deck_name", name) }) } ?: throw AnkiException("AnkiDroid didn't make the $name deck")
+    }
+
     override fun deleteNotes(ids: List<Long>) {
         for (id in ids) {
             val deleted = call { resolver.delete(Uri.withAppendedPath(NOTES, id.toString()), null, null) }

@@ -7,6 +7,7 @@ import { CONTROL_STYLES } from './controls';
 import { EPISODE_STYLES } from './episodes';
 import { renderLookup, Shown } from './lookup-view';
 import { MOTION } from './motion';
+import { Making, MakingCard, MAKING_STYLES } from './making';
 import { MENU_STYLES } from './menu';
 import { PANEL_STYLES } from './panel';
 import { STYLES } from './styles';
@@ -14,9 +15,16 @@ import { TUTORIAL_STYLES } from './tutorial';
 import { h } from '../dom';
 import { luminance } from '../themes';
 
+/** How long the overlay takes to fade out of a card's take (styles.ts .root), and a little more. */
+const CAPTURE_FADE = 280;
+/** The page's class (and its style's id) while the pointer's put away for a picture of the tab. */
+const NO_POINTER = 'mizune-no-pointer';
+
 export interface OverlayEvents {
-  /** The pointer came onto a character of the line (or was clicked or dragged there). */
+  /** A character of the line was clicked. */
   point(index: number): void;
+  /** The pointer's on a character of the line; -1 once it's on none of them. */
+  hover(index: number): void;
   select(start: number, end: number): void;
   /** The pointer left both the line and the lookup. */
   leave(): void;
@@ -30,6 +38,21 @@ export interface PromptButton {
   main?: boolean;
   href?: string;
   run?: () => void;
+}
+
+/** A dialog about a card: what's wrong, how to put it right, and what it's waiting for meanwhile. */
+export interface DialogSpec {
+  title: string;
+  body: string;
+  /** A line with a spinner under the body: what it's waiting for. */
+  waiting?: string;
+  /** Something to copy, such as an add-on's code. */
+  code?: { label: string; value: string };
+  /** The steps "Show me how" opens to, each words or words and a picture. */
+  steps?: (string | Node | (string | Node)[])[];
+  /** "Don't show this again", which calls this as it's ticked or unticked. */
+  quiet?: (quiet: boolean) => void;
+  buttons: PromptButton[];
 }
 
 export const POPUP_MESSAGES = {
@@ -61,7 +84,7 @@ export class Overlay {
 
   constructor(private events: OverlayEvents) {
     const style = document.createElement('style');
-    style.textContent = STYLES + CONTROL_STYLES + PANEL_STYLES + MENU_STYLES + TUTORIAL_STYLES + EPISODE_STYLES;
+    style.textContent = STYLES + CONTROL_STYLES + PANEL_STYLES + MENU_STYLES + TUTORIAL_STYLES + EPISODE_STYLES + MAKING_STYLES;
     this.lookupBox.append(this.lookup);
     this.stack.append(this.lookupBox, this.line);
     this.root.append(this.stack, this.noticeEl, this.promptEl, this.drop);
@@ -83,6 +106,10 @@ export class Overlay {
     this.root.addEventListener('mousedown', (e) => {
       if ((e.target as HTMLElement).closest?.('button')) e.preventDefault();
     });
+    // the prompt's too
+    for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'wheel', 'contextmenu']) {
+      this.promptEl.addEventListener(type, (e) => e.stopPropagation());
+    }
     this.stack.addEventListener('pointerenter', () => (this.overStack = true));
     this.stack.addEventListener('pointerleave', () => {
       this.overStack = false;
@@ -90,6 +117,10 @@ export class Overlay {
       this.events.leave();
     });
     this.line.addEventListener('pointermove', (e) => this.onLineMove(e));
+    this.line.addEventListener('pointerleave', () => {
+      this.lastPointed = -1;
+      this.events.hover(-1);
+    });
     this.line.addEventListener('pointerdown', (e) => {
       const index = this.charAt(e);
       if (index < 0) return;
@@ -188,6 +219,21 @@ export class Overlay {
     if (element.parentNode !== this.shadow) this.shadow.append(element);
   }
 
+  /**
+   * No pointer over the video, Mizune's parts of it or the page's: a recording of the tab has the
+   * pointer in it, so it's put away for the moment a card's picture is taken from one.
+   */
+  hidePointer(hide: boolean) {
+    this.root.classList.toggle('no-pointer', hide);
+    document.documentElement.classList.toggle(NO_POINTER, hide);
+    if (hide && !document.getElementById(NO_POINTER)) {
+      const style = document.createElement('style');
+      style.id = NO_POINTER;
+      style.textContent = `html.${NO_POINTER}, html.${NO_POINTER} * { cursor: none !important; }`;
+      (document.head ?? document.documentElement).append(style);
+    }
+  }
+
   /** No pointer over Mizune's parts of the video, while the app would hide it. */
   hideCursor(hide: boolean) {
     this.root.classList.toggle('no-cursor', hide);
@@ -216,9 +262,24 @@ export class Overlay {
     this.host.style.setProperty('--raised', `color-mix(in srgb, ${colors.surface} ${dark ? 95 : 40}%, #fff)`);
   }
 
-  /** Hidden for a moment while the tab is captured for a card's picture. */
-  setCapturing(on: boolean) {
+  /**
+   * Out of the way while the tab is captured for a card's picture: at once for a still, or with
+   * [fade] for a line's take, answering once it's faded.
+   */
+  setCapturing(on: boolean, fade = false): Promise<void> {
+    this.root.classList.toggle('instant', !fade);
     this.root.classList.toggle('capturing', on);
+    this.promptEl.classList.toggle('out', on);
+    // the card being made's corners are round its picture: square for the moment it's taken
+    this.makingNow?.element.classList.toggle('capturing', on);
+    return fade ? new Promise((resolve) => setTimeout(resolve, CAPTURE_FADE)) : Promise.resolve();
+  }
+
+  /** Out of the way while a card's line is played again, but for the notice saying so: answers once faded. */
+  taking(on: boolean): Promise<void> {
+    this.root.classList.toggle('taking', on);
+    this.promptEl.classList.toggle('out', on);
+    return new Promise((resolve) => setTimeout(resolve, on ? CAPTURE_FADE : 0));
   }
 
   // ---- the line -----------------------------------------------------------------------------
@@ -237,6 +298,7 @@ export class Overlay {
     }
     if (text !== this.lineText) {
       this.lineText = text;
+      this.hovered = null;
       this.chars = [...text].map((ch, i) => {
         if (ch === '\n') return h('br') as unknown as HTMLElement;
         const span = h('span', 'c', ch);
@@ -272,10 +334,24 @@ export class Overlay {
       this.chars.forEach((c, i) => c.classList.toggle('sel', this.dragged && index >= 0 && i >= a && i <= b));
       return;
     }
-    if (index >= 0 && index !== this.lastPointed) {
+    // the word there lights; a click is what looks it up
+    if (index !== this.lastPointed) {
       this.lastPointed = index;
-      this.events.point(index);
+      this.events.hover(index);
     }
+  }
+
+  /** The characters of the word under the pointer, lit as one to click; null for none. */
+  private hovered: [number, number] | null = null;
+
+  hoverWord(range: [number, number] | null) {
+    this.hovered = range;
+    this.chars.forEach((c, i) => {
+      const lit = !!range && i >= range[0] && i < range[1];
+      c.classList.toggle('hv', lit);
+      c.classList.toggle('hv-first', lit && i === range![0]);
+      c.classList.toggle('hv-last', lit && i === range![1] - 1);
+    });
   }
 
   // ---- the lookup ---------------------------------------------------------------------------
@@ -299,9 +375,10 @@ export class Overlay {
 
   /**
    * Says what a key or a card just did, as the app's notice: it fades in, stays a moment and fades
-   * away. An error stays to be read, and one with a button for long enough to press it.
+   * away. An error stays to be read, and one with a button for long enough to press it. With
+   * [spinner], it's something still going on.
    */
-  notice(text: string, options: { error?: boolean; action?: PromptButton; stay?: boolean } = {}) {
+  notice(text: string, options: { error?: boolean; action?: PromptButton; stay?: boolean; spinner?: boolean; recording?: boolean; long?: boolean } = {}) {
     clearTimeout(this.noticeTimer);
     if (this.noticeEl.hidden) {
       // from nothing, so it has something to fade in from
@@ -312,8 +389,10 @@ export class Overlay {
     this.noticeEl.classList.remove('fading');
     this.noticeEl.classList.toggle('error', !!options.error);
     this.noticeEl.replaceChildren(h('span', undefined, text));
+    if (options.spinner) this.noticeEl.prepend(h('span', 'spin'));
+    if (options.recording) this.noticeEl.prepend(h('span', 'rec'));
     if (options.action) {
-      const button = h('button', undefined, options.action.label);
+      const button = h('button', options.action.main === false ? 'plain' : undefined, options.action.label);
       button.addEventListener('click', () => {
         this.noticeEl.hidden = true;
         options.action!.run?.();
@@ -324,7 +403,7 @@ export class Overlay {
     this.noticeTimer = window.setTimeout(() => {
       this.noticeEl.classList.add('fading');
       this.noticeTimer = window.setTimeout(() => (this.noticeEl.hidden = true), MOTION.noticeOut);
-    }, options.action ? 7000 : options.error ? 4000 : MOTION.noticeStays);
+    }, options.action || options.long ? 7000 : options.error ? 4000 : MOTION.noticeStays);
   }
 
   prompt(title: string, body: string, buttons: PromptButton[], chooseFile = false) {
@@ -359,11 +438,105 @@ export class Overlay {
     }
     this.promptEl.replaceChildren(heading, text, row);
     this.promptEl.hidden = false;
+    this.asking = 'prompt';
+  }
+
+  /** What's in the prompt's place: a question (for a subtitle file, say), or a card's dialog. */
+  private asking: 'prompt' | 'dialog' = 'prompt';
+
+  /** Puts the prompt away if it's a question ([prompt]), not a card's dialog, which waits for its own answer. */
+  closeQuestion() {
+    if (this.asking === 'prompt') this.closePrompt();
+  }
+
+  /** Puts the notice away now, if it's the one saying [text] (or any, without [text]). */
+  closeNotice(text?: string) {
+    if (text != null && this.noticeEl.textContent !== text && !this.noticeEl.textContent?.startsWith(text)) return;
+    clearTimeout(this.noticeTimer);
+    this.noticeEl.hidden = true;
   }
 
   closePrompt() {
     this.promptEl.hidden = true;
   }
+
+  get promptOpen() {
+    return !this.promptEl.hidden;
+  }
+
+  /** A card's dialog ([DialogSpec]), in the prompt's place; it grows to fit, and never scrolls. */
+  dialog(spec: DialogSpec) {
+    const parts: Node[] = [h('h2', undefined, spec.title), h('p', undefined, spec.body)];
+    if (spec.code) {
+      const code = h('div', 'code');
+      const copy = h('button', undefined, 'Copy');
+      copy.addEventListener('click', () => {
+        navigator.clipboard.writeText(spec.code!.value).then(() => (copy.textContent = 'Copied'), () => {});
+      });
+      code.append(h('span', 'label', spec.code.label), h('span', 'value', spec.code.value), copy);
+      parts.push(code);
+    }
+    if (spec.waiting) {
+      const waiting = h('div', 'waiting');
+      waiting.append(h('span', 'spin'), h('span', undefined, spec.waiting));
+      parts.push(waiting);
+    }
+    if (spec.steps?.length) {
+      const how = h('details', 'how');
+      const list = h('ol');
+      for (const step of spec.steps) {
+        const item = h('li');
+        const words = h('div');
+        words.append(...(Array.isArray(step) ? step : [step]));
+        item.append(words);
+        list.append(item);
+      }
+      how.append(h('summary', undefined, 'Show me how'), list);
+      parts.push(how);
+    }
+    const row = h('div', 'buttons');
+    if (spec.quiet) {
+      const label = h('label', 'tick');
+      const box = h('input');
+      box.type = 'checkbox';
+      box.addEventListener('change', () => spec.quiet!(box.checked));
+      label.append(box, 'Don’t show this again');
+      row.append(label);
+    }
+    for (const b of spec.buttons) {
+      if (b.href) {
+        const a = h('a', b.main ? 'button main' : 'button', b.label);
+        a.href = b.href;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        if (b.run) a.addEventListener('click', () => b.run!());
+        row.append(a);
+      } else {
+        const button = h('button', b.main ? 'main' : undefined, b.label);
+        button.addEventListener('click', () => b.run?.());
+        row.append(button);
+      }
+    }
+    parts.push(row);
+    this.asking = 'dialog';
+    this.promptEl.replaceChildren(...parts);
+    this.promptEl.hidden = false;
+  }
+
+  /**
+   * The card being made, over [box] (the video's area), above everything else of Mizune's: the
+   * panel beside the video too, which it dims with the rest.
+   */
+  making(spec: MakingCard, box: DOMRect): Making {
+    const making = new Making(spec, box);
+    this.makingNow = making;
+    this.shadow.append(making.element);
+    making.open();
+    return making;
+  }
+
+  /** The card being made, if one is. */
+  private makingNow: Making | null = null;
 
   showDrop(on: boolean) {
     this.drop.hidden = !on;

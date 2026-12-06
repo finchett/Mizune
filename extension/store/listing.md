@@ -22,7 +22,7 @@ which this is, at 130):
 **Description:**
 
 > Mizune is for learning Japanese from what you watch. On Netflix and YouTube it shows the
-> Japanese subtitles as text. Point at a word to see its dictionary entry, and
+> Japanese subtitles as text. Click a word to see its dictionary entry, and
 > press a key to add it to Anki with the line it came from, the line's audio and a picture of
 > the scene.
 >
@@ -41,8 +41,8 @@ which this is, at 130):
 > It works on its own. If the Mizune app is installed on the same computer, the extension uses
 > the app's dictionaries, Anki settings and keys instead of keeping its own.
 >
-> Turn it on and off for a tab from the toolbar button, or with Alt+Shift+M. On pages other
-> than Netflix and YouTube, it only runs when you click the button there.
+> Mizune is off in a tab until you click its toolbar button there, or press Alt+Shift+M. The
+> same click or key turns it off again.
 >
 > Cards need Anki open on the same computer, with the AnkiConnect add-on.
 >
@@ -64,7 +64,7 @@ which this is, at 130):
 | Permission | Justification |
 |---|---|
 | `nativeMessaging` | Talks to the Mizune desktop app (`app.mizune.host`) when the user has it installed, so lookups and cards use the app's dictionaries and settings. Without the app the extension uses its own built-in engine. |
-| `activeTab` | When the user clicks the toolbar button on a page that isn't Netflix or YouTube, Mizune runs on that tab only. It's also what lets it take the picture of the tab for a flashcard. |
+| `activeTab` | Mizune only runs in a tab after the user clicks the toolbar button there (or presses its shortcut). On a page that isn't Netflix or YouTube, the click is what lets it run on that tab. It's also what lets it take the picture of the tab for a flashcard. |
 | `scripting` | Checks the current tab for a video and adds Mizune's subtitle overlay to it after the user clicks the toolbar button. |
 | `storage` | Keeps the user's settings (Anki deck and note type, keys, theme, subtitle size). |
 | `unlimitedStorage` | Dictionaries are stored in the browser, in a SQLite database. With the ones users add they run to hundreds of megabytes, and this keeps the browser from clearing them when space is short. |
@@ -103,7 +103,7 @@ makes. Build steps are in `extension/BUILD.md`, which is inside it.
 > Node, because engine.js includes code compiled from Kotlin (the dictionary and subtitle
 > code the extension shares with the Mizune apps).
 >
-> To test without accounts: open any YouTube video with Japanese captions and point at a word in
+> To test without accounts: open any YouTube video with Japanese captions and click a word in
 > the subtitles Mizune draws. Netflix needs a subscription. The Mizune app and Anki are
 > optional; without them the extension uses its own built-in dictionary, and the card button
 > says Anki isn't connected.

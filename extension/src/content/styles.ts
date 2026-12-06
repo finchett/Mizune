@@ -2,15 +2,23 @@
 import { EASE } from './motion';
 import { CARD_RADIUS } from './panel';
 
+const FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif';
+
 export const STYLES = `
 :host { all: initial; }
 * { box-sizing: border-box; }
 .root {
   position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147483646;
-  pointer-events: none; font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+  pointer-events: none; font-family: ${FONT};
   color: var(--onSurface); -webkit-font-smoothing: antialiased;
 }
-.root.capturing { visibility: hidden; }
+.root { transition: opacity 0.25s ${EASE}; }
+/* out of the tab's picture while it's filmed: faded for a card's take, at once for a still */
+.root.capturing { opacity: 0; }
+.root.capturing.instant { transition: none; visibility: hidden; }
+/* while a card's line plays again: all but the notice saying so */
+.root > * { transition: opacity 0.25s ${EASE}; }
+.root.taking > :not(.notice) { opacity: 0; pointer-events: none; }
 .root.in-card { border-radius: ${CARD_RADIUS}px; overflow: hidden; }
 /* the gutter around the video's card: everything but a rounded hole over the card, which the page shows through */
 .frame {
@@ -42,6 +50,11 @@ export const STYLES = `
    to make up for it) they can push a word onto the next row as it lights */
 .line .c.first { border-top-left-radius: 8px; border-bottom-left-radius: 8px; box-shadow: -5px 0 0 var(--lit); }
 .line .c.last { border-top-right-radius: 8px; border-bottom-right-radius: 8px; box-shadow: 5px 0 0 var(--lit); }
+/* the word under the pointer, fainter: a click looks it up */
+.line .c.hv:not(.hl, .sel) { --lit: rgba(255, 255, 255, 0.17); background: var(--lit); cursor: pointer; }
+.line .c.hv-first:not(.hl, .sel) { border-top-left-radius: 8px; border-bottom-left-radius: 8px; box-shadow: -5px 0 0 var(--lit); }
+.line .c.hv-last:not(.hl, .sel) { border-top-right-radius: 8px; border-bottom-right-radius: 8px; box-shadow: 5px 0 0 var(--lit); }
+.line .c.hv-first.hv-last:not(.hl, .sel) { box-shadow: -5px 0 0 var(--lit), 5px 0 0 var(--lit); }
 .line .c.first.last { box-shadow: -5px 0 0 var(--lit), 5px 0 0 var(--lit); }
 .line .peek { font-size: 0.7em; }
 .line .peek.none { opacity: 0.7; }
@@ -105,6 +118,12 @@ export const STYLES = `
   border: none; border-radius: 999px; padding: 3px 10px; cursor: pointer; font: inherit; font-size: 13px;
   background: var(--primary); color: var(--onPrimary); text-shadow: none;
 }
+.notice button.plain { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.notice .spin { border-color: rgba(255, 255, 255, 0.3); border-top-color: #fff; }
+/* the line's being recorded */
+.notice .rec { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #ff4b3e; animation: mz-rec 1.2s ease-in-out infinite; }
+@keyframes mz-rec { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .notice .rec { animation: none; } }
 
 /* asking for a subtitle file, or saying what to set up */
 .prompt {
@@ -121,6 +140,50 @@ export const STYLES = `
   background: color-mix(in srgb, var(--onSurface) 9%, transparent); color: var(--onSurface);
 }
 .prompt button.main, .prompt a.button.main { background: var(--primary); color: var(--onPrimary); }
+.prompt .buttons { align-items: center; }
+.prompt .buttons button, .prompt .buttons a.button, .prompt .tick { white-space: nowrap; }
+
+/* a card's dialog: what it's waiting for, a code to copy, the steps, and "Don't show this again" */
+.spin {
+  width: 14px; height: 14px; border-radius: 50%; flex: none; animation: mz-spin 0.9s linear infinite;
+  border: 2px solid color-mix(in srgb, var(--primary) 25%, transparent); border-top-color: var(--primary);
+}
+@keyframes mz-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
+.prompt .waiting { display: flex; align-items: center; gap: 10px; margin: -4px 0 14px; font-size: 13.5px; color: var(--onSurfaceVariant); }
+.prompt .code { display: flex; align-items: center; gap: 10px; margin: -2px 0 14px; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--surfaceVariant); }
+.prompt .code .label { font-size: 12.5px; color: var(--onSurfaceVariant); }
+.prompt .code .value { flex: 1; font: 600 16px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.06em; user-select: all; }
+.prompt .code button { padding: 4px 12px; font-size: 13px; }
+.prompt details.how { margin: 0 0 14px; border-radius: 10px; background: var(--surfaceVariant); }
+.prompt details.how summary {
+  list-style: none; cursor: pointer; padding: 8px 12px; font-weight: 500; color: var(--primary);
+  display: flex; align-items: center; gap: 6px;
+}
+.prompt details.how summary::-webkit-details-marker { display: none; }
+.prompt details.how summary::after {
+  content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg) translate(-2px, -2px); margin-left: 2px;
+}
+.prompt details.how[open] summary::after { transform: rotate(-135deg) translate(-1px, -1px); }
+.prompt details.how ol { margin: 0; padding: 0 14px 12px; list-style: none; counter-reset: step; }
+.prompt details.how li { counter-increment: step; display: grid; grid-template-columns: 22px 1fr; gap: 8px; margin-top: 10px; font-size: 13.5px; }
+.prompt details.how li::before {
+  content: counter(step); width: 20px; height: 20px; border-radius: 50%; margin-top: 1px;
+  display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600;
+  background: color-mix(in srgb, var(--primary) 18%, transparent); color: var(--primary);
+}
+.prompt details.how a { color: var(--primary); }
+.prompt .menu-path {
+  display: inline-flex; padding: 1px 7px; border-radius: 6px; font-size: 12.5px; white-space: nowrap;
+  background: color-mix(in srgb, var(--onSurface) 9%, transparent); color: var(--onSurface);
+}
+.prompt .tick { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; color: var(--onSurfaceVariant); cursor: pointer; }
+.prompt .tick input { accent-color: var(--primary); margin: 0; width: 15px; height: 15px; }
+/* out of the tab's picture while it's taken */
+.prompt.out { visibility: hidden; }
+/* no pointer in the tab's picture either: it's recorded with the tab */
+.root.no-pointer, .root.no-pointer * { cursor: none !important; }
 .drop {
   position: absolute; inset: 0; border: 3px dashed var(--primary); border-radius: 12px;
   background: color-mix(in srgb, var(--primary) 18%, transparent); pointer-events: none;

@@ -1,16 +1,24 @@
 package app.mizune.browser
 
 import app.mizune.anki.AnkiBackend
+import app.mizune.anki.AnkiConnect
 import app.mizune.anki.AnkiException
+import app.mizune.anki.AnkiNotAllowed
+import app.mizune.anki.AnkiUnreachable
+import app.mizune.anki.CardFormat
 import app.mizune.anki.CardMedia
 import app.mizune.anki.CardSource
 import app.mizune.anki.CardTarget
+import app.mizune.anki.CardTemplate
 import app.mizune.anki.CardWriter
 import app.mizune.anki.MinedWord
+import app.mizune.anki.MizuneNoteType
 import app.mizune.boolean
+import app.mizune.dictionary.Definition
 import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.LookupResult
+import app.mizune.dictionary.TermEntry
 import app.mizune.jsonOf
 import app.mizune.long
 import app.mizune.number
@@ -56,6 +64,25 @@ class ExtensionEngine(
 
         /** The rest of what "hello" says: version, theme, keys and the player settings. */
         fun hello(): Map<String, Any?>
+
+        /** Starts Anki, where this runtime can: the app can, the extension on its own can't. */
+        fun openAnki(): AnkiStart = AnkiStart.Unsupported
+
+        /** Turns Anki cards on, from the dialog that says they're off; false if it can't here. */
+        fun enableCards(): Boolean = false
+    }
+
+    /** What [Setup.openAnki] did, as the page is told it ("opening", "notFound"…). */
+    enum class AnkiStart(val wire: String) {
+        /** Anki's starting: AnkiConnect should answer once it's up. */
+        Opening("opening"),
+
+        /** Anki's running already, so if nothing answers, it's AnkiConnect that's missing. */
+        Running("running"),
+
+        /** No Anki where it's usually installed. */
+        NotFound("notFound"),
+        Unsupported("unsupported"),
     }
 
     /** What the page sent for a card: the line's audio as the browser recorded it, and a still. */
@@ -84,6 +111,10 @@ class ExtensionEngine(
         "checkCard" -> checkCard(message, setup(message))
         "addCard" -> addCard(message, setup(message))
         "removeCard" -> removeCard(message["noteId"].long() ?: 0, setup(message))
+        "addAudio" -> addAudio(message, setup(message))
+        "openAnki" -> jsonOf("type" to "openAnki", "state" to setup(message).openAnki().wire)
+        "enableCards" -> jsonOf("type" to "enableCards", "enabled" to setup(message).enableCards())
+        "cardLook" -> cardLook(message.string("translation"), setup(message))
         else -> failure("Mizune doesn't know \"$type\"; it may need updating")
     }
 
@@ -93,6 +124,31 @@ class ExtensionEngine(
         "dictionaries" to database.dictionaries().count { it.enabled },
         "anki" to setup.ankiEnabled,
     ).let { JsonObject(it + setup.hello().mapValues { (_, v) -> toJson(v) }) }
+
+    /**
+     * How a card looks as it's made here, for the options page's preview while the app makes the
+     * cards: whether they're on, where they go, and the note type's own templates and CSS over a
+     * sample card's fields ("look"; none where Anki can't say and the note type isn't Mizune's own).
+     */
+    private fun cardLook(translation: String, setup: Setup): JsonObject {
+        if (!setup.ankiEnabled) return jsonOf("type" to "cardLook", "enabled" to false)
+        val target = try {
+            setup.cardTarget()
+        } catch (e: AnkiException) {
+            return jsonOf("type" to "cardLook", "enabled" to true, "message" to e.message)
+        }
+        val noteType = target.format.noteType
+        val look = try {
+            (setup.anki() as? AnkiConnect)?.let { sampleCard(database, it.templates(noteType), it.styling(noteType), target.format, translation) }
+        } catch (e: AnkiException) {
+            null
+        } ?: sampleCard(database, MizuneNoteType.templates, MizuneNoteType.css, target.format, translation).takeIf { noteType == MizuneNoteType.NAME }
+        return jsonOf(
+            "type" to "cardLook", "enabled" to true,
+            "deck" to target.deck, "noteType" to noteType, "tags" to target.tags.joinToString(" "),
+            "look" to look,
+        )
+    }
 
     /** A word at [start], or with [length] just the text dragged across. */
     private fun find(text: String, start: Int, length: Int): LookupResult? =
@@ -151,11 +207,15 @@ class ExtensionEngine(
 
     /** The [Card] the message names; throws [Refused] with the failure to answer with. */
     private fun card(message: JsonObject, setup: Setup): Card {
-        if (!setup.ankiEnabled) throw Refused(failure("Turn on Anki cards in Mizune's settings first"))
+        if (!setup.ankiEnabled) throw Refused(failure("Turn on Anki cards in Mizune's settings first", "cardsOff"))
         val target = try {
             setup.cardTarget().let { if (message["anyway"].boolean() == true) it.copy(allowDuplicates = true) else it }
         } catch (e: AnkiException) {
-            throw Refused(failure(e.message ?: "Anki isn't set up in Mizune yet"))
+            // reaching Anki for the note type's fields: said as the card's own would be
+            if (e is AnkiUnreachable || e is AnkiNotAllowed) throw e
+            // a closed Anki first: choosing a note type and deck needs it open anyway
+            setup.anki().decks()
+            throw Refused(failure(e.message ?: "Anki isn't set up in Mizune yet", "setup"))
         }
         val line = message.obj("line") ?: throw Refused(failure("The card has no line"))
         val sentence = line.string("text")
@@ -184,30 +244,38 @@ class ExtensionEngine(
         "message" to "${card.expression} with this sentence is in Anki already",
     )
 
-    /** Runs [block] for the card [message] names, answering Anki's refusals as the page expects them. */
+    /**
+     * Runs [block] for the card [message] names, answering Anki's refusals as the page expects
+     * them: with a "problem" when the page can help ("ankiClosed", "ankiNotAllowed", "cardsOff", "setup").
+     */
     private fun withCard(message: JsonObject, setup: Setup, block: (Card) -> JsonObject): JsonObject {
-        val card = try {
-            card(message, setup)
-        } catch (e: Refused) {
-            return e.reply
-        }
+        var card: Card? = null
         return try {
-            block(card)
+            block(card(message, setup).also { card = it })
+        } catch (e: Refused) {
+            e.reply
         } catch (e: CardWriter.Duplicate) {
-            duplicate(e, card)
+            duplicate(e, card!!)
+        } catch (e: AnkiUnreachable) {
+            failure(e.message!!, "ankiClosed")
+        } catch (e: AnkiNotAllowed) {
+            failure(e.message!!, "ankiNotAllowed")
         } catch (e: AnkiException) {
             failure(e.message ?: "Anki refused the card")
         }
     }
 
     /**
-     * Whether the card can go in, before the page spends time recording for it, and which media
-     * its note type has a field for.
+     * Whether the card can go in, before the page spends time recording for it, which media its
+     * note type has a field for, and the deck it goes into.
      */
     private fun checkCard(message: JsonObject, setup: Setup) = withCard(message, setup) { card ->
         CardWriter(setup.anki()).check(card.word, card.target)
         val sources = card.target.format.fields.values.toSet()
-        jsonOf("type" to "canAdd", "audio" to (CardSource.SentenceAudio in sources), "image" to (CardSource.Screenshot in sources))
+        jsonOf(
+            "type" to "canAdd", "audio" to (CardSource.SentenceAudio in sources), "image" to (CardSource.Screenshot in sources),
+            "deck" to card.target.deck,
+        )
     }
 
     private fun addCard(message: JsonObject, setup: Setup) = withCard(message, setup) { card ->
@@ -222,9 +290,33 @@ class ExtensionEngine(
         jsonOf("type" to "added", "noteId" to added.noteId, "message" to "Added ${card.expression} to Anki" + (missing?.let { " (no $it)" } ?: ""))
     }
 
+    /** The line's audio for a card that went in without it, the toolbar button having let the page record it (Chrome). */
+    private fun addAudio(message: JsonObject, setup: Setup) = withCard(message, setup) { card ->
+        val noteId = message["noteId"].long() ?: return@withCard failure("Which card?")
+        val attachments = Attachments(
+            audio = message.string("audio").ifEmpty { null }?.let { Base64.decode(it) },
+            audioType = message.string("audioType").ifEmpty { null },
+            // filmed as the line was recorded, in place of the card's still
+            image = message.string("image").ifEmpty { null }?.let { Base64.decode(it) },
+            imageType = message.string("imageType").ifEmpty { null },
+        )
+        val added = CardWriter(setup.anki()).addAudio(noteId, card.word, card.target, setup.media(attachments))
+        val moving = attachments.image != null
+        jsonOf(
+            "type" to "audioAdded", "added" to added,
+            "message" to when {
+                !added -> "${card.expression} has no field for audio"
+                moving -> "Added ${card.expression}’s line and a moving picture"
+                else -> "Added ${card.expression}’s line"
+            },
+        )
+    }
+
     private fun removeCard(noteId: Long, setup: Setup): JsonObject = try {
         CardWriter(setup.anki()).remove(noteId)
         jsonOf("type" to "removed", "message" to "Removed the card from Anki")
+    } catch (e: AnkiUnreachable) {
+        failure(e.message!!, "ankiClosed")
     } catch (e: AnkiException) {
         failure(e.message ?: "Anki refused")
     }
@@ -236,8 +328,48 @@ class ExtensionEngine(
         const val PROTOCOL = 1
 
         /** Card work waits for Anki and video tools; the app answers lookups beside it. */
-        val SLOW = setOf("checkCard", "addCard", "removeCard")
+        val SLOW = setOf("checkCard", "addCard", "removeCard", "addAudio", "openAnki", "enableCards", "cardLook")
 
-        fun failure(message: String): JsonObject = jsonOf("type" to "error", "message" to message)
+        /**
+         * A sample card of [format], for a preview: the note type's [templates] and [css], and its
+         * fields filled as a card's would be, from a word looked up in the dictionaries there are
+         * (or a stand-in), with [SAMPLE_AUDIO] and [SAMPLE_IMAGE] for its media.
+         */
+        fun sampleCard(database: DictionaryDatabase, templates: List<CardTemplate>, css: String, format: CardFormat, translation: String): Map<String, Any?> {
+            val found = runCatching { DictionaryLookup(database).lookup(SAMPLE_SENTENCE, SAMPLE_START) }.getOrNull()
+                ?.takeIf { it.entries.isNotEmpty() }
+            val entry = found?.entries?.first() ?: SAMPLE_ENTRY
+            val word = MinedWord(
+                SAMPLE_SENTENCE, SAMPLE_START, found?.matchLength ?: 2, entry, translation.ifEmpty { null },
+                "Show 01", 83.765, 85.345, audioFile = SAMPLE_AUDIO, imageFile = SAMPLE_IMAGE,
+            )
+            return mapOf(
+                "templates" to templates.map { mapOf("name" to it.name, "front" to it.front, "back" to it.back) },
+                "css" to css,
+                "fields" to word.fields(format),
+            )
+        }
+
+        /** An error, with what kind of [problem] it is when the page shows its own help for it. */
+        fun failure(message: String, problem: String? = null): JsonObject =
+            if (problem == null) jsonOf("type" to "error", "message" to message)
+            else jsonOf("type" to "error", "message" to message, "problem" to problem)
     }
 }
+
+private const val SAMPLE_SENTENCE = "今日はいい天気ですね"
+/** Where 天気 starts in it. */
+private const val SAMPLE_START = 5
+/** The media a sample card names, which the preview puts its own pictures in for. */
+private const val SAMPLE_AUDIO = "mizune-sample.ogg"
+private const val SAMPLE_IMAGE = "mizune-sample.webp"
+
+/** 天気, for a preview when no dictionary has it. */
+private val SAMPLE_ENTRY = TermEntry(
+    "天気", "てんき", 2, emptyList(),
+    listOf(
+        Definition("Sample", "[\"weather\",\"the elements\"]", "n", ""),
+        Definition("Sample", "[\"fair weather\",\"fine weather\"]", "n", ""),
+    ),
+    emptyList(), listOf(1),
+)

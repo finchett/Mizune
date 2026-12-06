@@ -4,6 +4,7 @@ import android.app.Application
 import app.mizune.anki.AnkiDroid
 import app.mizune.dictionary.AndroidSql
 import app.mizune.dictionary.BundledDictionaries
+import app.mizune.dictionary.CatalogDictionaries
 import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.mining.MiningStore
@@ -79,7 +80,11 @@ class App : Application() {
         sendUsageStats()
         Thread {
             dictionaryDatabase.deleteIncomplete()
-            BundledDictionaries.installMissing(this, dictionaryDatabase)
+            synchronized(CatalogDictionaries.imports) {
+                // (it downloads while the bundled JMdict goes in, and goes in after it)
+                CatalogDictionaries.fetchFrequencyList(this, dictionaryDatabase)
+                BundledDictionaries.installMissing(this, dictionaryDatabase)
+            }
         }.start()
     }
 }

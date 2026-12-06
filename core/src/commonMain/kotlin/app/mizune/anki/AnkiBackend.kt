@@ -20,6 +20,16 @@ interface AnkiBackend {
 
     fun deleteNotes(ids: List<Long>)
 
+    /** Makes a note type of [fields], with [css] and a card for each of [templates]. */
+    fun createNoteType(name: String, fields: List<String>, css: String, templates: List<CardTemplate>): Unit =
+        throw AnkiException("This Anki can't make note types")
+
+    fun createDeck(name: String): Unit = throw AnkiException("This Anki can't make decks")
+
+    /** Sets some of a note's fields, leaving the others as they are. */
+    fun updateFields(noteId: Long, fields: Map<String, String>): Unit =
+        throw AnkiException("This Anki can't change a card once it's in")
+
     /**
      * Why the note would be refused, or null if it would be taken. The first field has to be
      * new to the deck, as Anki's own duplicate check has it.
@@ -86,6 +96,8 @@ class CardWriter(private val anki: AnkiBackend) {
     /** Throws [Duplicate] if Anki has the card already (unless that's allowed), or why it can't be added. */
     fun check(word: MinedWord, target: CardTarget) {
         val format = target.format
+        // Mizune's own note type and deck, on the first card that goes into them
+        MizuneNoteType.ensure(anki, format.noteType, target.deck)
         val textFields = word.fields(format)
         anki.cannotAdd(target.deck, format.noteType, textFields)?.let { reason ->
             if (AnkiBackend.DUPLICATE in reason || "duplicate" in reason) {
@@ -99,6 +111,30 @@ class CardWriter(private val anki: AnkiBackend) {
     }
 
     fun remove(noteId: Long) = anki.deleteNotes(listOf(noteId))
+
+    /**
+     * The line's audio for a card that went in without it ([noteId], added from [word]), and the
+     * picture filmed while it was recorded, in place of the card's still, if there is one: true
+     * if the audio's in now, false if there was no audio to add or no field for it.
+     */
+    fun addAudio(noteId: Long, word: MinedWord, target: CardTarget, media: CardMedia): Boolean {
+        val format = target.format
+        val audioFields = format.fields.filterValues { it == CardSource.SentenceAudio }.keys
+        if (audioFields.isEmpty()) return false
+        val data = media.audio(word)?.takeIf { it.isNotEmpty() } ?: return false
+        val base = word.mediaBaseName()
+        val name = anki.storeMedia("$base.ogg", data)
+        val values = audioFields.associateWith { word.copy(audioFile = name).field(CardSource.SentenceAudio) }.toMutableMap()
+        val pictureFields = format.fields.filterValues { it == CardSource.Screenshot }.keys
+        val picture = if (pictureFields.isEmpty()) null else media.image(word)?.takeIf { it.data.isNotEmpty() }
+        if (picture != null) {
+            // a name of its own, so Anki shows the new one rather than the still it has by that name
+            val image = anki.storeMedia("${base}_moving.${picture.extension}", picture.data)
+            pictureFields.forEach { values[it] = word.copy(imageFile = image).field(CardSource.Screenshot) }
+        }
+        anki.updateFields(noteId, values)
+        return true
+    }
 
     companion object {
         fun friendly(message: String, target: CardTarget) = when {

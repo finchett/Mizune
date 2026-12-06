@@ -38,6 +38,7 @@ class BrowserHost(
     private val settings: () -> Settings = { Settings() },
     private val anki: (Settings) -> AnkiBackend = { AnkiConnect(it.ankiUrl) },
     private val media: (Settings, Attachments) -> CardMedia = { s, a -> BrowserMedia(s, a, File(AppDirs.cache, "browser")) },
+    private val openAnki: () -> ExtensionEngine.AnkiStart = AnkiLauncher::open,
 ) {
     private val database = DictionaryDatabase { JdbcSql("jdbc:sqlite:" + File(dataDir, "dictionaries.db").path) }
 
@@ -50,6 +51,12 @@ class BrowserHost(
         override fun cardTarget() = s.cardTarget()
         override fun anki() = anki(s)
         override fun media(attachments: Attachments) = media(s, attachments)
+        override fun openAnki() = this@BrowserHost.openAnki()
+        override fun enableCards(): Boolean {
+            s.updateAnkiEnabled(true)
+            runCatching { java.util.prefs.Preferences.userRoot().flush() }
+            return true
+        }
         override fun hello() = mapOf(
             "version" to APP_VERSION,
             "theme" to mapOf(
@@ -64,6 +71,9 @@ class BrowserHost(
             "pauseOnLookup" to s.pauseOnLookup,
             "autoPause" to s.autoPause,
             "audioPadding" to s.ankiAudioPadding,
+            // a card's picture: filmed over the line when it moves, as the app's own cards
+            "imageAnimated" to s.ankiImageAnimated,
+            "imageHeight" to s.ankiImageHeight,
             "keys" to BROWSER_ACTIONS.associate { action -> action.name to s.keyMap.keysFor(action).map { it.name } },
         )
     }
@@ -270,6 +280,7 @@ class BrowserHost(
 /**
  * A card's media from what the browser sent: its recording of the line, turned into the same
  * mono Opus as the app's own clips, and its still, made into an AVIF like the app's screenshots.
+ * A moving picture (an animated WebP, filmed from the tab) goes in as it came.
  */
 internal class BrowserMedia(
     private val settings: Settings,
@@ -291,6 +302,7 @@ internal class BrowserMedia(
 
     override fun image(word: MinedWord, base: File): File? {
         val bytes = attachments.image ?: return null
+        if (isAnimatedWebp(bytes)) return File(base.path + ".webp").also { it.parentFile?.mkdirs(); it.writeBytes(bytes) }
         val still = File(workDir.apply { mkdirs() }, "${base.name}.still.png")
         val out = File(base.path + ".avif")
         return try {
@@ -301,3 +313,9 @@ internal class BrowserMedia(
         }
     }
 }
+
+/** RIFF…WEBPVP8X with the animation flag: what the extension films, frame by frame. */
+internal fun isAnimatedWebp(bytes: ByteArray): Boolean =
+    bytes.size > 20 &&
+        bytes.decodeToString(0, 4) == "RIFF" && bytes.decodeToString(8, 16) == "WEBPVP8X" &&
+        (bytes[20].toInt() and 0x02) != 0

@@ -14,16 +14,33 @@ class CardWriterTest {
     private class FakeAnki : AnkiBackend {
         val notes = mutableMapOf<Long, Map<String, String>>()
         val media = mutableListOf<String>()
-        override fun noteTypes() = listOf("Japanese sentences+")
-        override fun fieldNames(noteType: String) =
-            if (noteType == "Japanese sentences+") CardFormats.JapaneseSentencesPlus.fields.keys.toList() else emptyList()
-        override fun decks() = listOf("Mining")
+        val types = mutableListOf("Japanese sentences+")
+        val deckNames = mutableListOf("Mining")
+        val made = mutableListOf<String>()
+        override fun noteTypes() = types.toList()
+        override fun fieldNames(noteType: String) = when (noteType) {
+            "Japanese sentences+" -> CardFormats.JapaneseSentencesPlus.fields.keys.toList()
+            in types -> MizuneNoteType.fields
+            else -> emptyList()
+        }
+        override fun decks() = deckNames.toList()
+        override fun createNoteType(name: String, fields: List<String>, css: String, templates: List<CardTemplate>) {
+            types += name
+            made += "note type $name"
+        }
+        override fun createDeck(name: String) {
+            deckNames += name
+            made += "deck $name"
+        }
         override fun findNotes(deck: String, field: String, value: String) =
             notes.filterValues { it[field] == value }.keys.toList()
         override fun storeMedia(name: String, data: ByteArray): String = name.also { media += it }
         override fun addNote(deck: String, noteType: String, fields: Map<String, String>, tags: List<String>, allowDuplicate: Boolean): Long =
             (notes.size + 1L).also { notes[it] = fields }
         override fun deleteNotes(ids: List<Long>) { ids.forEach(notes::remove) }
+        override fun updateFields(noteId: Long, fields: Map<String, String>) {
+            notes[noteId] = notes.getValue(noteId) + fields
+        }
     }
 
     private val word = MinedWord(
@@ -34,10 +51,11 @@ class CardWriterTest {
 
     private val dir: File = Files.createTempDirectory("cards").toFile()
 
-    private inner class Media(val audioWorks: Boolean) : FileCardMedia(dir) {
+    private inner class Media(val audioWorks: Boolean, val picture: Boolean = true) : FileCardMedia(dir) {
         var made = 0
         override fun audio(word: MinedWord, out: File) = audioWorks.also { if (it) { out.writeText("ogg"); made++ } }
-        override fun image(word: MinedWord, base: File) = File(base.path + ".webp").also { it.writeText("img"); made++ }
+        override fun image(word: MinedWord, base: File) =
+            if (picture) File(base.path + ".webp").also { it.writeText("img"); made++ } else null
     }
 
     private val target = CardTarget(CardFormats.JapaneseSentencesPlus, "Mining", listOf("mizune"))
@@ -62,6 +80,31 @@ class CardWriterTest {
 
         writer.remove(added.noteId)
         assertTrue(anki.notes.isEmpty())
+    }
+
+    @Test fun addsTheAudioToACardThatWentInWithoutIt() {
+        val anki = FakeAnki()
+        val writer = CardWriter(anki)
+        val added = writer.add(word, target, Media(audioWorks = false))
+        val before = anki.notes.getValue(added.noteId)
+        assertTrue(writer.addAudio(added.noteId, word, target, Media(audioWorks = true, picture = false)))
+        val after = anki.notes.getValue(added.noteId)
+        assertEquals("[sound:Show_01_00m10s000ms_00m12s000ms.ogg]", after["SentAudio"])
+        assertEquals("only the audio changes", before - "SentAudio", after - "SentAudio")
+        assertTrue("no audio, nothing changed", !writer.addAudio(added.noteId, word, target, Media(audioWorks = false)))
+    }
+
+    @Test fun thePictureFilmedWithTheAudioTakesTheStillsPlace() {
+        val anki = FakeAnki()
+        val writer = CardWriter(anki)
+        val added = writer.add(word, target, Media(audioWorks = false))
+        val picture = target.format.fields.filterValues { it == CardSource.Screenshot }.keys.single()
+        val still = anki.notes.getValue(added.noteId).getValue(picture)
+        assertTrue(writer.addAudio(added.noteId, word, target, Media(audioWorks = true)))
+        val after = anki.notes.getValue(added.noteId)
+        assertEquals("[sound:Show_01_00m10s000ms_00m12s000ms.ogg]", after["SentAudio"])
+        assertEquals("<img alt=\"snapshot\" src=\"Show_01_00m10s000ms_00m12s000ms_moving.webp\">", after[picture])
+        assertTrue(still != after[picture])
     }
 
     @Test fun addsTheDuplicateWhenAllowed() {
@@ -91,5 +134,29 @@ class CardWriterTest {
 
     @Test fun searchTermsAreLiteral() {
         assertEquals("\"SentKanji:a\\*b\\_c\\\"d\"", AnkiBackend.quote("SentKanji:a*b_c\"d"))
+    }
+
+    @Test fun mizunesOwnNoteTypeAndDeckAreMadeForTheFirstCard() {
+        val anki = FakeAnki()
+        val writer = CardWriter(anki)
+        val mizune = CardTarget(MizuneNoteType.FORMAT, MizuneNoteType.DECK, listOf("mizune"))
+        val added = writer.add(word, mizune, Media(audioWorks = true))
+        assertEquals(listOf("note type Mizune", "deck Mizune"), anki.made)
+        val note = anki.notes.getValue(added.noteId)
+        assertEquals("初日", note["Word"])
+        assertEquals("<b>初日</b>はこんなもんでしょ", note["Sentence"])
+        assertEquals("[sound:Show_01_00m10s000ms_00m12s000ms.ogg]", note["Audio"])
+        // made once
+        writer.add(word, mizune.copy(allowDuplicates = true), Media(audioWorks = true))
+        assertEquals(2, anki.made.size)
+        // another deck chosen: it isn't made
+        val other = FakeAnki()
+        try {
+            CardWriter(other).add(word, mizune.copy(deck = "Sentences"), Media(audioWorks = true))
+            fail("a missing deck that isn't Mizune's was made")
+        } catch (e: AnkiException) {
+            assertEquals("Deck \"Sentences\" isn't in Anki", e.message)
+        }
+        assertEquals(listOf("note type Mizune"), other.made)
     }
 }
