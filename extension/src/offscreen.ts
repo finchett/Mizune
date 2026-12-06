@@ -1,11 +1,21 @@
-// Chrome only: runs the extension's own engine in a worker (a service worker can't start one),
+// Chrome only: runs the extension's own engine in a worker (a service worker can't start one)
+// and the installer that puts dictionaries into it,
 // and records the tab's audio while a line replays, with the video's part of the tab filmed for
 // an animated picture where the page won't let its video be read, or a still taken from it.
 // Capturing a tab takes its sound away from the speakers, so it's played back to them as well.
 import { FrameCollector } from './animated-webp';
+import { engineReady } from './engine-client';
+import { runInstaller } from './installs';
 import { ANIMATION, blobBase64, encodeStill, meanLuma, StillFormat, TabVideo } from './shared';
 
 new Worker('engine.js', { type: 'module' });
+
+// dictionaries are downloaded and put in from here, so the page that asked can be closed; this
+// page has no storage, so the background keeps what's landed
+runInstaller({
+  ready: () => engineReady(),
+  landed: (name, builtIn) => chrome.runtime.sendMessage({ type: 'installLanded', name, builtIn }),
+});
 
 let recording: {
   stream: MediaStream; context: AudioContext; recorder: MediaRecorder; chunks: Blob[]; peak: () => number;
@@ -19,14 +29,14 @@ let recording: {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.target !== 'offscreen') return false;
-  const work = message.type === 'start' ? start(message.streamId, message.video, message.film)
+  const work = message.type === 'start' ? start(message.streamId, message.video, message.film, message.listen)
     : message.type === 'grab' ? grab(message.format)
     : stop();
   work.then(sendResponse, (e) => sendResponse({ type: 'error', message: String(e?.message ?? e) }));
   return true;
 });
 
-async function start(streamId: string, video?: TabVideo, film = false) {
+async function start(streamId: string, video?: TabVideo, film = false, listen = 1) {
   if (recording) await stop();
   const tab = { chromeMediaSource: 'tab', chromeMediaSourceId: streamId };
   // the tab at its full size, so the video's part of it is as sharp as it's shown
@@ -38,7 +48,10 @@ async function start(streamId: string, video?: TabVideo, film = false) {
   });
   const context = new AudioContext();
   const source = context.createMediaStreamSource(stream);
-  source.connect(context.destination);
+  // the tab's sound goes on being heard, as loud as it was (it's recorded louder, at the video's full volume)
+  const heard = context.createGain();
+  heard.gain.value = listen;
+  source.connect(heard).connect(context.destination);
   const analyser = context.createAnalyser();
   analyser.fftSize = 2048;
   source.connect(analyser);

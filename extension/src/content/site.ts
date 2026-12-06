@@ -40,7 +40,7 @@ export interface Site {
    * Holds the picture in [rect] (the video's card, as the panel slides), rather than where the
    * site's player would put it; null gives it back. [besidePanel]: the study panel's out beside it.
    */
-  placeVideo?(rect: DOMRect | null, besidePanel?: boolean): void;
+  placeVideo?(rect: DOMRect | null, besidePanel?: boolean, above?: boolean): void;
   /**
    * Where the site's player sits in its page, where that isn't the whole window (YouTube's, among
    * the page's other things): Mizune's player, the panel too, takes that box, and scrolls with it.
@@ -163,6 +163,18 @@ function framing(card: DOMRect, filling: boolean, besidePanel: boolean, video: H
     objectFit = 'cover';
   }
   return { target, objectFit, filter };
+}
+
+/**
+ * Over everything (in a card being made), a picture bigger than [card] is cut to it, as the panel
+ * and the window cut it otherwise: so it's framed just as it is when it's put back.
+ */
+function cutTo(card: DOMRect, target: DOMRect, sx = 1, sy = 1) {
+  const top = card.top - target.top, left = card.left - target.left;
+  const bottom = target.bottom - card.bottom, right = target.right - card.right;
+  if (top <= 0 && left <= 0 && bottom <= 0 && right <= 0) return null;
+  const px = (n: number, s: number) => `${(Math.max(0, n) / s).toFixed(2)}px`;
+  return `inset(${px(top, sy)} ${px(right, sx)} ${px(bottom, sy)} ${px(left, sx)})`;
 }
 
 /** Asks page.ts to do [kind] with the site's player: whether it could, and what it answered. */
@@ -304,11 +316,14 @@ class NetflixSite extends ElementSite {
     window.dispatchEvent(new Event('resize'));
   }
 
-  placeVideo(rect: DOMRect | null, besidePanel = false) {
+  placeVideo(rect: DOMRect | null, besidePanel = false, above = false) {
     const video = rect && rect.width > 0 && rect.height > 0 ? this.video() : null;
     if (!rect || !video) {
+      const held = !!this.holding;
       this.release();
       this.unplaceable = false;
+      // made bigger to fill again at once, as it was before it was held (see fill)
+      if (held) this.fill(this.filling);
       return;
     }
     if (this.unplaceable) return;
@@ -325,10 +340,12 @@ class NetflixSite extends ElementSite {
     const { target, objectFit, filter } = framing(card, this.filling, besidePanel, video);
     for (let tries = 0; tries < 4; tries++) {
       const css = [(target.left - fit.ox) / fit.sx, (target.top - fit.oy) / fit.sy, target.width / fit.sx, target.height / fit.sy];
-      const set = [...css.map((n) => n.toFixed(2)), objectFit, filter].join(' ');
+      const clip = above ? cutTo(card, target, fit.sx, fit.sy) : null;
+      const set = [...css.map((n) => n.toFixed(2)), objectFit, filter, above, clip].join(' ');
       if (set !== held.set) {
         held.set = set;
-        const values = ['fixed', `${css[0]}px`, `${css[1]}px`, `${css[2]}px`, `${css[3]}px`, 'none', 'none', 'none', objectFit, filter];
+        // (over Netflix's own things that come and go on it, its age rating at the start of a take, while it's a card's picture)
+        const values = ['fixed', `${css[0]}px`, `${css[1]}px`, `${css[2]}px`, `${css[3]}px`, 'none', 'none', 'none', objectFit, filter, above ? '2147483647' : '', clip];
         PLACING.forEach((prop, i) => {
           const value = values[i];
           if (value) video.style.setProperty(prop, value, 'important');
@@ -435,15 +452,18 @@ class NetflixSite extends ElementSite {
 /** What's set on Netflix's video to hold its picture in the card. */
 // (and none of Netflix's centring, half the video's size back: half a pixel, when that's odd; and how
 // it fills the card, which placeVideo does itself)
-const PLACING = ['position', 'left', 'top', 'width', 'height', 'max-width', 'max-height', 'transform', 'object-fit', 'filter'];
+const PLACING = ['position', 'left', 'top', 'width', 'height', 'max-width', 'max-height', 'transform', 'object-fit', 'filter', 'z-index', 'clip-path'];
 
-/** What of Netflix's own is hidden while Mizune's controls are out: all of it. */
+/**
+ * What of Netflix's own is hidden while Mizune's controls are out: all of it, its rating and
+ * warnings at the start of a video too.
+ */
 // The player never scrolls; but come to from the catalogue, Netflix's page can keep the
 // catalogue's scrolling, a scrollbar beside the player (and the room made for the panel, in vw,
 // a scrollbar's width too wide).
 const NETFLIX_HIDDEN = `html, body { overflow: hidden !important; }
   .watch-video--back-container, .watch-video--flag-container, .watch-video--bottom-controls-container,
-  .watch-video--evidence-overlay-container { visibility: hidden !important; pointer-events: none !important; }`;
+  .watch-video--evidence-overlay-container, .watch-video--advisories-container { visibility: hidden !important; pointer-events: none !important; }`;
 
 /**
  * Netflix's controls: the back and flag buttons in the top corners, the bar along the bottom,
@@ -581,7 +601,7 @@ class YouTubeSite extends ElementSite {
    * style; Mizune's sheet says otherwise, over it. Placed in the player's box (where YouTube's
    * video is anyway), it scrolls with the page.
    */
-  placeVideo(rect: DOMRect | null, besidePanel = false) {
+  placeVideo(rect: DOMRect | null, besidePanel = false, above = false) {
     const video = rect && rect.width > 0 && rect.height > 0 ? this.video() : null;
     const box = video?.offsetParent;
     if (!rect || !video || !box) return this.placing.set(null);
@@ -593,6 +613,8 @@ class YouTubeSite extends ElementSite {
       'position: absolute', `left: ${target.left}px`, `top: ${target.top}px`, `width: ${target.width}px`, `height: ${target.height}px`,
       'max-width: none', 'max-height: none', 'transform: none', `object-fit: ${objectFit ?? 'contain'}`, ...(filter ? [`filter: ${filter}`] : []),
     ];
+    const clip = above ? cutTo(card, target) : null;
+    if (clip) rules.push(`clip-path: ${clip}`);
     // and its flash as it plays or pauses (and its words, as it seeks), over the middle of the picture,
     // not of the player's box, which is the panel's too
     const player = this.player()!;

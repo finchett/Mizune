@@ -113,13 +113,11 @@ export interface FoundTrack {
  * only [engine] counts, and the app's settings do the rest.
  */
 export interface Settings {
-  /** "auto": the app when it's installed, otherwise the extension's own engine. */
-  engine: 'auto' | 'browser';
   /**
-   * With the app: the player's settings and keys are the app's, changed here or there alike.
-   * Off, the extension keeps its own, while lookups and cards still come from the app.
+   * "auto": the app when it's installed, otherwise the extension's own engine. With the app, the
+   * player's settings and keys are the app's too, changed here or there alike.
    */
-  syncWithApp: boolean;
+  engine: 'auto' | 'browser';
   /** The theme family (themes.ts), and light, dark, or as the system is; with the app's settings, its theme's. */
   themeFamily: string;
   themeMode: ThemeMode;
@@ -144,8 +142,6 @@ export interface Settings {
   /** Cards' pictures move, the whole line long, rather than being the one frame. */
   imageAnimated: boolean;
   keys: Record<string, string[]>;
-  /** The sites watched on (sites.ts), as shortcuts in the toolbar's popup. */
-  sites: string[];
   /** Whether the anonymous usage counts are sent (usage.ts); on unless turned off. Firefox asks for a permission instead. */
   usageStats: boolean;
 }
@@ -161,7 +157,6 @@ export const ANKI_DOWNLOAD = 'https://apps.ankiweb.net';
 /** The app's own defaults (desktop Settings.kt and KeyMap.kt). */
 export const DEFAULT_SETTINGS: Settings = {
   engine: 'auto',
-  syncWithApp: true,
   themeFamily: 'Jade',
   themeMode: 'auto',
   anki: true,
@@ -180,7 +175,6 @@ export const DEFAULT_SETTINGS: Settings = {
   audioPadding: 0.3,
   imageHeight: 360,
   imageAnimated: true,
-  sites: ['netflix', 'youtube'],
   keys: {
     PreviousLine: ['H', 'Left'],
     NextLine: ['L', 'Right'],
@@ -203,18 +197,6 @@ export const DEFAULT_SETTINGS: Settings = {
 export async function loadSettings(): Promise<Settings> {
   const stored: Partial<Settings> = (await api.storage.local.get('settings')).settings ?? {};
   return { ...DEFAULT_SETTINGS, ...stored, keys: { ...DEFAULT_SETTINGS.keys, ...(stored.keys ?? {}) } };
-}
-
-/**
- * Mizune turned off everywhere, with the switch at the top of the toolbar's popup: it stays out
- * of every site until it's turned back on. Kept apart from the settings, which the app can share.
- */
-export async function isOff(): Promise<boolean> {
-  return !!(await api.storage.local.get('off').catch(() => ({ off: false }))).off;
-}
-
-export async function setOff(off: boolean) {
-  await api.storage.local.set({ off });
 }
 
 export async function saveSettings(changes: Partial<Settings>): Promise<Settings> {
@@ -347,6 +329,29 @@ function defined<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null)) as Partial<T>;
 }
 
+/** The site Mizune knows that [url] is on, or null for any other page (or none). */
+export function siteOf(url: string | undefined): SiteKind | null {
+  let host = '';
+  try {
+    host = url ? new URL(url).hostname : '';
+  } catch {
+    // (not an address)
+  }
+  if (/(^|\.)netflix\.com$/.test(host)) return 'netflix';
+  if (/(^|\.)youtube\.com$/.test(host)) return 'youtube';
+  return null;
+}
+
+/**
+ * A shortcut as a Mac writes it (⌥⇧M), where the browser gives it in words, as Firefox does
+ * (Alt+Shift+M; its Ctrl is the Mac's ⌘, and MacCtrl its ⌃).
+ */
+export function keysFor(shortcut: string): string {
+  if (!/Mac/.test(navigator.platform) || !shortcut.includes('+')) return shortcut;
+  const MAC: Record<string, string> = { Alt: '⌥', Shift: '⇧', Ctrl: '⌘', Command: '⌘', MacCtrl: '⌃' };
+  return shortcut.split('+').map((key) => MAC[key] ?? key).join('');
+}
+
 /** Whether [url] is a page on a site Mizune plays: the only places the player's episode list goes. */
 export function isSitePage(url: string): boolean {
   try {
@@ -366,6 +371,8 @@ export type ToBackground =
   /** The app's version if it's on this computer, whichever engine answers lookups; null if it isn't. */
   | { type: 'appInstalled' }
   | { type: 'keepAlive' }
+  /** From Chrome's offscreen document, which has no storage: a dictionary has gone in ([builtIn]: the built-in one). */
+  | { type: 'installLanded'; name: string; builtIn: boolean }
   /** The settings, at [pane] ("Anki") if it's given. */
   | { type: 'openOptions'; pane?: string }
   | { type: 'trackFound'; track: FoundTrack }
@@ -377,35 +384,30 @@ export type ToBackground =
   | { type: 'still'; rect: { x: number; y: number; width: number; height: number }; viewportWidth: number; format: StillFormat }
   | { type: 'canRecord' }
   /** With [video], the tab's picture too: filmed with [film], else for [recordGrab]'s still. */
-  | { type: 'recordStart'; video?: TabVideo; film?: boolean }
+  | { type: 'recordStart'; video?: TabVideo; film?: boolean; listen?: number }
   | { type: 'recordStop' }
   /** A still of the video's part of the tab being recorded, from its next frames. */
   | { type: 'recordGrab'; format: StillFormat }
   | { type: 'fetchText'; url: string }
-  /** From the toolbar's popup: it's open on [tabId], which counts as the button's click there. */
-  | { type: 'popupOpened'; tabId: number }
-  | { type: 'toggleTab'; tabId: number }
+  /** From a page's frame as it starts: whether Mizune's on in its tab. */
+  | { type: 'tabOn' }
+  /** From a page's frame: what it would answer to "status" has changed, so the button's icon is drawn again. */
+  | { type: 'tabChanged' }
+  /** From a page's frame: Mizune's player closed itself there (it can't start), so it's off in the tab. */
+  | { type: 'tabOff' }
   /** The player's settings changed: the tabs playing take them up. */
-  | { type: 'settingsChanged' }
-  /** A card of [word] went in without its audio: the toolbar button's click will let the page record it (Chrome). */
-  | { type: 'audioWanted'; word: string }
-  /** The audio's in, or not ([ok]), or it's been let go ([skipped]): the button's badge goes. */
-  | { type: 'audioDone'; ok: boolean; message: string; skipped?: boolean }
-  /** Whether Mizune's button is out on the toolbar, where the browser can say. */
-  | { type: 'pinned' };
+  | { type: 'settingsChanged' };
 
 /** Messages from the background script to the page's frames. */
-export type ToContent = { type: 'toggle' } | { type: 'tracksChanged' } | { type: 'showsChanged' } | { type: 'status' } | { type: 'settingsChanged' }
-  /** The toolbar button was clicked: the card waiting for its audio can have it recorded now. */
-  | { type: 'recordAudio' }
-  /** The toolbar button was clicked: the tab can be recorded from now on. */
-  | { type: 'invoked' };
+export type ToContent = { type: 'tracksChanged' } | { type: 'showsChanged' } | { type: 'status' } | { type: 'settingsChanged' }
+  /** Mizune on or off in the tab. */
+  | { type: 'set'; on: boolean };
 
 /**
  * The card dialogs hidden with "Don't show this again", which show as a notice instead:
- * "ankiClosed", "audioClick", "duplicate". Kept apart from the settings, which the app can share.
+ * "ankiClosed", "duplicate". Kept apart from the settings, which the app can share.
  */
-export type QuietHelp = 'ankiClosed' | 'audioClick' | 'listenClick' | 'duplicate';
+export type QuietHelp = 'ankiClosed' | 'duplicate';
 
 export async function quietHelp(): Promise<QuietHelp[]> {
   return ((await api.storage.local.get('quietHelp').catch(() => ({}))) as { quietHelp?: QuietHelp[] }).quietHelp ?? [];
@@ -420,15 +422,16 @@ export async function showAllHelp() {
   await api.storage.local.set({ quietHelp: [] });
 }
 
-/** What Mizune's doing in a tab, for the toolbar's popup: answered by the frame with the video. */
+/** What Mizune's doing in a tab, for the toolbar's button: answered by the frame with the video. */
 export interface TabStatus {
   type: 'status';
   site: SiteKind | 'other';
   /** On one of the site's pages for watching, rather than browsing. */
   watching: boolean;
+  /** Mizune's on in the tab: started with the toolbar button or its shortcut. */
   on: boolean;
-  /** Turned off with the button or the popup, so it doesn't come up by itself. */
-  stoppedByUser: boolean;
+  /** Whether the site has Japanese subtitles for what's playing; null while it can't say. */
+  japanese: boolean | null;
   /** The show and episode, where the site says. */
   title: string | null;
   /** How many lines the subtitles have; null while there are none yet. */

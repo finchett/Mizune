@@ -43,7 +43,7 @@ const entries = {
   page: 'src/page/page.ts',
   content: 'src/content/main.ts',
   options: 'src/options.ts',
-  popup: 'src/popup.ts',
+  note: 'src/note.ts',
   welcome: 'src/welcome.ts',
   card: 'src/card.ts',
 };
@@ -98,6 +98,8 @@ function manifest(target) {
   delete base.chrome;
   delete base.firefox;
   const merged = { ...base, ...own, version };
+  // (Firefox's button starts out on the toolbar; Chrome's is pinned by hand)
+  merged.action = { ...base.action, ...(own.action ?? {}) };
   merged.permissions = [...(base.permissions ?? []), ...(own.permissions ?? [])];
   merged.host_permissions = [...(base.host_permissions ?? []), ...(own.host_permissions ?? [])];
   // a site one browser has from the start isn't also one it asks for later

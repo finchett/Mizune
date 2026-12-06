@@ -1,5 +1,19 @@
 /* The app's design (DesktopTheme.kt, SettingsScreen.kt), for the extension's own pages: the
  theme's colours, which the pages set from the player's theme, and the controls they share. */
+/* the theme's colours are typed, so one theme can ease into the next (crossFade), and whatever's
+ drawn from them with it, without the page being held still meanwhile */
+@property --primary { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --onPrimary { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --secondary { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --tertiary { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --background { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --surface { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --surfaceVariant { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --onSurface { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --onSurfaceVariant { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --error { syntax: '<color>'; inherits: true; initial-value: transparent; }
+:root.easing { transition: --primary 280ms var(--ease), --onPrimary 280ms var(--ease), --secondary 280ms var(--ease), --tertiary 280ms var(--ease), --background 280ms var(--ease), --surface 280ms var(--ease), --surfaceVariant 280ms var(--ease), --onSurface 280ms var(--ease), --onSurfaceVariant 280ms var(--ease), --error 280ms var(--ease); }
+@media (prefers-reduced-motion: reduce) { :root.easing { transition: none; } }
 :root {
   color-scheme: dark;
   --primary: #B9DFC8; --background: #161513; --surface: #161513; --surfaceVariant: #23211E;
@@ -56,35 +70,8 @@ button { font: inherit; color: inherit; background: none; border: none; padding:
 .modes button.on { background: var(--background); color: var(--onSurface); font-weight: 600; }
 .modes button:disabled { opacity: 0.35; cursor: default; }
 
-/* a site to watch on (sites.ts): Mizune's own tile, washed in the site's colour */
-.site-tiles { display: grid; grid-template-columns: repeat(var(--count, 2), 1fr); gap: 8px; }
-.site-tile {
-  position: relative; min-width: 0; height: 62px; padding: 0 12px 10px; border-radius: 12px; text-align: left;
-  display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; overflow: hidden;
-  background: linear-gradient(150deg, color-mix(in srgb, var(--brand) 24%, var(--card)), var(--card) 72%);
-  border: 1px solid color-mix(in srgb, var(--brand) 20%, var(--hairline));
-  transition: border-color 150ms var(--ease), transform 150ms var(--ease), background-color 150ms var(--ease);
-}
-.site-tile:hover { border-color: color-mix(in srgb, var(--brand) 60%, transparent); }
-.site-tile:active { transform: scale(0.98); }
-/* a shortcut: the site's logo on a quiet surface, warming to the site's colour under the pointer */
-.site-tile:not(.pick) {
-  justify-content: center; align-items: center; padding: 0;
-  background: color-mix(in srgb, var(--onSurface) 4%, var(--card)); border-color: var(--hairline);
-}
-.site-tile:not(.pick):hover { background: color-mix(in srgb, var(--brand) 9%, var(--card)); border-color: color-mix(in srgb, var(--brand) 40%, var(--hairline)); }
-.site-tile:not(.pick) .site-logo { width: 22px; height: 22px; object-fit: contain; transition: transform 150ms var(--ease); }
-.site-tile:not(.pick):hover .site-logo { transform: scale(1.06); }
-.site-tile.pick .site-logo { position: absolute; top: 9px; left: 12px; width: 18px; height: 18px; object-fit: contain; }
-.site-tile .name { font-size: 14px; line-height: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.site-tile .note { font-size: 11px; line-height: 15px; color: var(--onSurfaceVariant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* chosen or not, for choosing them */
-.site-tile.pick { height: 74px; }
-.site-tile.pick:not(.on) { background: var(--card); border-color: var(--hairline); }
-.site-tile.pick:not(.on) .site-logo { filter: grayscale(1); opacity: 0.5; }
-.site-tile.pick.on { border-color: var(--brand); }
-.site-tile .check {
-  position: absolute; top: 8px; right: 8px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 11px; font-weight: 700; color: #fff; border: 1.5px solid color-mix(in srgb, var(--onSurfaceVariant) 45%, transparent);
-}
-.site-tile.on .check { background: var(--brand); border-color: var(--brand); }
+/* the sites Mizune works on (sites.ts): logo and name in a quiet pill each, after a label */
+.site-list { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; color: var(--onSurfaceVariant); }
+.site-list-label { margin-right: 2px; }
+.site-list .site { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 13px 0 10px; border-radius: 15px; border: 1px solid var(--hairline); background: color-mix(in srgb, var(--onSurface) 4%, transparent); color: var(--onSurface); font-weight: 500; }
+.site-list .site-logo { width: 16px; height: 16px; object-fit: contain; }

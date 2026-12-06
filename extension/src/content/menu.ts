@@ -16,6 +16,8 @@ export type MenuItem =
   | { kind: 'segments'; options: string[]; selected: number; run: (index: number) => void }
   /** Settings that are on or off, side by side on one line: each an icon and a word, lit while on. */
   | { kind: 'toggles'; toggles: { title: string; icon: string; tip: string; on: boolean; run: (on: boolean) => void }[] }
+  /** Something to do, which closes the menu: it opens elsewhere. */
+  | { kind: 'action'; title: string; run: () => void }
   /** A setting that's on or off, with a switch at its end. */
   | { kind: 'switch'; title: string; on: boolean; depth?: number; run: (on: boolean) => void }
   /**
@@ -196,6 +198,15 @@ export class Menu {
         row.addEventListener('click', () => {
           item.run();
           this.refresh();
+        });
+        return row;
+      }
+      case 'action': {
+        const row = h('button', 'choice');
+        row.append(h('span', 'title', item.title), h('span', 'detail', '↗'));
+        row.addEventListener('click', () => {
+          this.close();
+          item.run();
         });
         return row;
       }

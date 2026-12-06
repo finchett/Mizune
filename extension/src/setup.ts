@@ -80,67 +80,8 @@ export async function engine(settings: Settings, message: Record<string, unknown
 export interface Dictionary { id: number; title: string; terms: number; meta: number; enabled: boolean }
 export interface CatalogEntry { name: string; url: string; description: string; megabytes: number; recommended?: boolean; installed?: unknown }
 
-/** The dictionary that comes with the extension, as with the apps. */
-export const BUILT_IN = { name: 'JMdict', file: 'JMdict_english.zip', description: 'The free Japanese–English dictionary everything else builds on.' };
+export { BUILT_IN, builtInInstalled, DOWNLOAD_ORIGINS, importDictionary } from './installs';
 
-/** Whether the built-in JMdict has gone in. Once it has, it's left alone: one removed stays removed, as in the apps. */
-export async function builtInInstalled(): Promise<boolean> {
-  return !!((await api.storage.local.get('builtInInstalled')) as { builtInInstalled?: boolean }).builtInInstalled;
-}
-
-/**
- * Puts the built-in JMdict in, unless it's in already, saying how many terms it's taken so far.
- * One page at a time does it: another waits, then finds it done. Answers the dictionaries after,
- * or null when there was nothing to do.
- */
-export async function installBuiltIn(terms: (count: number) => void): Promise<any> {
-  return navigator.locks.request('mizune-built-in', async () => {
-    if (await builtInInstalled()) return null;
-    const response = await fetch(api.runtime.getURL(`dictionaries/${BUILT_IN.file}`));
-    const reply = await importDictionary(BUILT_IN.file, await response.arrayBuffer(), terms);
-    await api.storage.local.set({ builtInInstalled: true });
-    return reply;
-  });
-}
-
-/** The dictionaries come from GitHub, which the extension may only reach once it's been allowed. */
-export const DOWNLOAD_ORIGINS = ['https://github.com/*', 'https://*.githubusercontent.com/*'];
-
-/**
- * [entry]'s zip, saying how far along it is. Reaching GitHub has to be allowed first, asked for
- * in the click, before anything's awaited.
- */
-export async function downloadZip(entry: CatalogEntry, progress: (text: string, fraction?: number) => void): Promise<ArrayBuffer> {
-  progress(`Downloading ${entry.name}…`);
-  const response = await fetch(entry.url);
-  if (!response.ok || !response.body) throw new Error(`GitHub answered ${response.status}`);
-  const total = Number(response.headers.get('content-length')) || 0;
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let done = 0;
-  for (;;) {
-    const { value, done: finished } = await reader.read();
-    if (finished) break;
-    chunks.push(value);
-    done += value.length;
-    progress(`Downloading ${entry.name}… ${(done / 1e6).toFixed(1)} MB`, total ? done / total : undefined);
-  }
-  const data = new Uint8Array(done);
-  let at = 0;
-  for (const c of chunks) {
-    data.set(c, at);
-    at += c.length;
-  }
-  return data.buffer;
-}
-
-/** A Yomitan dictionary's zip into the engine, saying how many terms it's taken so far. Answers its dictionaries after. */
-export async function importDictionary(name: string, data: ArrayBuffer, terms: (count: number) => void): Promise<any> {
-  const answer = await askEngine({ kind: 'import', name, data }, (p) => terms(p.terms));
-  const reply = answer.message;
-  if (reply?.type === 'error') throw new Error(reply.message);
-  return reply;
-}
 
 // ---- Anki, through AnkiConnect -----------------------------------------------------------------
 

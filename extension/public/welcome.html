@@ -35,7 +35,8 @@
 
   /* the app's girl, bobbing */
   .mascot { width: 170px; height: 170px; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.28)); animation: bob 2.6s ease-in-out infinite; margin-bottom: 18px; }
-  .mascot.smaller { width: 112px; height: 112px; margin-bottom: 14px; }
+  /* (the last step's, small enough that the step fits a laptop's window with everything on it) */
+  .mascot.smaller { width: 88px; height: 88px; margin-bottom: 12px; }
   @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
   @media (prefers-reduced-motion: reduce) { .mascot { animation: none; } }
 
@@ -47,11 +48,22 @@
   .box { width: 100%; text-align: left; border-radius: 14px; background: var(--card); overflow: hidden; }
   .box .line { height: 1px; margin: 0 18px; background: var(--hairline); }
   .box .row { display: flex; align-items: center; gap: 14px; padding: 14px 18px; }
-  .box .row.pick { cursor: pointer; }
-  .box .row.pick:hover { background: color-mix(in srgb, var(--onSurface) 3%, transparent); }
   .box .words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .box .title { font-size: 14px; line-height: 20px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
   .box .detail { font-size: 12px; line-height: 17px; color: var(--onSurfaceVariant); }
+  /* what comes in after the page is up opens to its height and fades in (reveal) */
+  .reveal { display: grid; grid-template-rows: 1fr; width: 100%; }
+  .reveal > div { min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; }
+  .box .reveal > div { align-items: stretch; }
+  .reveal.in { animation: reveal 360ms var(--ease) both; }
+  .detail .reveal > div { align-items: stretch; }
+  .fade-in { animation: fade-in 360ms var(--ease) both; }
+  @keyframes reveal { from { grid-template-rows: 0fr; opacity: 0; } }
+  @keyframes fade-in { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .reveal.in, .fade-in { animation: none; } }
+  .either { display: grid; }
+  .either > * { grid-area: 1 / 1; }
+  .either > .out { visibility: hidden; }
   .box .row.setup { padding: 12px 18px; }
   .box .row.setup .title { font-size: 12px; line-height: 17px; font-weight: 400; }
   .box .number { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
@@ -70,10 +82,12 @@
   .status { font-size: 12px; line-height: 17px; color: var(--onSurfaceVariant); white-space: nowrap; }
   .status.done { color: var(--primary); }
   .status.error { color: var(--error); }
-  .size { font-size: 12px; color: var(--onSurfaceVariant); white-space: nowrap; }
-  .check { width: 22px; height: 22px; flex: none; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--onSurfaceVariant) 45%, transparent); display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--background); transition: background-color 150ms var(--ease), border-color 150ms var(--ease); }
-  .check.on { background: var(--primary); border-color: var(--primary); }
   .bar { width: 110px; display: flex; flex-direction: column; gap: 4px; }
+  /* the last step's: all the dictionaries as one bar, the card's width */
+  .meter { display: flex; flex-direction: column; gap: 8px; padding: 13px 18px; }
+  .meter .grow { flex: 1; }
+  .meter i { display: block; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--primary) 15%, transparent); overflow: hidden; }
+  .meter i b { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--primary); transition: width 300ms linear; }
   .bar i { display: block; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--primary) 15%, transparent); overflow: hidden; }
   .bar i b { display: block; height: 100%; width: 0; background: var(--primary); transition: width 200ms linear; }
   .box select { width: 220px; font: inherit; font-size: 12px; line-height: 17px; color: var(--onSurface); padding: 5px 8px; border-radius: 8px; background: var(--control); border: 1px solid var(--controlLine); }
@@ -96,11 +110,7 @@
   .toolbar .button.mizune img { width: 16px; height: 16px; }
   .toolbar .button.mizune { background: color-mix(in srgb, var(--primary) 18%, transparent); box-shadow: 0 0 0 1.5px var(--primary); }
   .toolbar svg { width: 15px; height: 15px; }
-  .tips { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px; }
-  .tip { display: flex; align-items: center; gap: 12px; font-size: 14px; line-height: 20px; }
-  .tip .caps { width: 64px; display: flex; gap: 4px; flex: none; }
-  .sites { width: 100%; margin-top: 12px; }
-  .step > .site-tiles { width: 100%; }
+  .step > .site-list { margin-top: 18px; }
 
   .footer { flex: none; width: 100%; max-width: 644px; display: flex; align-items: center; justify-content: space-between; padding: 0 32px 28px; }
   .footer .back { font-size: 14px; padding: 9px 14px; border-radius: 10px; color: var(--onSurfaceVariant); }

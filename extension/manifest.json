@@ -10,11 +10,10 @@
     "128": "icons/128.png"
   },
   "action": {
-    "default_title": "Mizune",
-    "default_popup": "popup.html",
+    "default_title": "Mizune: click to turn it on in this tab",
     "default_icon": {
-      "16": "icons/16.png",
-      "32": "icons/32.png"
+      "16": "icons/off-16.png",
+      "32": "icons/off-32.png"
     }
   },
   "commands": {
@@ -22,7 +21,7 @@
       "suggested_key": {
         "default": "Alt+Shift+M"
       },
-      "description": "Turn Mizune on or off for this tab"
+      "description": "Turn Mizune on or off in this tab"
     }
   },
   "options_ui": {
@@ -97,6 +96,9 @@
       "scripts": [
         "background.js"
       ]
+    },
+    "action": {
+      "default_area": "navbar"
     },
     "host_permissions": [
       "https://github.com/*",

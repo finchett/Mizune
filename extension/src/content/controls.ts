@@ -2,7 +2,7 @@
 // one bar along the bottom with play, the time, the seek bar, the line buttons and the stop at a
 // line's end, the volume, the study panel's button, and full screen; and top left, the way back
 // and the episode list (episodes.ts), where the app's full view has its way back to the library.
-// The site's own controls stay hidden while Mizune's on: the toolbar's popup turns it off. With the panel put away it
+// The site's own controls stay hidden while Mizune's on: the toolbar's button turns it off. With the panel put away it
 // comes up as the full view's does, while the pointer is near the video's edges (QuietArea, in
 // FullLayout.kt) or over the bar, and goes two seconds after. With the panel out, as the panel
 // view's: while paused (not at a line's stop), and for two seconds after the pointer moves.

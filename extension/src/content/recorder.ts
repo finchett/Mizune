@@ -20,11 +20,7 @@ export interface Recorder {
 }
 
 /** Why there's no recording, said on the card's notice. */
-export class NoAudio extends Error {
-  constructor(message: string, readonly needsClick = false) {
-    super(message);
-  }
-}
+export class NoAudio extends Error {}
 
 const send = (message: ToBackground) => api.runtime.sendMessage(message);
 
@@ -32,20 +28,20 @@ const send = (message: ToBackground) => api.runtime.sendMessage(message);
  * Records the line's sound; with [tabVideo] (Chrome), the video's place in the tab too: filmed
  * with [film], else for stills of it.
  */
-export async function startRecording(video: HTMLVideoElement, tabVideo?: TabVideo, film = false): Promise<Recorder> {
-  if (isGecko) return startElementRecording(video);
-  const started: any = await send({ type: 'recordStart', video: tabVideo, film });
+export async function startRecording(video: HTMLVideoElement, tabVideo?: TabVideo, film = false, listen = 1, sound?: () => MediaStreamTrack[]): Promise<Recorder> {
+  if (isGecko) return startElementRecording(video, sound);
+  const started: any = await send({ type: 'recordStart', video: tabVideo, film, listen });
   if (started?.type === 'error') {
     if (started.message === 'needsClick') {
-      // without the button's say-so: the video itself, if it lets itself be recorded
+      // without the button's say-so (Mizune's started with it, so this is rare): the video itself, if it lets itself be recorded
       if (!tabVideo && !video.mediaKeys) {
         try {
-          return await startElementRecording(video);
+          return await startElementRecording(video, sound);
         } catch {
           // as if it had been asked for the tab
         }
       }
-      throw new NoAudio("click Mizune's toolbar button once on this tab so it can record", true);
+      throw new NoAudio('Chrome lets Mizune record this tab once its toolbar button’s been clicked here');
     }
     throw new NoAudio(started.message);
   }
@@ -61,8 +57,11 @@ export async function startRecording(video: HTMLVideoElement, tabVideo?: TabVide
   };
 }
 
-async function startElementRecording(video: HTMLVideoElement): Promise<Recorder> {
+/** [sound]: the video's sound as Mizune already has it, if it does, rather than a stream of its own. */
+async function startElementRecording(video: HTMLVideoElement, sound?: () => MediaStreamTrack[]): Promise<Recorder> {
   if (video.mediaKeys) throw new NoAudio("Firefox can't record video with DRM");
+  const copies = sound?.() ?? [];
+  if (copies.length) return recordTracks(new MediaStream(copies), false);
   // the standard call leaves the sound playing; older Firefox only has its own, which takes it away
   const standard = typeof (video as any).captureStream === 'function';
   const capture = standard ? (video as any).captureStream : (video as any).mozCaptureStream;
@@ -75,11 +74,18 @@ async function startElementRecording(video: HTMLVideoElement): Promise<Recorder>
   }
   const tracks = stream.getAudioTracks();
   if (!tracks.length) throw new NoAudio('the video has no sound to record');
-  const audio = new MediaStream(tracks);
+  // (its picture isn't wanted)
+  stream.getVideoTracks().forEach((t) => t.stop());
+  return recordTracks(new MediaStream(tracks), !standard);
+}
+
+/** Records [audio]'s sound till stopped, and stops its tracks then; with [playBack], playing it meanwhile too. */
+async function recordTracks(audio: MediaStream, playBack: boolean): Promise<Recorder> {
+  const stream = audio;
   const context = new AudioContext();
   const source = context.createMediaStreamSource(audio);
   // mozCaptureStream takes the element's sound away from the speakers: play it back
-  if (!standard) source.connect(context.destination);
+  if (playBack) source.connect(context.destination);
   const analyser = context.createAnalyser();
   analyser.fftSize = 2048;
   source.connect(analyser);

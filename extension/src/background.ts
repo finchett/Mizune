@@ -1,11 +1,12 @@
 // The extension's background: the one connection to Mizune, or to the extension's own engine
-// when the app isn't installed; the subtitle files each tab's page found, the toolbar button,
-// and the parts of a card only the background can make (a picture of the tab, and in Chrome
-// the tab's audio).
+// when the app isn't installed; the subtitle files each tab's page found; which tabs Mizune's
+// on in, and the toolbar button that turns it on and off there; and the parts of a card only the
+// background can make (a picture of the tab, and in Chrome the tab's audio).
 import { askEngine, engineReady, engineRunsHere } from './engine-client';
+import { landed, resumeInstalls, runInstaller } from './installs';
 import { family } from './themes';
 import { countUse } from './usage';
-import { api, encodeStill, ENGINE_CHANNEL, FoundShow, FoundTrack, Hello, isGecko, isSitePage, listen, loadSettings, meanLuma, mergeShow, Settings, StillFormat, TabVideo, ToBackground } from './shared';
+import { api, encodeStill, ENGINE_CHANNEL, FoundShow, FoundTrack, Hello, isGecko, isSitePage, keysFor, listen, loadSettings, meanLuma, mergeShow, Settings, siteOf, SiteKind, StillFormat, TabStatus, TabVideo, ToBackground, ToContent } from './shared';
 
 const HOST = 'app.mizune.host';
 
@@ -57,7 +58,26 @@ let appMissing = false;
 
 /** Firefox's background page runs the engine's worker itself; Chrome's offscreen document does. */
 let worker: Worker | null = null;
-if (isGecko) engineRunsHere();
+if (isGecko) {
+  engineRunsHere();
+  // The installer runs here too (in Chrome, in the offscreen document). Firefox stops this page
+  // once it's been idle half a minute, and the engine with it, and no page of the extension's
+  // need be open while dictionaries go in: so meanwhile it stirs itself every few seconds.
+  let stirring: ReturnType<typeof setInterval> | undefined;
+  const stir = () => void api.storage.local.set({ installing: Date.now() });
+  api.storage.onChanged.addListener(() => {});
+  runInstaller({
+    ready: () => startEngine(),
+    landed,
+    working(on) {
+      clearInterval(stirring);
+      if (on) {
+        stir();
+        stirring = setInterval(stir, 10_000);
+      } else void api.storage.local.remove('installing');
+    },
+  });
+}
 
 /**
  * When a dictionary last said how its import's going, 0 once it's in. The engine answers nothing
@@ -93,7 +113,7 @@ async function ask(message: Record<string, unknown>): Promise<any> {
   if (settings.engine !== 'browser' && !appMissing) {
     const reply = await askHost(message);
     if (!(reply?.type === 'error' && reply.message === 'notInstalled')) {
-      return reply?.type === 'hello' && !settings.syncWithApp && !message.asApp ? ownSettings(reply, settings) : reply;
+      return reply;
     }
     appMissing = true;
   }
@@ -104,8 +124,8 @@ async function ask(message: Record<string, unknown>): Promise<any> {
 }
 
 /**
- * The extension's own settings over what [hello] says: always without the app, and with it while
- * they're not synced. The app's dictionaries, Anki setup and theme colours still count.
+ * The extension's own settings over what its own engine's [hello] says. With the app, the app's
+ * hello stands as it is.
  */
 function ownSettings(hello: Hello, settings: Settings): Hello {
   const own = family(settings.themeFamily);
@@ -182,63 +202,155 @@ api.tabs.onRemoved.addListener((tabId) => {
   tracksByTab.delete(tabId);
   showsByTab.delete(tabId);
   invoked.delete(tabId);
-  audioWanted.delete(tabId);
+  void onRead.then(() => {
+    if (onTabs.delete(tabId)) void saveOn();
+  });
 });
 
-// ---- the toolbar button and its shortcut ---------------------------------------------------------
+// ---- Mizune on or off in each tab ---------------------------------------------------------------
 
-/** Tabs the button was clicked on (its popup opened there): Chrome lets the extension record those tabs' audio. */
+/**
+ * The tabs Mizune's on in, and where each was when it was started. It's off in every tab until
+ * it's started there, with the toolbar button or its shortcut. On Netflix and YouTube
+ * it then stays on through the tab's pages on that site; anywhere else, until the page that had
+ * it goes. Kept for the browser's session, as the browser stops the background whenever it's idle.
+ */
+const onTabs = new Map<number, SiteKind | 'other'>();
+const onRead: Promise<void> = api.storage.session.get('onTabs').then(
+  ({ onTabs: kept }: any) => {
+    for (const [id, where] of Array.isArray(kept) ? kept : []) onTabs.set(Number(id), where);
+  },
+  () => {},
+);
+const saveOn = () => api.storage.session.set({ onTabs: [...onTabs] }).catch(() => {});
+
+/** Tabs the button was clicked on or its shortcut pressed on: Chrome lets the extension record those tabs. */
 const invoked = new Set<number>();
 
-/** Mizune on or off in [tabId]; on a page that isn't Netflix or YouTube, the click lets it in first. */
-async function toggleTab(tabId: number): Promise<boolean> {
+/** The shortcut that turns Mizune on or off in a tab, as it's written here; empty if it has none. */
+async function shortcut(): Promise<string> {
+  const set = (await api.commands.getAll().catch(() => [])).find((c) => c.name === 'toggle')?.shortcut;
+  return set ? keysFor(set) : '';
+}
+
+/**
+ * The toolbar button, or its shortcut, in [tabId]: Mizune on there if it's off, and off if it's
+ * on. Where the click would seem to have done nothing, the page says why.
+ */
+async function toggleTab(tabId: number) {
+  await onRead;
   invoked.add(tabId);
-  const answered = await api.tabs.sendMessage(tabId, { type: 'toggle' }).catch(() => null);
-  if (answered) return true;
+  if (onTabs.has(tabId)) return void setTab(tabId, false);
+  if (await setTab(tabId, true)) {
+    // on a video Mizune has nothing to show for, the click would seem to have done nothing
+    const status: TabStatus | null = await send(tabId, { type: 'status' });
+    const none = onTabs.get(tabId) !== 'other' && status?.type === 'status' && status.watching && status.japanese === false;
+    if (none) await say(tabId, 'This video has no Japanese subtitles');
+    return;
+  }
+  const url = (await api.tabs.get(tabId).catch(() => null))?.url;
+  // a tab of Netflix's or YouTube's from before Mizune was installed or updated: its page hasn't
+  // Mizune till it's loaded again, which is left to whoever's watching (it starts the video again)
+  if (siteOf(url)) await say(tabId, 'Reload this tab to start Mizune');
+  else if (!(await say(tabId, 'This page has no video'))) {
+    // a page of the browser's own, which nothing can be put in: the button's tooltip is all there is
+    // to say so with (and only once it's been clicked there: which page a tab's on isn't Mizune's to know before)
+    await api.action.setTitle({ tabId, title: 'Mizune can’t run on this page' }).catch(() => {});
+  }
+}
+
+/**
+ * A line in the corner of [tabId]'s page, from the background: the page may have nothing of
+ * Mizune's to show one. Whether it could be put there.
+ */
+async function say(tabId: number, text: string): Promise<boolean> {
   try {
-    await api.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content.js'] });
-    return !!(await api.tabs.sendMessage(tabId, { type: 'toggle' }));
-  } catch (e) {
-    console.warn('Mizune could not start on this page', e);
+    await api.scripting.executeScript({ target: { tabId }, files: ['note.js'] });
+    await api.scripting.executeScript({ target: { tabId }, func: (line: string) => (globalThis as any).__mizuneNote?.(line), args: [text] });
+    return true;
+  } catch {
     return false;
   }
 }
 
+/**
+ * Mizune on or off in [tabId]; whether it's on there after. A page that isn't Netflix or YouTube
+ * is let in first, which the button's click or the shortcut allows.
+ */
+async function setTab(tabId: number, on: boolean): Promise<boolean> {
+  await onRead;
+  if (!on) {
+    if (onTabs.delete(tabId)) void saveOn();
+    await send(tabId, { type: 'set', on: false });
+    await drawButton(tabId);
+    return false;
+  }
+  const url = (await api.tabs.get(tabId).catch(() => null))?.url;
+  const site = siteOf(url);
+  const message: ToContent = { type: 'set', on: true };
+  let answered = await send(tabId, message);
+  // Netflix's and YouTube's pages have Mizune from their start, or need loading again to have it
+  if (!answered && !site) {
+    try {
+      await api.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content.js'] });
+      answered = await send(tabId, message);
+    } catch (e) {
+      console.warn('Mizune could not start on this page', e);
+    }
+  }
+  if (answered) {
+    onTabs.set(tabId, site ?? 'other');
+    void saveOn();
+  }
+  await drawButton(tabId);
+  return onTabs.has(tabId);
+}
+
+/** [message] to [tabId]'s frames; null where none answers. */
+const send = (tabId: number, message: ToContent): Promise<any> => api.tabs.sendMessage(tabId, message).catch(() => null);
+
+/** The button's icons: faded while Mizune's off in a tab, with a dot where the video has Japanese subtitles, and itself while it's on. */
+const ICONS = {
+  off: { 16: 'icons/off-16.png', 32: 'icons/off-32.png' },
+  can: { 16: 'icons/can-16.png', 32: 'icons/can-32.png' },
+  on: { 16: 'icons/16.png', 32: 'icons/32.png' },
+};
+
+/**
+ * The button as Mizune is in [tabId]: its icon, and its tooltip. The browser forgets both when
+ * the tab's page changes, so they're set again for each page.
+ */
+async function drawButton(tabId: number) {
+  await onRead;
+  const status: TabStatus | null = await send(tabId, { type: 'status' });
+  const on = onTabs.has(tabId);
+  const look = on ? 'on' : status?.type === 'status' && status.watching && status.japanese ? 'can' : 'off';
+  const keys = await shortcut();
+  const title = `Mizune: click to turn it ${on ? 'off' : 'on'} in this tab${keys ? ` (${keys})` : ''}`;
+  await Promise.all([api.action.setIcon({ tabId, path: ICONS[look] }), api.action.setTitle({ tabId, title })]).catch(() => {});
+}
+
+// the button has no popup: it's Mizune's switch for the tab, as its shortcut is
+api.action.onClicked.addListener((tab) => {
+  if (tab.id != null) void toggleTab(tab.id);
+});
+
 api.commands.onCommand.addListener(async (command, tab) => {
   if (command !== 'toggle') return;
   const id = tab?.id ?? (await api.tabs.query({ active: true, currentWindow: true }))[0]?.id;
-  if (id == null) return;
-  // the shortcut lets the page record as the button does: a card waiting for its audio gets it, and Mizune stays on
-  if (audioWanted.has(id)) {
-    invoked.add(id);
-    recordWanted(id);
-  } else {
-    await toggleTab(id);
-  }
+  if (id != null) await toggleTab(id);
 });
 
-// ---- a card's audio, after the button's click (Chrome) -------------------------------------------
-
-/** Tabs with a card waiting for its audio, and its word: the button shows ♪ there till it's in. */
-const audioWanted = new Map<number, string>();
-
-function wantAudio(tabId: number, word: string) {
-  audioWanted.set(tabId, word);
-  api.action.setBadgeText({ tabId, text: '♪' }).catch(() => {});
-  api.action.setBadgeBackgroundColor?.({ tabId, color: '#507D71' })?.catch?.(() => {});
-}
-
-/** The click's let the page record: it does, and says when it's done (audioDone). */
-function recordWanted(tabId: number) {
-  api.tabs.sendMessage(tabId, { type: 'recordAudio' }).catch(() => {});
-}
-
-function audioDone(tabId: number, message: { ok: boolean; message: string; skipped?: boolean }) {
-  audioWanted.delete(tabId);
-  api.action.setBadgeText({ tabId, text: '' }).catch(() => {});
-  // the popup, if it's open on the tab, says how it went
-  api.runtime.sendMessage({ type: 'audioRecorded', tabId, ...message }).catch(() => {});
-}
+api.tabs.onUpdated.addListener(async (tabId, change, tab) => {
+  if (change.url === undefined && change.status === undefined) return;
+  await onRead;
+  const where = onTabs.get(tabId);
+  if (where === undefined) return;
+  // off once the tab leaves the site it was started on; on other sites, once the page that had it has gone
+  const gone = where === 'other' ? !(await send(tabId, { type: 'status' }))?.on : siteOf(tab.url) !== where;
+  if (gone && onTabs.delete(tabId)) void saveOn();
+  await drawButton(tabId);
+});
 
 /** The settings at [pane], in their tab if they're open already. */
 async function openOptionsAt(pane: string) {
@@ -259,13 +371,24 @@ async function settingsChanged() {
   }
 }
 
+/**
+ * Dictionaries that were on their way when the browser was closed, or the extension updated, are
+ * asked for again: nothing's lost by closing it, only put off. Not while the app answers.
+ */
+function resumeUnfinished() {
+  resumeInstalls(async () => {
+    if ((await whichEngine()).engine !== 'browser') throw new Error('the app answers');
+  }).catch(() => {});
+}
+api.runtime.onStartup.addListener(resumeUnfinished);
+
 // the welcome page, once, when the extension's first installed
 api.runtime.onInstalled.addListener(({ reason }) => {
-  if (reason === 'install') api.tabs.create({ url: api.runtime.getURL('welcome.html') });
-  // a development build, reloaded: the videos it was on get it too
-  if (DEV_BUILD && reason === 'update') {
-    void api.tabs.query({ url: ['*://*.netflix.com/watch/*', '*://*.youtube.com/watch*'] }).then((tabs) => tabs.forEach((t) => t.id != null && api.tabs.reload(t.id)));
-  }
+  if (reason === 'update') resumeUnfinished();
+  // (#first: it hasn't been asked yet whether to use the app, if that's here)
+  if (reason === 'install') api.tabs.create({ url: api.runtime.getURL('welcome.html#first') });
+  // (a development build, reloaded, leaves the tabs alone: loading a video again starts it streaming.
+  // The button's click says to reload a tab that needs it.)
 });
 
 // ---- a development build (node build.mjs --dev) reloads itself when it's built again ----------
@@ -301,30 +424,25 @@ listen<ToBackground>((message, sender) => {
       return Promise.resolve({ importing: importing() });
     case 'appInstalled':
       return askHost({ type: 'hello' }).then((hello) => ({ version: hello?.type === 'hello' ? hello.version ?? '' : null }));
-    case 'popupOpened': {
-      invoked.add(message.tabId);
-      api.tabs.sendMessage(message.tabId, { type: 'invoked' }).catch(() => {});
-      const word = audioWanted.get(message.tabId);
-      if (word) recordWanted(message.tabId);
-      return Promise.resolve({ ok: true, recording: word ?? null });
-    }
-    case 'audioWanted':
-      if (tabId != null) wantAudio(tabId, message.word);
+    case 'tabOn':
+      return onRead.then(async () => {
+        // a page starting in the tab: its button's drawn for it
+        if (tabId != null && sender.frameId === 0) void drawButton(tabId);
+        return { on: tabId != null && onTabs.has(tabId) };
+      });
+    case 'tabChanged':
+      if (tabId != null) void drawButton(tabId);
       return Promise.resolve({ ok: true });
-    case 'audioDone':
-      if (tabId != null) audioDone(tabId, message);
-      return Promise.resolve({ ok: true });
-    case 'pinned':
-      return Promise.resolve((api.action as any).getUserSettings?.())
-        .then((s: any) => ({ pinned: typeof s?.isOnToolbar === 'boolean' ? s.isOnToolbar : null }))
-        .catch(() => ({ pinned: null }));
-    case 'toggleTab':
-      return toggleTab(message.tabId).then((ok) => ({ ok }));
+    case 'tabOff':
+      return tabId != null ? setTab(tabId, false).then(() => ({ ok: true })) : Promise.resolve({ ok: false });
     case 'settingsChanged':
       return settingsChanged().then(() => ({ ok: true }));
     case 'keepAlive':
-      // a page waiting on the engine (Firefox): it wakes this page, and keeps it from stopping
+      // a page waiting on the engine (Firefox): it wakes this page, and keeps it from stopping;
+      // or one about to ask the installer, which is started with the engine
       return startEngine().then(() => ({ ok: true }));
+    case 'installLanded':
+      return landed(message.name, message.builtIn).then(() => ({ ok: true }));
     case 'openOptions':
       return (message.pane ? openOptionsAt(message.pane) : api.runtime.openOptionsPage()).then(() => ({ ok: true }));
     case 'trackFound':
@@ -345,7 +463,7 @@ listen<ToBackground>((message, sender) => {
     case 'canRecord':
       return tabId != null ? canRecord(tabId).then((ok) => ({ ok })) : Promise.resolve({ ok: false });
     case 'recordStart':
-      return tabId != null ? recordStart(tabId, message.video, message.film) : undefined;
+      return tabId != null ? recordStart(tabId, message.video, message.film, message.listen) : undefined;
     case 'recordStop':
       return recordStop();
     case 'recordGrab':
@@ -383,7 +501,7 @@ async function still(tab: chrome.tabs.Tab, rect: { x: number; y: number; width: 
 // Firefox has no tabCapture: there the content script records the video element itself.
 
 /**
- * Whether Chrome lets [tabId] be recorded now: after the toolbar button (or its shortcut) there.
+ * Whether Chrome lets [tabId] be recorded now: after the toolbar button or its shortcut there.
  * Asked before a line's replayed, so a card that can't have its take yet isn't played for nothing.
  * The background forgets the clicks when Chrome puts it to sleep, so it asks Chrome then; the
  * stream it gets goes unused, and Chrome drops it after a few seconds.
@@ -400,25 +518,21 @@ async function canRecord(tabId: number): Promise<boolean> {
   }
 }
 
-/** The tab being recorded: its button says REC meanwhile. */
+/** The tab being recorded. */
 let recording: number | null = null;
 
-async function recordStart(tabId: number, video?: TabVideo, film = false) {
+async function recordStart(tabId: number, video?: TabVideo, film = false, listen = 1) {
   if (isGecko || !api.tabCapture?.getMediaStreamId) return { type: 'error', message: 'unsupported' };
   let streamId: string;
   try {
     streamId = await api.tabCapture.getMediaStreamId({ targetTabId: tabId });
   } catch (e) {
-    // only after the toolbar button (or its shortcut) on this tab
+    // only after the toolbar button or its shortcut on this tab
     return { type: 'error', message: invoked.has(tabId) ? String(e) : 'needsClick' };
   }
   await offscreenDocument();
-  const started = await api.runtime.sendMessage({ target: 'offscreen', type: 'start', streamId, video, film });
-  if (started?.type !== 'error') {
-    recording = tabId;
-    api.action.setBadgeText({ tabId, text: 'REC' }).catch(() => {});
-    api.action.setBadgeBackgroundColor?.({ tabId, color: '#D93025' })?.catch?.(() => {});
-  }
+  const started = await api.runtime.sendMessage({ target: 'offscreen', type: 'start', streamId, video, film, listen });
+  if (started?.type !== 'error') recording = tabId;
   return started;
 }
 
@@ -427,7 +541,6 @@ async function recordStop() {
   try {
     return await api.runtime.sendMessage({ target: 'offscreen', type: 'stop' });
   } finally {
-    if (recording != null) api.action.setBadgeText({ tabId: recording, text: '' }).catch(() => {});
     recording = null;
   }
 }

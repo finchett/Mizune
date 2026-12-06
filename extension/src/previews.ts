@@ -5,11 +5,10 @@
 import { capLabel } from './content/keys';
 import { h } from './dom';
 import { PlayerSettings } from './player-settings';
-import { canRunScripts, PLAIN_LOOK, sideFrame, sides } from './anki-card';
+import { canRunScripts, CardLook, PLAIN_LOOK, sideFrame, sides } from './anki-card';
 import { sceneElement } from './scene';
 import { AnkiState, Dictionary, LANGUAGES } from './setup';
 import { Settings } from './shared';
-import { chosenSites, siteRow } from './sites';
 
 export interface PreviewState {
   pane: string;
@@ -19,11 +18,27 @@ export interface PreviewState {
   app: string | undefined;
   dictionaries: Dictionary[] | null;
   anki: AnkiState | null;
+  /** With the app in use: how it makes a card, as it says; 'unknown' from an app too old to say; null till it has. */
+  appCard: AppCard | 'unknown' | null;
+  /** With the app in use: its cards' pictures move. */
+  appAnimated: boolean;
   fill: boolean;
   rounded: boolean;
   /** The player's actions and what they're called, for the keyboard. */
   actions: { name: string; label: string }[];
   fixed: { caps: string[]; action: string }[];
+}
+
+/** How the app makes a card (ExtensionEngine.kt's "cardLook"). */
+export interface AppCard {
+  enabled: boolean;
+  deck?: string;
+  noteType?: string;
+  tags?: string;
+  /** The note type's own look; none where Anki couldn't say. */
+  look?: CardLook | null;
+  /** What still has to be set up in the app, where something does. */
+  message?: string;
 }
 
 export interface Preview {
@@ -74,21 +89,18 @@ function lookedUp(): HTMLElement {
 // ---- General: the toolbar's button, and peeking -------------------------------------------------
 
 function general(state: PreviewState): Preview {
-  const popup = h('div', 'pv-popup');
-  const head = h('div', 'pv-popup-head');
-  const icon = h('img');
-  icon.src = 'icons/128.png';
-  icon.alt = '';
-  const who = h('div', 'pv-who');
-  who.append(h('b', undefined, 'Mizune'), h('span', 'pv-on', 'On'));
-  head.append(icon, who, h('span', 'pv-switch'));
-  popup.append(head);
-  const sites = chosenSites(state.settings.sites);
-  const watch = h('div', 'pv-popup-card');
-  watch.append(h('div', 'pv-eyebrow', 'Watch on'));
-  if (sites.length) watch.append(siteRow(sites, () => {}));
-  else watch.append(h('div', 'pv-empty', 'No sites chosen'));
-  popup.append(watch);
+  // the button as it shows in the toolbar: off, off on a video Mizune could start on, and on
+  const states = h('div', 'pv-button-states');
+  for (const [file, text] of [
+    ['off-32', 'Off in the tab'],
+    ['can-32', 'Off, on a video with Japanese subtitles'],
+    ['32', 'On in the tab'],
+  ]) {
+    const icon = h('img');
+    icon.src = `icons/${file}.png`;
+    icon.alt = '';
+    states.append(append(h('div', 'pv-button-state'), append(h('span', 'pv-button'), icon), h('span', undefined, text)));
+  }
 
   const peek = state.player.peekLanguage;
   const name = LANGUAGES.find(([code]) => code === peek)?.[1];
@@ -108,7 +120,7 @@ function general(state: PreviewState): Preview {
   const key = state.player.keys.Peek?.[0];
   return {
     element: append(h('div', 'pv-stack'),
-      frame('The toolbar’s button', 'The sites switched on above are a click away in it.', popup),
+      frame('The toolbar’s button', 'Click it to turn Mizune on or off in a tab.', states),
       frame('Peeking', peek
         ? `Hold ${key ? capLabel(key) : 'the line'} and the line shows in ${name}.`
         : 'Peeking’s off: the line stays in Japanese.', video)),
@@ -304,39 +316,53 @@ function appearance(state: PreviewState): Preview {
 function ankiCard(state: PreviewState): Preview {
   const { settings, anki } = state;
   const own = state.app === undefined;
-  const on = settings.anki && own ? !!anki?.connected : settings.anki;
+  // with the app in use, the card's the app's: where it goes and how it looks are as it says
+  const theirs = !own && state.appCard && state.appCard !== 'unknown' ? state.appCard : null;
+  const deck = own ? settings.deck : theirs?.deck ?? '';
+  const noteType = own ? settings.noteType : theirs?.noteType ?? '';
+  const tagged = own ? settings.tags : theirs?.tags ?? '';
+  const on = own ? settings.anki && !!anki?.connected : !!theirs?.enabled && !theirs.message;
   const card = h('div', on ? 'pv-anki' : 'pv-anki off');
   const where = h('div', 'pv-where');
   where.append(
-    h('span', undefined, settings.deck || 'No deck yet'), h('span', 'pv-sep', '›'),
-    h('span', undefined, settings.noteType || 'No note type yet'),
+    h('span', undefined, deck || 'No deck yet'), h('span', 'pv-sep', '›'),
+    h('span', undefined, noteType || 'No note type yet'),
   );
   // the note type's own look once AnkiConnect's said what it is (Mizune's own without it), else Anki's plain one
-  const real = own && anki?.look?.templates.length ? anki.look : null;
+  const said = own ? anki?.look : theirs?.look;
+  const real = said?.templates.length ? said : null;
   const look = real ?? PLAIN_LOOK;
   const faces = h('div', 'pv-card-sides');
-  for (const side of sides(look, { Tags: settings.tags, Deck: settings.deck, Type: settings.noteType }, { dark: isDark(), animated: own && settings.imageAnimated })) {
+  for (const side of sides(look, { Tags: tagged, Deck: deck, Type: noteType }, { dark: isDark(), animated: own ? settings.imageAnimated : state.appAnimated })) {
     const face = h('div', 'pv-card-face');
     face.append(h('div', 'pv-card-label', side.name), sideFrame(side));
     faces.append(face);
   }
   const tags = h('div', 'pv-tags');
-  for (const tag of settings.tags.split(/\s+/).filter(Boolean)) tags.append(h('span', 'pv-chip', tag));
-  card.append(where, faces);
+  for (const tag of tagged.split(/\s+/).filter(Boolean)) tags.append(h('span', 'pv-chip', tag));
+  // (an app that hasn't said where its cards go has no deck to name)
+  if (own || (theirs?.enabled && theirs.noteType)) card.append(where);
+  card.append(faces);
   if (tags.childElementCount) card.append(tags);
+  const drawn = () => {
+    const more = real!.templates.length > 1 ? ` The first of its ${real!.templates.length} cards.` : '';
+    const scripted = real!.templates[0] && /<script/i.test(real!.templates[0].front + real!.templates[0].back);
+    const scripts = scripted && !canRunScripts() ? ' Its scripts don’t run in this browser’s preview.' : '';
+    return `As Anki shows it, with ${noteType}’s own look.${more}${scripts}`;
+  };
   let caption: string;
-  if (!own) caption = 'Cards are made by the app, as its own Anki settings say.';
-  else if (!settings.anki) caption = 'Anki cards are off.';
+  if (!own) {
+    if (state.appCard === null) caption = 'Cards are made by the app, as its own Anki settings say.';
+    else if (!theirs) caption = 'Cards are made by the app, as its own Anki settings say. This Mizune is too old to say how its card looks, so this is Anki’s plain look.';
+    else if (!theirs.enabled) caption = 'Anki cards are off in the app.';
+    else if (theirs.message) caption = `${theirs.message}, in the app.`;
+    else if (!real) caption = `Made by the app, in ${noteType}. Anki has to be open for its own look to show here, so this is Anki’s plain one.`;
+    else caption = `${drawn()} Made by the app, as its own Anki settings say.`;
+  } else if (!settings.anki) caption = 'Anki cards are off.';
   else if (!anki?.connected) caption = real ? 'Mizune’s own note type. It’s made in Anki, with the Mizune deck, once AnkiConnect answers.'
     : 'Anki’s plain look, for now. Once AnkiConnect answers, the card’s drawn as the note type has it.';
   else if (!real) caption = 'Choose a note type, and the card’s drawn as it has it.';
-  else {
-    const more = real.templates.length > 1 ? ` The first of its ${real.templates.length} cards.` : '';
-    const scripted = real.templates[0] && /<script/i.test(real.templates[0].front + real.templates[0].back);
-    const scripts = scripted && !canRunScripts() ? ' Its scripts don’t run in this browser’s preview.' : '';
-    caption = `As Anki shows it, with ${settings.noteType}’s own look.${more}${scripts} `
-      + (settings.warnDuplicates ? 'If the deck has the word already, it asks first.' : 'It’s made even if the deck has the word already.');
-  }
+  else caption = `${drawn()} ` + (settings.warnDuplicates ? 'If the deck has the word already, it asks first.' : 'It’s made even if the deck has the word already.');
   return { element: frame('A card', caption, card) };
 }
 

@@ -50,6 +50,11 @@ export const STYLES = `
    to make up for it) they can push a word onto the next row as it lights */
 .line .c.first { border-top-left-radius: 8px; border-bottom-left-radius: 8px; box-shadow: -5px 0 0 var(--lit); }
 .line .c.last { border-top-right-radius: 8px; border-bottom-right-radius: 8px; box-shadow: 5px 0 0 var(--lit); }
+/* the word under the pointer, fainter: a click looks it up */
+.line .c.hv:not(.hl, .sel) { --lit: rgba(255, 255, 255, 0.17); background: var(--lit); cursor: pointer; }
+.line .c.hv-first:not(.hl, .sel) { border-top-left-radius: 8px; border-bottom-left-radius: 8px; box-shadow: -5px 0 0 var(--lit); }
+.line .c.hv-last:not(.hl, .sel) { border-top-right-radius: 8px; border-bottom-right-radius: 8px; box-shadow: 5px 0 0 var(--lit); }
+.line .c.hv-first.hv-last:not(.hl, .sel) { box-shadow: -5px 0 0 var(--lit), 5px 0 0 var(--lit); }
 .line .c.first.last { box-shadow: -5px 0 0 var(--lit), 5px 0 0 var(--lit); }
 .line .peek { font-size: 0.7em; }
 .line .peek.none { opacity: 0.7; }
@@ -175,38 +180,10 @@ export const STYLES = `
 }
 .prompt .tick { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; color: var(--onSurfaceVariant); cursor: pointer; }
 .prompt .tick input { accent-color: var(--primary); margin: 0; width: 15px; height: 15px; }
-/*
- * Asking for the toolbar button: hung under the browser's toolbar on the right, where the button
- * is. Out of the overlay over the video and above everything of Mizune's, the panel beside the
- * video too, which would cover it there.
- */
-.prompt.toolbar-side {
-  position: fixed; left: auto; top: 10px; right: 14px; transform: none; width: 340px; z-index: 2147483647;
-  font-family: ${FONT}; -webkit-font-smoothing: antialiased;
-}
 /* out of the tab's picture while it's taken */
 .prompt.out { visibility: hidden; }
 /* no pointer in the tab's picture either: it's recorded with the tab */
 .root.no-pointer, .root.no-pointer * { cursor: none !important; }
-.prompt.toolbar-side::before {
-  content: ''; position: absolute; top: -7px; right: var(--arrow, 36px); width: 14px; height: 14px;
-  background: var(--surface); transform: rotate(45deg); border-radius: 3px 0 0 0;
-}
-/* the toolbar in miniature, for the steps */
-.minibar { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; margin-top: 6px; border-radius: 8px; width: max-content; background: #fff; color: #3c4043; }
-.minibar .address { width: 110px; height: 20px; border-radius: 10px; background: #f1f3f4; }
-.minibar .button { position: relative; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
-.minibar .button.ring { background: color-mix(in srgb, var(--primary) 22%, transparent); box-shadow: 0 0 0 2px var(--primary); }
-.minibar img { width: 15px; height: 15px; display: block; }
-.minibar svg { width: 14px; height: 14px; }
-.minibar .badge {
-  position: absolute; right: -4px; bottom: -3px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px;
-  background: #507D71; color: #fff; font: 700 9px/14px system-ui, sans-serif; text-align: center;
-}
-.minilist { margin-top: 6px; width: 200px; border-radius: 10px; padding: 6px 0; font-size: 12.5px; background: #fff; color: #3c4043; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18); }
-.minilist div { display: flex; align-items: center; gap: 8px; padding: 5px 12px; background: color-mix(in srgb, var(--primary) 16%, transparent); }
-.minilist img { width: 15px; height: 15px; }
-.minilist svg { width: 13px; height: 13px; margin-left: auto; opacity: 0.7; }
 .drop {
   position: absolute; inset: 0; border: 3px dashed var(--primary); border-radius: 12px;
   background: color-mix(in srgb, var(--primary) 18%, transparent); pointer-events: none;

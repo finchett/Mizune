@@ -81,7 +81,8 @@
   body, .sidebar, .card, .select, .input { transition: background-color 300ms var(--ease), color 300ms var(--ease), border-color 300ms var(--ease); }
   .label { display: flex; align-items: baseline; padding: 0 0 10px 2px; }
   .label .text { flex: 1; font-size: 11px; line-height: 14px; letter-spacing: 1.4px; font-weight: 500; text-transform: uppercase; color: var(--onSurfaceVariant); }
-  .label .note { font-size: 12px; line-height: 17px; color: color-mix(in srgb, var(--onSurfaceVariant) 80%, transparent); }
+  /* (as tall as the name, so a section stays where it is when the note comes and goes) */
+  .label .note { font-size: 12px; line-height: 14px; color: color-mix(in srgb, var(--onSurfaceVariant) 80%, transparent); }
   .card { border-radius: 12px; background: var(--card); }
   .card > :first-child { border-top-left-radius: 12px; border-top-right-radius: 12px; }
   .card > :last-child { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
@@ -103,6 +104,8 @@
   .row.key { padding: 9px 14px; }
   .row > .site-logo { width: 18px; height: 18px; flex: none; object-fit: contain; }
   .row.dictionary { padding: 10px 14px; }
+  /* a dictionary on its way, where its Download button was */
+  .row .controls .queued { font-size: 12px; line-height: 17px; color: var(--onSurfaceVariant); }
   .strip { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: color-mix(in srgb, var(--onSurface) 4%, transparent); }
   .strip .status { flex: 1; min-width: 0; font-size: 12px; line-height: 17px; color: var(--onSurfaceVariant); }
   /* how far along a download or an import is */

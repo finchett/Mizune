@@ -2,13 +2,18 @@
 // video, looks words up in Mizune, and makes Anki cards with the line's audio and a picture.
 // Lines move as in the app (PlayerSession.kt): previous, next, replay, and stopping at a line's end.
 import { FrameCollector } from '../animated-webp';
-import { ANIMATION, api, blobBase64, isOff, Colors, Cue, DEFAULT_THEME, encodeStill, Entry, FoundShow, FoundTrack, Hello, isGecko, listen, LookupResult, meanLuma, mergeShow, PAGE, quietHelp, saveSettings, setQuietHelp, StillFormat, TabStatus, TabVideo, showHas, toBase64, ToBackground, ToContent } from '../shared';
+import { ANIMATION, api, blobBase64, Colors, Cue, DEFAULT_THEME, encodeStill, Entry, FoundShow, FoundTrack, Hello, isGecko, listen, LookupResult, meanLuma, mergeShow, PAGE, quietHelp, saveSettings, setQuietHelp, StillFormat, TabStatus, TabVideo, showHas, toBase64, ToBackground, ToContent } from '../shared';
 import { Controls, ICONS, LineStop } from './controls';
 import { Episodes } from './episodes';
 import { Menu, MenuItem } from './menu';
 import { actionFor, isTyping } from './keys';
 import * as help from './card-help';
 import { Overlay } from './overlay';
+import { Making, MAKING_IN, MAKING_OPEN, MAKING_OUT, PICTURE_INSET } from './making';
+import { KeptVideo } from './keep-video';
+import { Pieces, Timeline } from './timeline';
+import { ease } from './motion';
+import { glossaryText } from './glossary';
 import { Previews } from './previews';
 import { CARD_GAP, clampFraction, DEFAULT_FRACTION, Panel } from './panel';
 import { NoAudio, Recorder, startRecording } from './recorder';
@@ -97,13 +102,13 @@ class Session {
   private lookupSerial = 0;
   private pausedForLookup = false;
   private busy = false;
+  /** The card being made, while it's up. */
+  private shownCard: Making | null = null;
   private notes = new Map<string, number>();
   private frame = 0;
   private trackKey = '';
   private parsed = new Map<string, Cue[]>();
   private dismissedPrompt = false;
-  /** Turned off with the button: stays off on this page until it's clicked again. */
-  stoppedByUser = false;
   private shownVideoId: string | null = null;
   /** Mizune's controls, on a site whose own it replaces (Netflix). */
   private controls: Controls | null = null;
@@ -151,8 +156,12 @@ class Session {
   constructor() {
     this.overlay = new Overlay({
       point: (index) => this.lookUp(index),
+      hover: (index) => this.hoverWord(index),
       select: (start, end) => this.lookUp(start, end - start),
-      leave: () => this.closeLookup(),
+      leave: () => {
+        void this.hoverWord(-1);
+        this.closeLookup();
+      },
       add: (entry) => this.addCard(entry),
       remove: (entry) => this.removeCard(entry),
       file: (file) => this.useFile(file),
@@ -235,15 +244,26 @@ class Session {
     this.onDrop = this.onDrop.bind(this);
   }
 
-  /** Netflix and YouTube start by themselves once a Japanese file turns up. */
+  /** On Netflix and YouTube, with Mizune on in the tab, it starts once a Japanese file turns up; anywhere else it asks for one. */
   get automatic() {
     return this.site.kind !== 'other';
   }
 
-  async toggle() {
-    this.stoppedByUser = this.on;
-    if (this.on) this.stop();
-    else await this.start(true);
+  /** Mizune can't start here, and its message has been closed: it's off in the tab, as its button then shows. */
+  private turnOff() {
+    this.stop();
+    background({ type: 'tabOff' }).catch(() => {});
+  }
+
+  /**
+   * Whether the site has Japanese subtitles for what's playing, as its player lists them; null
+   * while it can't say (its player isn't up yet, or it's showing an advert).
+   */
+  async japanese(): Promise<boolean | null> {
+    if (this.primary?.cues.length && !this.primary.fromFile) return true;
+    if (this.site.japanese) return this.site.japanese();
+    const list = await this.site.trackList?.();
+    return list?.subtitles.length ? list.subtitles.some((t) => t.language === 'ja') : null;
   }
 
   get running() {
@@ -298,7 +318,7 @@ class Session {
     if (hello?.type !== 'hello') return this.notSetUp(hello?.message);
     if (hello.protocol < PROTOCOL) {
       return this.overlay.prompt('Mizune needs updating', `This extension needs a newer Mizune than ${hello.version}. Update it from its settings, or from mizune.app.`, [
-        { label: 'Close', run: () => this.stop() },
+        { label: 'Close', run: () => this.turnOff() },
       ]);
     }
     // the site's own controls go only once Mizune's are coming in their place
@@ -306,18 +326,19 @@ class Session {
     this.useHello(hello);
     if (hello.local && hello.dictionaries === 0) this.needsDictionary();
     await this.loadTracks(asked);
-    void this.askForClick();
   }
 
   private useHello(hello: Hello) {
     // an app from before Z worked in the browser
     hello.keys = { FillFit: ['Z'], SeekBack: ['Y', 'Shift+Left'], SeekForward: ['O', 'Shift+Right'], ...hello.keys };
+    // stopping at each line starts as the setting has it, and follows the setting when that's
+    // changed; other settings read again leave it as it was last turned on or off here
+    if (!this.hello || hello.autoPause !== this.hello.autoPause) this.autoPause = hello.autoPause;
     this.hello = hello;
-    this.autoPause = hello.autoPause;
     this.applyTheme();
   }
 
-  /** The settings changed (in the options, the popup or the app): takes them up as they are now. */
+  /** The settings changed (in the options or the app): takes them up as they are now. */
   async settingsChanged() {
     // the options' own, for how the video looks
     const { view } = (await api.storage.local.get('view').catch(() => ({}))) as { view?: { fill?: boolean; rounded?: boolean } };
@@ -328,15 +349,15 @@ class Session {
     if (this.on && hello?.type === 'hello') this.useHello(hello);
   }
 
-  /** What it's doing, for the toolbar's popup. */
-  status(): TabStatus {
+  /** What it's doing, for the toolbar's button, in a tab Mizune's [on] in or not. */
+  status(on: boolean, japanese: boolean | null): TabStatus {
     const cues = this.primary?.cues;
     return {
       type: 'status',
       site: this.site.kind,
       watching: this.site.watching(),
-      on: this.on,
-      stoppedByUser: this.stoppedByUser,
+      on,
+      japanese,
       title: this.title ?? this.site.title(),
       lines: cues?.length || null,
       at: Math.max(0, this.lineIndex),
@@ -356,6 +377,12 @@ class Session {
     removeEventListener('wheel', this.onWheel, true);
     document.removeEventListener('pointerout', this.onPointerOut, true);
     this.closeLookup();
+    // a card being made goes with it, and the video in its picture is let go of at once: left
+    // held, it would still be there, without its card, when Mizune's next started
+    this.hold = null;
+    const card = this.shownCard;
+    this.shownCard = null;
+    void card?.close();
     this.overlay.detach();
     this.site.hideOwnSubtitles(false);
     this.site.settle?.(false);
@@ -371,6 +398,7 @@ class Session {
     this.site.placeVideo?.(null);
     this.site.fill(false);
     this.systemDark.removeEventListener('change', this.onSystemTheme);
+    this.forgetKept();
   }
 
   /** Stops, and forgets the video it was on: its lines, and the words looked up in them. */
@@ -393,10 +421,10 @@ class Session {
       this.overlay.prompt(
         'Mizune isn’t set up for this browser',
         'The extension looks words up and adds cards with the Mizune app. Install Mizune, open it once, and turn on Settings › General › Browser extension. Then reload this page.',
-        [{ label: 'Close', run: () => this.stop() }, { label: 'Get Mizune', main: true, href: 'https://mizune.app' }],
+        [{ label: 'Close', run: () => this.turnOff() }, { label: 'Get Mizune', main: true, href: 'https://mizune.app' }],
       );
     } else {
-      this.overlay.prompt('Mizune didn’t answer', message ?? 'Something went wrong talking to Mizune.', [{ label: 'Close', run: () => this.stop() }]);
+      this.overlay.prompt('Mizune didn’t answer', message ?? 'Something went wrong talking to Mizune.', [{ label: 'Close', run: () => this.turnOff() }]);
     }
   }
 
@@ -502,7 +530,8 @@ class Session {
       : null;
     this.menu.refresh();
     if (this.primary?.cues.length) {
-      this.overlay.closePrompt();
+      // the question for a subtitle file's answered (a dialog, asking for the toolbar button, say, stays)
+      this.overlay.closeQuestion();
       this.site.hideOwnSubtitles(true);
       this.maybeShowTutorial();
     } else if (asked || !this.automatic) {
@@ -656,6 +685,15 @@ class Session {
    * Choosing keeps it up, so the change shows behind it and another can follow.
    */
   private trackMenuItems(): MenuItem[] {
+    // and the way to the rest of Mizune's settings, which the toolbar's button no longer has
+    return [
+      ...this.trackItems(),
+      { kind: 'group', label: 'Mizune' },
+      { kind: 'action', title: 'Settings', run: () => void background({ type: 'openOptions' }).catch(() => {}) },
+    ];
+  }
+
+  private trackItems(): MenuItem[] {
     const items: MenuItem[] = [
       { kind: 'group', label: 'Picture', note: this.hello?.keys.FillFit?.[0] ?? 'Z' },
       {
@@ -803,7 +841,7 @@ class Session {
     this.title = file.name.replace(/\.[^.]+$/, '').replace(/\.(ja|jp|jpn)$/i, '');
     this.offset = 0;
     this.lineIndex = -1;
-    this.overlay.closePrompt();
+    this.overlay.closeQuestion();
     this.site.hideOwnSubtitles(true);
     this.overlay.notice(`${reply.cues.length} lines from ${file.name}`);
   }
@@ -843,6 +881,9 @@ class Session {
       this.overlay.card(null);
       return this.overlay.hideLine();
     }
+    // what it plays kept as it plays, where the page lets it be read, for cards' lines
+    this.keepVideo(video);
+    if (this.keptVideo) this.timeline.sample(video);
     // the tutorial's paused until it's done, even if the site starts playing by itself
     if (this.tutorial.isOpen && !video.paused) this.site.pause();
     if (!video.paused) this.stoppedAtLine = false;
@@ -858,8 +899,16 @@ class Session {
     // (on whole pixels, as the site holds the picture: see placeVideo)
     const box = stage ?? new DOMRect(0, 0, innerWidth, innerHeight);
     const area = this.panel ? new DOMRect(box.left + gap, box.top + gap, Math.round(box.width - this.panel.width - 2 * gap), box.height - 2 * gap) : null;
-    this.site.placeVideo?.(area, this.panelOut);
-    this.overlay.place(area ?? video.getBoundingClientRect());
+    // in the card being made, while its line's taken
+    const held = this.heldPlace();
+    if (held) {
+      this.site.placeVideo?.(held, this.panelOut, true);
+      this.hold?.making.follow(held);
+    } else {
+      this.site.placeVideo?.(area, this.panelOut);
+      this.videoBox = area ?? video.getBoundingClientRect();
+    }
+    this.overlay.place(this.videoBox ?? area ?? video.getBoundingClientRect());
     this.overlay.card(this.rounded ? area : null, stage);
     this.updateControls(video);
     // the next episode plays in the same page
@@ -890,7 +939,9 @@ class Session {
     }
 
     const stopHere = (this.autoPause && !this.keepPlaying) || index === this.stopAfterLine;
-    if (stopHere && index >= 0 && index !== this.autoPausedLine && !video.paused && !this.busy) {
+    // (not while a card has the video, taking or playing its line: that's not watching, and a
+    // stop then would pause the card's line and count as the stop of a line that's still to come)
+    if (stopHere && index >= 0 && index !== this.autoPausedLine && !video.paused && !this.busy && !this.shownCard && !this.hold) {
       const cue = cues[index];
       if (time >= cue.end - END_MARGIN && time < cue.end + 1.0) {
         this.autoPausedLine = index;
@@ -1086,8 +1137,9 @@ class Session {
       previews: previews.get(this.site.videoId() ?? '') ?? null,
     }, allowed);
     this.overlay.raiseLine(this.controls.visible);
-    // the site shows the pointer whenever its player is busy (a seek, say); the app hides it
-    const hideCursor = allowed && this.controls.cursorHidden;
+    // the site shows the pointer whenever its player is busy (a seek, say); the app hides it (but
+    // not while a card's up, to be read and closed)
+    const hideCursor = allowed && this.controls.cursorHidden && !this.shownCard;
     this.site.ownControls?.hideCursor(hideCursor);
     this.overlay.hideCursor(hideCursor);
   }
@@ -1185,6 +1237,7 @@ class Session {
   // ---- keys ---------------------------------------------------------------------------------
 
   private onKeyDown(event: KeyboardEvent) {
+    if (this.shownCard && this.cardKey(this.shownCard, event)) return;
     if (this.tutorial.isOpen) return this.tutorial.key(event);
     if (!this.hello || isTyping(event)) return;
     if (event.code === 'Escape' && this.menu.isOpen) {
@@ -1249,6 +1302,25 @@ class Session {
     this.swallow(event);
   }
 
+  /**
+   * A key while a card's being made, which the video in it doesn't get: once it's in, the play key
+   * (or Return) carries on watching, Esc closes it, and Mizune's own keys close it and then do as
+   * they do. Whether the key was the card's; the site's other keys aren't.
+   */
+  private cardKey(card: Making, event: KeyboardEvent): boolean {
+    if (!this.hello || isTyping(event)) return false;
+    const action = actionFor(event, this.hello.keys);
+    const play = event.code === 'Space' || event.code === 'Enter' || event.code === 'NumpadEnter';
+    if (!play && event.code !== 'Escape' && !action) return false;
+    this.swallow(event);
+    // (while its line plays, they wait; and it's in already, so adding it again does nothing)
+    if (!card.waiting || event.repeat || action === 'Peek' || action === 'AddCard') return true;
+    card.finish(play ? 'continue' : 'close');
+    // the line, the seek or the setting asked for, once the video's back where it was
+    if (action) card.whenGone(() => this.onKeyDown(event));
+    return true;
+  }
+
   private onKeyUp(event: KeyboardEvent) {
     if (this.tutorial.isOpen) return this.tutorial.key(event);
     if (!this.hello) return;
@@ -1262,6 +1334,15 @@ class Session {
     return 'Key' + (this.hello?.keys.Peek?.[0] ?? 'I');
   }
 
+  /**
+   * No pointer where a recording of the tab would have it: over the card being made, where its
+   * picture's taken; without one, over the page.
+   */
+  private hidePointer(hide: boolean) {
+    if (this.shownCard) this.shownCard.hidePointer(hide);
+    else this.overlay.hidePointer(hide);
+  }
+
   /** Mizune's key: the site doesn't see it (Netflix would seek on the arrows too). */
   private swallow(event: KeyboardEvent) {
     event.preventDefault();
@@ -1270,9 +1351,32 @@ class Session {
 
   // ---- lookups ------------------------------------------------------------------------------
 
+  /**
+   * The word at [index] of the line over the video lights while the pointer's on it (none at -1).
+   * It's looked up only when it's clicked: the pointer crosses other words on its way up to the
+   * lookup, in a line of two rows, and they'd take the lookup's place.
+   */
+  private async hoverWord(index: number) {
+    const serial = ++this.hoverSerial;
+    const cue = this.primary?.cues[this.lineIndex];
+    // (the word that's looked up is lit already)
+    const shown = this.lookup?.lineIndex === this.lineIndex ? this.lookup : null;
+    const inShown = !!shown && index >= shown.start && index < shown.start + Math.max(shown.length ?? shown.result?.matchLength ?? 0, 1);
+    if (index < 0 || !cue || !this.hello?.dictionaries || inShown) return this.overlay.hoverWord(null);
+    const reply = await host({ type: 'lookup', text: cue.text, start: index });
+    if (serial !== this.hoverSerial || !this.on || this.primary?.cues[this.lineIndex] !== cue) return;
+    const length = reply?.type === 'lookup' ? reply.matchLength : 0;
+    this.overlay.hoverWord(length > 0 ? [index, index + length] : null);
+  }
+
+  private hoverSerial = 0;
+
   private async lookUp(start: number, length?: number) {
     const cue = this.primary?.cues[this.lineIndex];
     if (!cue || !this.hello) return;
+    // (clicked: it's lit as the word looked up, from here)
+    this.hoverSerial++;
+    this.overlay.hoverWord(null);
     if (this.hello.dictionaries === 0) {
       if (this.panelOut) return this.panel!.showLookup(this.hello.local ? 'noLocalDictionaries' : 'noDictionaries', () => false, false, false);
       this.overlay.showLookup(this.hello.local ? 'noLocalDictionaries' : 'noDictionaries', () => false, false, false);
@@ -1317,12 +1421,261 @@ class Session {
 
   /** Cards waiting for Anki to open (or let this browser in), and how to stop waiting. */
   private ankiWait: { cards: (() => Promise<void>)[]; stop: () => void; more: () => void } | null = null;
-  /** A card in Anki without its audio, till the toolbar button's clicked and lets the page record (Chrome). */
-  private pendingAudio: { noteId: number; cue: Cue; card: Record<string, unknown>; word: string } | null = null;
-  /** The dialog asking for the toolbar button's click as Mizune starts has been shown here (or isn't needed). */
-  private askedForClick = false;
-  /** It's showing. */
-  private asking = false;
+  /**
+   * The video's own sound and picture, kept as it plays, where the page lets it be read (YouTube;
+   * Chrome only): a card's line is cut from it, rather than played again, if it was heard.
+   */
+  private keptVideo: KeptVideo | null = null;
+  /** Videos that wouldn't be kept (DRM: Netflix), not asked again. */
+  private unkept = new WeakSet<HTMLVideoElement>();
+  /** When the video played what, to find a line in what was kept. */
+  private timeline = new Timeline();
+  private onPlayback = (e: Event) => {
+    const video = this.keptVideo?.video;
+    if (e.target !== video) return;
+    if (e.type === 'playing') this.timeline.sample(video, true);
+    else this.timeline.end(video);
+  };
+
+  /** Keeps what [video] plays from now on, if cards are on and the page lets it be read. */
+  private keepVideo(video: HTMLVideoElement) {
+    if (this.keptVideo?.video === video || this.unkept.has(video)) return;
+    if (!this.hello?.anki || isGecko || this.site.kind === 'netflix' || this.interlude) return;
+    this.forgetKept();
+    this.keptVideo = KeptVideo.start(video, this.hello?.imageHeight ?? 360);
+    if (!this.keptVideo) return void this.unkept.add(video);
+    for (const type of ['playing', 'pause', 'seeking', 'ratechange', 'waiting']) document.addEventListener(type, this.onPlayback, true);
+  }
+
+  private forgetKept() {
+    if (!this.keptVideo) return;
+    this.keptVideo.stop();
+    this.keptVideo = null;
+    this.timeline = new Timeline();
+    for (const type of ['playing', 'pause', 'seeking', 'ratechange', 'waiting']) document.removeEventListener(type, this.onPlayback, true);
+  }
+
+  /**
+   * [cue]'s line from what was kept as it played, if it was heard whole: its sound, and with
+   * [moving] its moving picture. Null if it wasn't (jumped into, paused part way, or before
+   * Mizune was keeping it), for it to be played again.
+   */
+  private async cutKept(cue: Cue, video: HTMLVideoElement, moving: boolean): Promise<Media | null> {
+    const kept = this.keptVideo?.video === video ? this.keptVideo.kept : null;
+    if (!kept) return null;
+    const padding = this.hello?.audioPadding ?? 0.3;
+    const line = { start: cue.start + this.offset, end: cue.end + this.offset };
+    let heard = this.timeline.heard(line, padding);
+    // still playing it: the rest of it first
+    if (heard === 'playing') {
+      await until(() => this.timeline.heard(line, padding) !== 'playing', (line.end + padding - video.currentTime + 3) * 1000);
+      heard = this.timeline.heard(line, padding);
+    }
+    if (!Array.isArray(heard)) return null;
+    const pieces: Pieces = heard;
+    let reply = await kept.cut(pieces, moving).catch(() => null);
+    // its last moment can still be on its way
+    for (let tries = 0; reply?.type === 'error' && reply.message === 'notYet' && tries < 5; tries++) {
+      await sleep(200);
+      reply = await kept.cut(pieces, moving).catch(() => null);
+    }
+    if (reply?.type !== 'cut' || reply.peak < 0.0005) return null;
+    return {
+      audio: reply.audio, audioType: reply.audioType,
+      ...(reply.image ? { image: reply.image, imageType: reply.imageType, moving: true } : {}),
+    };
+  }
+
+  /**
+   * The video moved into the card being made, from where it was ([from]) to its picture ([to]),
+   * since [at]; while it's there its line is played again, and the card's picture taken.
+   */
+  private hold: { from: DOMRect; to: DOMRect; at: number; back?: boolean; home: DOMRect; making: Making } | null = null;
+  /** Where the video is, but for that: its area in the window. */
+  private videoBox: DOMRect | null = null;
+
+  /** Where the video is while it's held in the card being made, on its way there at first; null if it isn't. */
+  private heldPlace(): DOMRect | null {
+    const hold = this.hold;
+    if (!hold) return null;
+    const t = ease(Math.min(1, (performance.now() - hold.at) / (hold.back ? MAKING_OUT : MAKING_IN)));
+    // on its way back, and back: let go of
+    if (hold.back && t >= 1) {
+      this.hold = null;
+      return null;
+    }
+    const at = (a: number, b: number) => a + (b - a) * t;
+    return new DOMRect(at(hold.from.left, hold.to.left), at(hold.from.top, hold.to.top), at(hold.from.width, hold.to.width), at(hold.from.height, hold.to.height));
+  }
+
+  /** The video, held in a card's picture, on its way back to where it was; whether it was held. */
+  private letGo(): boolean {
+    const hold = this.hold;
+    if (!hold || hold.back) return false;
+    // where it was, to be let go of just as it'll be placed then
+    this.hold = { from: this.heldPlace() ?? hold.to, to: hold.home, at: performance.now(), back: true, home: hold.home, making: hold.making };
+    return true;
+  }
+
+  /** The video on its way into a card's picture, or there: whether it got there. */
+  private holds = new WeakMap<Making, Promise<boolean>>();
+
+  /** Moves the video into [making]'s picture (once, however often it's asked); whether it's there. */
+  private holdIn(making: Making): Promise<boolean> {
+    let held = this.holds.get(making);
+    if (!held) this.holds.set(making, (held = this.moveIn(making)));
+    return held;
+  }
+
+  private async moveIn(making: Making): Promise<boolean> {
+    const to = making.pictureRect, video = this.site.video();
+    if (!to || !video || !this.site.placeVideo) return false;
+    making.openHole();
+    // from its area beside the panel, or where its picture is in the site's own player
+    const home = this.panel && this.videoBox ? this.videoBox : pictureBox(video);
+    this.hold = { from: home, to, at: performance.now(), home, making };
+    making.follow(home);
+    await sleep(MAKING_IN);
+    await nextFrames(1);
+    const r = video.getBoundingClientRect();
+    return Math.abs(r.left - to.left) <= 2 && Math.abs(r.top - to.top) <= 2 && Math.abs(r.width - to.width) <= 2;
+  }
+
+  /**
+   * The card being made, over the video, for [face]: with a place for its picture if it's to have
+   * one that can be had (from the video itself, or Chrome's recording of the tab).
+   */
+  private async openMaking(face: CardFace, picture: boolean): Promise<Making | null> {
+    const video = this.site.video();
+    if (!video) return null;
+    const canPicture = picture && (!video.mediaKeys
+      || (!isGecko && window === window.top && !!(await background({ type: 'canRecord' }).catch(() => null))?.ok));
+    const aspect = !canPicture ? 0 : video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
+    this.overlay.closeNotice();
+    const making = this.overlay.making({ ...face, aspect }, this.videoBox ?? video.getBoundingClientRect());
+    // the video back where it was as the card goes, from its picture; Mizune's own things over it
+    // out of the way till then
+    making.onClose = () => this.letGo();
+    void this.overlay.taking(true);
+    this.shownCard = making;
+    making.whenGone(() => {
+      void this.overlay.taking(false);
+      if (this.shownCard === making) this.shownCard = null;
+    });
+    // the video into its picture first (or, where it can't be moved, drawn there), and the card
+    // round it; the card's taken meanwhile, not after
+    void (async () => {
+      // (grown once it's landed: started sooner, the card's grey would come over the video still on its way)
+      if (aspect && !(await this.holdIn(making)) && !video.mediaKeys && !making.shown) making.drawFrom(video);
+      await making.grow();
+    })();
+    return making;
+  }
+
+  /** What a card says, from what was looked up in which line. */
+  private face(entry: Entry, cue: Cue, from: Lookup): CardFace {
+    const length = from.length ?? from.result?.matchLength ?? entry.length;
+    const gloss = entry.definitions[0] ? glossaryText(entry.definitions[0].glossary).replace(/\s+/g, ' ').trim() : '';
+    return {
+      sentence: cue.text,
+      word: length > 0 ? [from.start, from.start + length] : null,
+      expression: entry.expression,
+      reading: entry.reading,
+      definition: gloss.length > 160 ? `${gloss.slice(0, 159)}…` : gloss,
+      source: this.source(cue),
+    };
+  }
+
+  private source(cue: Cue): string {
+    const title = this.title ?? this.site.title() ?? '';
+    const time = clock(cue.start + this.offset);
+    return title ? `${title} · ${time}` : time;
+  }
+
+  /** The take's done (or there was none): the card's picture in place. */
+  private async settleMaking(making: Making, media: Media) {
+    // (once the video's in it, if it's on its way)
+    const held = await this.holdIn(making);
+    if (!making.shown) {
+      // (where the video's in its place, it's the picture till the card goes: no other over it)
+      if (media.image && !held) making.picture(`data:${media.imageType};base64,${media.image}`);
+      else if (!media.image) making.empty();
+    }
+  }
+
+  /**
+   * The card's line, once it's taken, and then its back opens. One that was heard already, and so
+   * wasn't played for its take, isn't played now just to be shown: it lights up by itself, and
+   * the card's play button plays it for whoever wants it.
+   */
+  private async playCardLine(making: Making, cue: Cue): Promise<void> {
+    if (!making.played) await making.heard();
+    // its play button plays it again, as Anki's does (where the video's in it to play it with)
+    if (making.pictureRect && !making.isClosed) {
+      // (one at a time: a second click before the first has started playing isn't another)
+      let playing = false;
+      making.onPlay = () => {
+        if (playing) return;
+        playing = true;
+        void this.playInCard(making, cue, true).finally(() => (playing = false));
+      };
+    }
+    making.turn();
+  }
+
+  /** [cue] played in [making]'s picture, the video in it ([again], from its play button): whether it could be. */
+  private async playInCard(making: Making, cue: Cue, again = false): Promise<boolean> {
+    const video = this.site.video();
+    if (!video || making.isClosed || !(await this.holdIn(making))) return false;
+    // (just round the line: the padding a recording keeps is only quiet to wait through here)
+    const padding = Math.min(this.hello?.audioPadding ?? 0.3, 0.12);
+    const from = Math.max(0, cue.start + this.offset - padding);
+    const to = cue.end + this.offset + padding;
+    const was = { time: video.currentTime, paused: video.paused };
+    this.site.pause();
+    await this.site.seek(from);
+    await making.ready;
+    let ticking = 0;
+    try {
+      if (making.isClosed) return true;
+      if (again) making.again(true);
+      else making.setState('recording');
+      ticking = window.setInterval(() => making.progress(this.said(cue, video)), 50);
+      await this.site.play();
+      await until(() => video.currentTime >= to || video.ended || making.isClosed, (to - from) * 1000 * 3 + 5000);
+    } finally {
+      clearInterval(ticking);
+      this.site.pause();
+      if (again) making.again(false);
+      else if (!making.isClosed) making.setState('adding');
+      // back to where it was, playing on once the card's gone
+      void (async () => {
+        await this.site.seek(was.time);
+        if (was.paused) return;
+        await new Promise<void>((gone) => making.whenGone(gone));
+        await this.site.play();
+      })();
+    }
+    return true;
+  }
+
+  /** How far through [cue] [video] is, as it's said (without the padding round it). */
+  private said(cue: Cue, video: HTMLVideoElement): number {
+    return (video.currentTime - (cue.start + this.offset)) / Math.max(0.1, cue.end - cue.start);
+  }
+
+  /** It's in: once its line's played, it says so, and stays till it's closed. */
+  private async madeIt(making: Making, opened: number, played: Promise<void>) {
+    await played;
+    // (not before it's all come in)
+    const shown = performance.now() - opened;
+    if (shown < MAKING_OPEN) await sleep(MAKING_OPEN - shown);
+    making.setState('added');
+    const how = await making.untilDone();
+    await making.close();
+    // carrying on watching: playing, whether it was or not
+    if (how === 'continue') await this.site.play();
+  }
 
   private async addCard(entry: Entry, from: Lookup | null = this.lookup, anyway = false): Promise<void> {
     if (!this.hello || !from) return;
@@ -1349,6 +1702,7 @@ class Session {
     };
     this.busy = true;
     this.renderLookup();
+    let making: Making | null = null;
     try {
       this.cardStatus(`Adding ${entry.expression} to Anki…`, 'working');
       // a duplicate or a closed Anki shows before the line is played again for its audio
@@ -1356,20 +1710,29 @@ class Session {
       if (check?.type === 'duplicate') return void this.duplicate(entry, from, cue, check);
       if (check?.type === 'error' && check.problem) return this.cardProblem(check, entry.expression, card, retry);
       if (check?.type !== 'canAdd') return this.cardStatus(check?.message ?? 'Anki refused the card', 'failed');
-      const media = await this.media(cue, { audio: check.audio, image: check.image }, { word: entry.expression, next: `Adding ${entry.expression} to Anki…` });
+      const face = { ...this.face(entry, cue, from), deck: typeof check.deck === 'string' ? check.deck : undefined };
+      const opened = performance.now();
+      making = await this.openMaking(face, check.image);
+      const media = await this.media(cue, { audio: check.audio, image: check.image }, { word: entry.expression, next: `Adding ${entry.expression} to Anki…` }, making ?? undefined);
+      if (making) await this.settleMaking(making, media);
+      // its line played in it, if the take didn't, while it goes into Anki
+      const played = making ? this.playCardLine(making, cue) : Promise.resolve();
       const reply = await host({
         type: 'addCard', ...card,
         audio: media.audio ?? '', audioType: media.audioType ?? '', image: media.image ?? '', imageType: media.imageType ?? '',
       });
       if (reply?.type === 'added') {
         this.notes.set(noteKey(entry, cue.text), reply.noteId);
-        // in now, and its audio once the toolbar button lets the page record
-        if (media.needsClick) return void this.wantAudio(reply.noteId, cue, card, entry.expression, !media.image);
         // the app says what the card's missing; the page knows why
         const message: string = reply.message;
-        this.cardStatus(!media.note ? message
+        const said = !media.note ? message
           : message.endsWith(')') ? `${message.slice(0, -1)}: ${media.note})`
-          : `${message} (no audio: ${media.note})`, 'done');
+          : `${message} (no audio: ${media.note})`;
+        if (!making) return this.cardStatus(said, 'done');
+        const whole = !media.note && !message.endsWith(')');
+        // and what it's missing, once it's gone
+        void this.madeIt(making, opened, played).then(() => whole || this.cardStatus(said, 'done'));
+        making = null;
       } else if (reply?.type === 'duplicate') {
         void this.duplicate(entry, from, cue, reply);
       } else if (reply?.type === 'error' && reply.problem) {
@@ -1378,6 +1741,8 @@ class Session {
         this.cardStatus(reply?.message ?? 'Anki refused the card', 'failed');
       }
     } finally {
+      // not in after all: what went wrong shows in its place
+      void making?.close();
       this.busy = false;
       this.renderLookup();
     }
@@ -1531,120 +1896,6 @@ class Session {
     }));
   }
 
-  /**
-   * The card's in without its audio: Chrome lets the page record the tab once the toolbar
-   * button's been clicked there. The button shows ♪ till then, and its click records the line.
-   */
-  private async wantAudio(noteId: number, cue: Cue, card: Record<string, unknown>, word: string, picture: boolean) {
-    this.pendingAudio = { noteId, cue, card, word };
-    background({ type: 'audioWanted', word }).catch(() => {});
-    const skip = () => {
-      this.closeDialog();
-      this.pendingAudio = null;
-      background({ type: 'audioDone', ok: false, message: '', skipped: true }).catch(() => {});
-    };
-    if ((await quietHelp()).includes('audioClick')) {
-      // till the click, or Skip: gone after a few seconds, it was too easy to miss
-      this.overlay.notice(`Added ${word} · click Mizune’s button to record its line`, { stay: true, action: { label: 'Skip', main: false, run: skip } });
-      return;
-    }
-    const pinned = (await background({ type: 'pinned' }).catch(() => null))?.pinned !== false;
-    const show = (fullscreen: boolean) => {
-      if (this.pendingAudio?.noteId !== noteId) return;
-      this.overlay.closeNotice();
-      this.overlay.dialog(help.audioClick(word, {
-        pinned,
-        fullscreen,
-        picture,
-        quiet: (q) => void setQuietHelp('audioClick', q),
-        skip,
-        leaveFullscreen: () => {
-          document.exitFullscreen().then(() => show(false), () => {});
-        },
-      }));
-    };
-    show(!!document.fullscreenElement);
-  }
-
-  /**
-   * As Mizune starts on a video the page won't let be read (Netflix's DRM), with cards on: the
-   * dialog asking for the toolbar button's click, which lets Chrome record the tab, so the cards
-   * to come have their line and picture straight away. Once a tab, after what's being asked
-   * already (which subtitles, say), and not if the click's been had.
-   */
-  private async askForClick() {
-    if (this.askedForClick || isGecko || window !== window.top || !this.on || !this.hello?.anki) return;
-    const video = this.site.video();
-    if (!video) return;
-    await until(() => !this.on || video.readyState >= 2, 60_000);
-    if (!this.on || this.askedForClick || (await frame(video, { type: 'image/png' }))) return;
-    if ((await background({ type: 'canRecord' }).catch(() => null))?.ok) return;
-    if ((await quietHelp()).includes('listenClick')) return;
-    await until(() => !this.on || !this.overlay.promptOpen, 10 * 60_000);
-    if (!this.on || this.askedForClick || this.overlay.promptOpen) return;
-    this.askedForClick = true;
-    const pinned = (await background({ type: 'pinned' }).catch(() => null))?.pinned !== false;
-    const show = (fullscreen: boolean) => {
-      if (!this.on || !this.askedForClick) return;
-      this.overlay.closeNotice();
-      this.overlay.dialog(help.listenClick({
-        pinned, fullscreen,
-        quiet: (q) => void setQuietHelp('listenClick', q),
-        notNow: () => {
-          this.asking = false;
-          this.closeDialog();
-        },
-        leaveFullscreen: () => {
-          document.exitFullscreen().then(() => show(false), () => {});
-        },
-      }));
-      this.asking = true;
-    };
-    show(!!document.fullscreenElement);
-  }
-
-  /** The toolbar button was clicked here: the dialog asking for it goes. */
-  invoked() {
-    this.askedForClick = true;
-    if (!this.asking) return;
-    this.asking = false;
-    this.closeDialog();
-  }
-
-  get wantsAudio() {
-    return !!this.pendingAudio;
-  }
-
-  /** The toolbar button was clicked: the waiting card's line is recorded, and its audio goes in. */
-  async recordAudio() {
-    const pending = this.pendingAudio;
-    if (!pending) return;
-    this.pendingAudio = null;
-    this.closeDialog();
-    await until(() => !this.busy, 30_000);
-    this.busy = true;
-    let ok = false, message: string;
-    try {
-      this.overlay.closeNotice();
-      // its picture too, now the tab can be recorded: a moving one, or a still where it had none
-      const media = await this.media(pending.cue, { audio: true, image: false, film: true }, { word: pending.word, next: `Adding ${pending.word}’s line to Anki…` });
-      if (media.audio) {
-        const reply = await host({
-          type: 'addAudio', ...pending.card, noteId: pending.noteId, audio: media.audio, audioType: media.audioType ?? '',
-          ...(media.image && (media.moving || media.fromTake) ? { image: media.image, imageType: media.imageType } : {}),
-        });
-        ok = reply?.type === 'audioAdded' && !!reply.added;
-        message = reply?.message ?? 'Anki refused the audio';
-      } else {
-        message = media.needsClick ? 'Chrome didn’t let Mizune record the line' : `No audio: ${media.note ?? 'nothing was recorded'}`;
-      }
-    } finally {
-      this.busy = false;
-    }
-    this.cardStatus(message, ok ? 'done' : 'failed');
-    background({ type: 'audioDone', ok, message }).catch(() => {});
-  }
-
   /** What a card is doing, or how it went, over the video: with the panel out too, so nothing in it moves. */
   private cardStatus(text: string, state: 'working' | 'done' | 'failed') {
     this.overlay.notice(text, { error: state === 'failed', stay: state === 'working' });
@@ -1678,7 +1929,7 @@ class Session {
    * records the tab only once the toolbar button's been clicked there. With [wanted].film, the
    * picture's wanted too (the card went in without one, waiting for that click).
    */
-  private async media(cue: Cue, wanted: { audio: boolean; image: boolean; film?: boolean }, say: { word: string; next: string }): Promise<Media> {
+  private async media(cue: Cue, wanted: { audio: boolean; image: boolean; film?: boolean }, say: { word: string; next: string }, making?: Making): Promise<Media> {
     const video = this.site.video();
     if (!video) return { note: 'no video' };
     const format = this.stillFormat;
@@ -1689,42 +1940,76 @@ class Session {
     let image = wanted.image ? own?.image : undefined, imageType = wanted.image ? own?.imageType : undefined;
     // nothing to take the picture from: Chrome's own picture of the tab, if it isn't black
     if (wanted.image && !own && !fromTab) {
-      const still = await this.still(video);
+      const still = await this.still(video, making);
       [image, imageType] = [still?.image, still?.imageType];
     }
     const film = own && this.animated ? new FrameCollector(ANIMATION.fps, this.hello?.imageHeight ?? 360, ANIMATION.quality) : null;
     if (!wanted.audio && !film && !fromTab) return { image, imageType };
+    // heard already, as it was kept: cut from that, not played again
+    if (wanted.audio && own) {
+      const cut = await this.cutKept(cue, video, !!film);
+      if (cut) return cut.image || !wanted.image ? cut : { ...cut, image, imageType };
+    }
     if (isGecko && video.mediaKeys) return { image, imageType, note: 'Firefox can’t record video with DRM' };
     // only the picture's wanted: the frame as it is, nothing played again
-    if (!wanted.audio && !film) return { ...(await this.tabStill(video, format)), fromTake: true };
+    if (!wanted.audio && !film) {
+      // (in the card being made, which is otherwise over it)
+      if (making) await this.holdIn(making);
+      return { ...(await this.tabStill(video, format)), fromTake: true };
+    }
 
     const padding = this.hello?.audioPadding ?? 0.3;
     const from = Math.max(0, cue.start + this.offset - padding);
     const to = cue.end + this.offset + padding;
     const middle = (cue.start + cue.end) / 2 + this.offset;
-    const was = { time: video.currentTime, paused: video.paused };
+    const was = { time: video.currentTime, paused: video.paused, muted: video.muted, volume: video.volume };
+    // Netflix's line in the card: filmed there from start to end, nothing over it the while
+    const filmTab = fromTab && !!making && this.animated;
     let stopFilming = () => {};
-    let moving = false, fromTake = false;
-    this.overlay.notice(`Recording ${say.word}’s line`, { recording: true, stay: true });
+    let moving = false, fromTake = false, ticking = 0;
+    // the card being made says so itself
+    if (!making) this.overlay.notice(`Recording ${say.word}’s line`, { recording: true, stay: true });
     try {
       this.site.pause();
-      await this.overlay.taking(true);
+      // (Mizune's subtitles fade out of the way, unless the card being made's over them already)
+      const fading = this.overlay.taking(true);
+      if (!making) await fading;
       await this.site.seek(from);
-      const recorder = await startRecording(video, fromTab ? this.tabVideo(video) : undefined);
+      // the card's picture: Netflix's own video, moved into it; one that can be read, drawn there
+      if (making && !(await this.holdIn(making)) && own) making.drawFrom(video);
+      if (filmTab) {
+        this.hidePointer(true);
+        this.site.ownControls?.bare?.(true);
+        await nextFrames(2);
+      }
+      // (the card in whole, and a beat, before its line plays)
+      if (making) await making.ready;
+      // the tab's sound recorded at the video's full volume, muted or turned down; heard as it was
+      if (fromTab) [video.muted, video.volume] = [false, 1];
+      const listen = was.muted ? 0 : was.volume;
+      // (a little inside the picture's place when filmed, past its rounded corners)
+      const kept = this.keptVideo?.video === video ? this.keptVideo : null;
+      const recorder = await startRecording(video, fromTab ? this.tabVideo(video, filmTab ? PICTURE_INSET : 0) : undefined, filmTab, listen, kept ? () => kept.soundCopies() : undefined);
       if (film) stopFilming = filmVideo(video, film);
+      if (making) {
+        making.setState('recording');
+        ticking = window.setInterval(() => making.progress(this.said(cue, video)), 50);
+      }
       await this.site.play();
-      if (fromTab && recorder.grab) {
+      if (fromTab && !filmTab && recorder.grab) {
         // the pointer's recorded with the tab: away a moment before the still, so it isn't in it
         await until(() => video.currentTime >= middle - POINTER_LEAD || video.ended, (middle - from) * 1000 * 3 + 5000);
-        this.overlay.hidePointer(true);
+        this.hidePointer(true);
         await until(() => video.currentTime >= middle || video.ended, POINTER_LEAD * 1000 * 3 + 2000);
         await this.grabStill(recorder, format);
       }
       await until(() => video.currentTime >= to || video.ended, (to - from) * 1000 * 3 + 5000);
       this.site.pause();
+      making?.setState('adding');
+      making?.turn();
       stopFilming();
       const recording = await recorder.stop();
-      if (recording.image) [image, imageType, fromTake] = [recording.image, recording.imageType, true];
+      if (recording.image) [image, imageType, fromTake, moving] = [recording.image, recording.imageType, true, filmTab];
       const filmed = film ? await film.finish(to * 1000).catch(() => null) : null;
       if (filmed) [image, imageType, moving] = [await blobBase64(filmed), filmed.type, true];
       if (!wanted.audio) return { image, imageType, moving, fromTake };
@@ -1732,15 +2017,37 @@ class Session {
       return { image, imageType, moving, fromTake, audio: recording.audio, audioType: recording.audioType };
     } catch (e) {
       if (!wanted.audio) return { image, imageType, moving, fromTake };
-      if (e instanceof NoAudio) return e.needsClick ? { image, imageType, fromTake, needsClick: e.message } : { image, imageType, fromTake, note: e.message };
+      if (e instanceof NoAudio) return { image, imageType, fromTake, note: e.message };
       return { image, imageType, fromTake, note: String((e as Error)?.message ?? e) };
     } finally {
+      clearInterval(ticking);
       stopFilming();
-      this.overlay.hidePointer(false);
-      this.overlay.notice(say.next, { stay: true, spinner: true });
-      void this.overlay.taking(false);
-      await this.site.seek(was.time);
-      if (!was.paused) await this.site.play();
+      if (fromTab) [video.muted, video.volume] = [was.muted, was.volume];
+      // the pointer back over the card as soon as the line's taken; the site's own things on the
+      // video once the video's back, not in the card
+      this.hidePointer(false);
+      const restore = () => {
+        if (filmTab) this.site.ownControls?.bare?.(false);
+        void this.overlay.taking(false);
+      };
+      if (making) making.whenGone(restore);
+      else restore();
+      if (making) {
+        // the picture taken: where the video's in its place, the video is that till the card goes
+        if (!image) making.empty();
+        else if (!(await this.holdIn(making))) making.picture(`data:${imageType};base64,${image}`);
+      } else {
+        this.overlay.notice(say.next, { stay: true, spinner: true });
+      }
+      // back to where it was, while the card goes on into Anki; playing on once the video's back
+      // in its place, so nothing's missed under the card
+      const back = (async () => {
+        await this.site.seek(was.time);
+        if (was.paused) return;
+        if (making) await new Promise<void>((gone) => making.whenGone(gone));
+        await this.site.play();
+      })();
+      if (!making) await back;
     }
   }
 
@@ -1748,20 +2055,27 @@ class Session {
    * Development builds only: the line at (or before) where the video is, taken as a card would
    * take it, with no card made. What came of it is left on the page for a test to read.
    */
-  async devTake(): Promise<void> {
+  async devTake(previous = false): Promise<void> {
     const video = this.site.video();
     const cues = this.primary?.cues ?? [];
     const at = (video?.currentTime ?? 0) - this.offset;
     let cue: Cue | undefined;
-    for (const c of cues) if (c.start <= at) cue = c;
+    // (with [previous], the last line that's ended)
+    for (const c of cues) if (previous ? c.end <= at : c.start <= at) cue = c;
     const out = document.documentElement.dataset;
     if (!video || !cue || this.busy) return void (out.mizuneDevTake = JSON.stringify({ error: !video ? 'no video' : !cue ? 'no line yet' : 'busy' }));
     this.busy = true;
     try {
-      const media = await this.media(cue, { audio: true, image: true }, { word: 'this line', next: 'Test take…' });
-      this.cardStatus('Test take done', 'done');
+      const opened = performance.now();
+      const face: CardFace = { sentence: cue.text, word: [0, Math.min(2, cue.text.length)], expression: cue.text.slice(0, 2), reading: '', definition: 'A test take: no card is made.', source: this.source(cue) };
+      const making = await this.openMaking(face, true);
+      const media = await this.media(cue, { audio: true, image: true }, { word: 'this line', next: 'Test take…' }, making ?? undefined);
+      if (making) {
+        await this.settleMaking(making, media);
+        void this.madeIt(making, opened, this.playCardLine(making, cue));
+      } else this.cardStatus('Test take done', 'done');
       out.mizuneDevTake = JSON.stringify({
-        line: [cue.start + this.offset, cue.end + this.offset], note: media.note, needsClick: media.needsClick, moving: !!media.moving, fromTake: !!media.fromTake,
+        line: [cue.start + this.offset, cue.end + this.offset], note: media.note, moving: !!media.moving, fromTake: !!media.fromTake,
         audio: media.audio ? `data:${media.audioType};base64,${media.audio}` : null,
         image: media.image ? `data:${media.imageType};base64,${media.image}` : null,
       });
@@ -1775,7 +2089,7 @@ class Session {
    * two): Mizune, the pointer and the site's own buttons are out of it. It comes with the recording.
    */
   private async grabStill(recorder: Recorder, format: StillFormat) {
-    this.overlay.hidePointer(true);
+    this.hidePointer(true);
     this.overlay.setCapturing(true);
     this.site.ownControls?.bare?.(true);
     try {
@@ -1784,7 +2098,7 @@ class Session {
     } finally {
       this.site.ownControls?.bare?.(false);
       this.overlay.setCapturing(false);
-      this.overlay.hidePointer(false);
+      this.hidePointer(false);
     }
   }
 
@@ -1805,9 +2119,10 @@ class Session {
   }
 
   /** Where [video] is in the tab, for filming it from the tab's capture. */
-  private tabVideo(video: HTMLVideoElement): TabVideo {
+  private tabVideo(video: HTMLVideoElement, inset = 0): TabVideo {
+    const r = pictureRect(video);
     return {
-      rect: pictureRect(video),
+      rect: { x: r.x + inset, y: r.y + inset, width: r.width - 2 * inset, height: r.height - 2 * inset },
       viewportWidth: innerWidth, viewportHeight: innerHeight, pixelRatio: devicePixelRatio,
       height: this.hello?.imageHeight ?? 360,
     };
@@ -1818,13 +2133,14 @@ class Session {
    * Video with DRM draws as black, so then it's a picture of the tab instead, which Chrome only
    * allows once the toolbar button has been used there.
    */
-  private async still(video: HTMLVideoElement): Promise<{ image: string; imageType: string; from: 'video' | 'tab' } | undefined> {
+  private async still(video: HTMLVideoElement, making?: Making): Promise<{ image: string; imageType: string; from: 'video' | 'tab' } | undefined> {
     const format = this.stillFormat;
     const own = await frame(video, format);
     if (own) return { ...own, from: 'video' };
     // only the top frame knows where it is in the tab
     if (window !== window.top) return undefined;
     this.overlay.setCapturing(true);
+    making?.element.style.setProperty('visibility', 'hidden');
     await nextFrames(2);
     try {
       const reply = await background({ type: 'still', rect: pictureRect(video), viewportWidth: innerWidth, format });
@@ -1832,9 +2148,29 @@ class Session {
     } catch {
       return undefined;
     } finally {
+      making?.element.style.removeProperty('visibility');
       this.overlay.setCapturing(false);
     }
   }
+}
+
+/** What a card says, for the card being made. */
+interface CardFace {
+  sentence: string;
+  word: [number, number] | null;
+  expression: string;
+  reading: string;
+  definition: string;
+  source: string;
+  /** The deck it goes into, where the app says. */
+  deck?: string;
+}
+
+/** [seconds] as a clock: 1:02:03, or 2:03. */
+function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(s / 3600), minutes = Math.floor((s % 3600) / 60), rest = String(s % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
 
 interface Media {
@@ -1848,8 +2184,6 @@ interface Media {
   fromTake?: boolean;
   /** Why there's no audio. */
   note?: string;
-  /** Chrome wants the toolbar button first; the card waits for it. */
-  needsClick?: string;
 }
 
 /** The video's current frame as [format] asks, or nothing if the page won't give it up or it's black. */
@@ -1966,6 +2300,16 @@ const POINTER_LEAD = 0.2;
 /** A development build's id (build.mjs --dev), empty in any other. */
 declare const DEV_BUILD: string;
 
+/** Where [video]'s picture is on screen: its box, less the bars round a picture that fits in it. */
+function pictureBox(video: HTMLVideoElement): DOMRect {
+  const r = video.getBoundingClientRect();
+  const fit = getComputedStyle(video).objectFit;
+  if (!video.videoWidth || !video.videoHeight || !r.width || !r.height || fit === 'fill' || fit === 'cover') return r;
+  const scale = Math.min(r.width / video.videoWidth, r.height / video.videoHeight);
+  const width = video.videoWidth * scale, height = video.videoHeight * scale;
+  return new DOMRect(r.left + (r.width - width) / 2, r.top + (r.height - height) / 2, width, height);
+}
+
 function nextFrames(count: number): Promise<void> {
   return new Promise((resolve) => {
     const step = (left: number) => (left <= 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
@@ -1978,14 +2322,31 @@ function nextFrames(count: number): Promise<void> {
 if (!window.__mizuneContent) {
   window.__mizuneContent = true;
   const session = new Session();
-  if (DEV_BUILD) document.addEventListener('mizune-dev-take', () => void session.devTake());
+  if (DEV_BUILD) document.addEventListener('mizune-dev-take', (e) => void session.devTake((e as CustomEvent).detail === 'previous'));
   // for tests: this is the content script's own world, which the page can't see
   (window as any).__mizuneSession = session;
+
+  // The subtitle files this page passed on. The browser stops the background whenever it's idle,
+  // and it forgets them; Mizune can be started long after, and the site won't download a file
+  // again, so they're kept here too and passed on again then.
+  let passedOn: FoundTrack[] = [];
+  const sameTrack = (a: FoundTrack, b: FoundTrack) => a.videoId === b.videoId && a.language === b.language && a.captions === b.captions;
+  async function tracks(): Promise<FoundTrack[]> {
+    const found: FoundTrack[] = await background({ type: 'tracks' }).catch(() => []);
+    const lost = passedOn.filter((t) => !found.some((f) => sameTrack(t, f)));
+    if (!lost.length) return found;
+    await Promise.all(lost.map((track) => background({ type: 'trackFound', track }).catch(() => {})));
+    return background({ type: 'tracks' }).catch(() => found);
+  }
 
   // the page's own script (page.ts) passes on the subtitle files it finds, and the seek bar's pictures
   window.addEventListener('message', (event) => {
     if (event.source !== window || event.data?.source !== PAGE) return;
-    if (event.data.kind === 'track') background({ type: 'trackFound', track: event.data.track }).catch(() => {});
+    if (event.data.kind === 'track') {
+      const track: FoundTrack = event.data.track;
+      passedOn = [...passedOn.filter((t) => !sameTrack(t, track)), track].slice(-40);
+      background({ type: 'trackFound', track }).catch(() => {});
+    }
     else if (event.data.kind === 'show' && event.data.show && typeof event.data.show === 'object') background({ type: 'showFound', show: event.data.show }).catch(() => {});
     // (not instanceof: in Firefox the page's ArrayBuffer isn't this script's)
     else if (event.data.kind === 'previews' && typeof event.data.videoId === 'string' && Object.prototype.toString.call(event.data.bif) === '[object ArrayBuffer]') {
@@ -1993,34 +2354,41 @@ if (!window.__mizuneContent) {
     }
   });
 
-  // turned off everywhere, it stays out: it goes as it's turned off, and comes back where it would by itself
-  let off = false;
-  const offRead = isOff().then((value) => (off = value));
-  api.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !('off' in changes)) return;
-    off = !!changes.off.newValue;
-    if (off && session.running) session.stop();
-    else if (!off && session.automatic) startIfJapanese();
-  });
+  // Mizune's off in every tab until it's started there, with the toolbar button or its shortcut;
+  // the background keeps which tabs it's on in, and says as this page starts
+  let armed = false;
+  /** Told on or off since this page started: that stands, whatever the answer to its first question says. */
+  let told = false;
+  const asked: Promise<void> = background({ type: 'tabOn' }).then((reply) => {
+    if (!told) armed = !!reply?.on;
+  }, () => {});
+  /** Whether the site has Japanese subtitles for what's playing, as [look] last found. */
+  let japanese: boolean | null = null;
+  /** What the toolbar's button goes by, as the background last heard: it's drawn again when this changes. */
+  let heard = '';
+  /** Only the frame with the video speaks for the tab; on Netflix and YouTube, their page itself where there's none. */
+  const speaks = () => !!largestVideo() || (session.automatic && window === window.top);
 
   listen<ToContent>((message) => {
-    if (message.type === 'toggle') {
-      // only the frame with the video answers; the first answer wins
-      if (!largestVideo()) return undefined;
-      return offRead.then(() => (off ? { ok: false } : session.toggle().then(() => ({ ok: true }))));
-    }
-    if (message.type === 'invoked') {
-      if (session.running) session.invoked();
-      return undefined;
-    }
-    if (message.type === 'recordAudio') {
-      // the frame with the card waiting answers
-      if (!session.running || !session.wantsAudio) return undefined;
-      return session.recordAudio().then(() => ({ ok: true }));
+    if (message.type === 'set') {
+      told = true;
+      if (!message.on) {
+        const was = armed;
+        armed = false;
+        if (session.running) session.stop();
+        return was ? Promise.resolve({ ok: true }) : undefined;
+      }
+      // the first answer wins
+      if (!speaks()) return undefined;
+      armed = true;
+      // anywhere but Netflix and YouTube there's no Japanese to wait for: it asks for a subtitle file.
+      // (Answered now: starting can wait on the app, or on a dictionary going in.)
+      void (session.automatic ? look() : session.start(true));
+      return Promise.resolve({ ok: true });
     }
     if (message.type === 'status') {
-      if (!largestVideo()) return undefined;
-      return Promise.resolve(session.status());
+      if (!speaks()) return undefined;
+      return Promise.resolve(session.status(armed, japanese));
     }
     if (message.type === 'settingsChanged') {
       if (!session.running) return undefined;
@@ -2033,23 +2401,36 @@ if (!window.__mizuneContent) {
     }
     if (message.type === 'tracksChanged') {
       if (!largestVideo()) return undefined;
-      return startIfJapanese().then(() => ({ ok: true }));
+      return look(true).then(() => ({ ok: true }));
     }
     return undefined;
   });
 
-  /** On Netflix and YouTube, Mizune starts by itself once there's Japanese for the video. */
-  async function startIfJapanese() {
-    if (session.running) return session.loadTracks();
-    await offRead;
-    if (off || !session.automatic || session.stoppedByUser || !session.watching || !largestVideo()) return;
-    const found: FoundTrack[] = await background({ type: 'tracks' }).catch(() => []);
+  /**
+   * On Netflix and YouTube: finds whether what's playing has Japanese subtitles, which the
+   * toolbar's button shows while Mizune's off; and where Mizune's on, starts it once there are.
+   */
+  async function look(changed = false) {
+    await asked;
+    if (!session.automatic) return;
+    const watching = session.watching && !!largestVideo();
+    japanese = watching ? await session.japanese().catch(() => null) : null;
+    const now = `${watching}/${japanese}/${armed}`;
+    if (now !== heard && speaks()) {
+      heard = now;
+      background({ type: 'tabChanged' }).catch(() => {});
+    }
+    // (its tracks are read again when the background says they've changed, not each time this
+    // looks: a track the site won't send would be asked for over and over)
+    if (session.running) return changed ? session.loadTracks() : undefined;
+    if (!armed || !watching) return;
+    const found = await tracks();
     const id = session.videoId;
     if (found.some((t) => t.language === 'ja' && (!id || t.videoId === id))) await session.start(false);
-    // Netflix only downloads the subtitles it shows: ask it for the Japanese
+    // the sites download only the subtitles they show: ask for the Japanese
     else session.requestSubtitles();
   }
 
-  // a file found before this frame had its video
-  if (session.automatic) setInterval(() => { if (!session.running) startIfJapanese(); }, 2000);
+  // a video found, or left, since
+  if (session.automatic) setInterval(() => void look(), 2000);
 }

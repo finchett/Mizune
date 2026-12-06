@@ -7,6 +7,7 @@ import { CONTROL_STYLES } from './controls';
 import { EPISODE_STYLES } from './episodes';
 import { renderLookup, Shown } from './lookup-view';
 import { MOTION } from './motion';
+import { Making, MakingCard, MAKING_STYLES } from './making';
 import { MENU_STYLES } from './menu';
 import { PANEL_STYLES } from './panel';
 import { STYLES } from './styles';
@@ -20,8 +21,10 @@ const CAPTURE_FADE = 280;
 const NO_POINTER = 'mizune-no-pointer';
 
 export interface OverlayEvents {
-  /** The pointer came onto a character of the line (or was clicked or dragged there). */
+  /** A character of the line was clicked. */
   point(index: number): void;
+  /** The pointer's on a character of the line; -1 once it's on none of them. */
+  hover(index: number): void;
   select(start: number, end: number): void;
   /** The pointer left both the line and the lookup. */
   leave(): void;
@@ -49,10 +52,6 @@ export interface DialogSpec {
   steps?: (string | Node | (string | Node)[])[];
   /** "Don't show this again", which calls this as it's ticked or unticked. */
   quiet?: (quiet: boolean) => void;
-  /** Hung at the top right, under the browser's toolbar, rather than in the middle. */
-  corner?: boolean;
-  /** With [corner]: how far from its right edge its arrow points up. */
-  arrow?: number;
   buttons: PromptButton[];
 }
 
@@ -85,7 +84,7 @@ export class Overlay {
 
   constructor(private events: OverlayEvents) {
     const style = document.createElement('style');
-    style.textContent = STYLES + CONTROL_STYLES + PANEL_STYLES + MENU_STYLES + TUTORIAL_STYLES + EPISODE_STYLES;
+    style.textContent = STYLES + CONTROL_STYLES + PANEL_STYLES + MENU_STYLES + TUTORIAL_STYLES + EPISODE_STYLES + MAKING_STYLES;
     this.lookupBox.append(this.lookup);
     this.stack.append(this.lookupBox, this.line);
     this.root.append(this.stack, this.noticeEl, this.promptEl, this.drop);
@@ -107,7 +106,7 @@ export class Overlay {
     this.root.addEventListener('mousedown', (e) => {
       if ((e.target as HTMLElement).closest?.('button')) e.preventDefault();
     });
-    // the prompt's too, where it's out of the overlay (under the toolbar)
+    // the prompt's too
     for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'wheel', 'contextmenu']) {
       this.promptEl.addEventListener(type, (e) => e.stopPropagation());
     }
@@ -118,6 +117,10 @@ export class Overlay {
       this.events.leave();
     });
     this.line.addEventListener('pointermove', (e) => this.onLineMove(e));
+    this.line.addEventListener('pointerleave', () => {
+      this.lastPointed = -1;
+      this.events.hover(-1);
+    });
     this.line.addEventListener('pointerdown', (e) => {
       const index = this.charAt(e);
       if (index < 0) return;
@@ -267,6 +270,8 @@ export class Overlay {
     this.root.classList.toggle('instant', !fade);
     this.root.classList.toggle('capturing', on);
     this.promptEl.classList.toggle('out', on);
+    // the card being made's corners are round its picture: square for the moment it's taken
+    this.makingNow?.element.classList.toggle('capturing', on);
     return fade ? new Promise((resolve) => setTimeout(resolve, CAPTURE_FADE)) : Promise.resolve();
   }
 
@@ -293,6 +298,7 @@ export class Overlay {
     }
     if (text !== this.lineText) {
       this.lineText = text;
+      this.hovered = null;
       this.chars = [...text].map((ch, i) => {
         if (ch === '\n') return h('br') as unknown as HTMLElement;
         const span = h('span', 'c', ch);
@@ -328,10 +334,24 @@ export class Overlay {
       this.chars.forEach((c, i) => c.classList.toggle('sel', this.dragged && index >= 0 && i >= a && i <= b));
       return;
     }
-    if (index >= 0 && index !== this.lastPointed) {
+    // the word there lights; a click is what looks it up
+    if (index !== this.lastPointed) {
       this.lastPointed = index;
-      this.events.point(index);
+      this.events.hover(index);
     }
+  }
+
+  /** The characters of the word under the pointer, lit as one to click; null for none. */
+  private hovered: [number, number] | null = null;
+
+  hoverWord(range: [number, number] | null) {
+    this.hovered = range;
+    this.chars.forEach((c, i) => {
+      const lit = !!range && i >= range[0] && i < range[1];
+      c.classList.toggle('hv', lit);
+      c.classList.toggle('hv-first', lit && i === range![0]);
+      c.classList.toggle('hv-last', lit && i === range![1] - 1);
+    });
   }
 
   // ---- the lookup ---------------------------------------------------------------------------
@@ -417,8 +437,16 @@ export class Overlay {
       }
     }
     this.promptEl.replaceChildren(heading, text, row);
-    this.placePrompt(false);
     this.promptEl.hidden = false;
+    this.asking = 'prompt';
+  }
+
+  /** What's in the prompt's place: a question (for a subtitle file, say), or a card's dialog. */
+  private asking: 'prompt' | 'dialog' = 'prompt';
+
+  /** Puts the prompt away if it's a question ([prompt]), not a card's dialog, which waits for its own answer. */
+  closeQuestion() {
+    if (this.asking === 'prompt') this.closePrompt();
   }
 
   /** Puts the notice away now, if it's the one saying [text] (or any, without [text]). */
@@ -430,20 +458,6 @@ export class Overlay {
 
   closePrompt() {
     this.promptEl.hidden = true;
-    this.placePrompt(false);
-  }
-
-  /**
-   * The prompt over the video, in the overlay; or with [corner] at the window's top right, under
-   * the browser's toolbar: out of the overlay and last, so above the panel beside the video.
-   */
-  private placePrompt(corner: boolean) {
-    this.promptEl.classList.toggle('toolbar-side', corner);
-    if (corner) {
-      if (this.shadow.lastChild !== this.promptEl) this.shadow.append(this.promptEl);
-    } else if (this.promptEl.parentNode !== this.root) {
-      this.root.insertBefore(this.promptEl, this.drop);
-    }
   }
 
   get promptOpen() {
@@ -504,11 +518,25 @@ export class Overlay {
       }
     }
     parts.push(row);
+    this.asking = 'dialog';
     this.promptEl.replaceChildren(...parts);
-    this.placePrompt(!!spec.corner);
     this.promptEl.hidden = false;
-    this.promptEl.style.setProperty('--arrow', `${spec.arrow ?? 36}px`);
   }
+
+  /**
+   * The card being made, over [box] (the video's area), above everything else of Mizune's: the
+   * panel beside the video too, which it dims with the rest.
+   */
+  making(spec: MakingCard, box: DOMRect): Making {
+    const making = new Making(spec, box);
+    this.makingNow = making;
+    this.shadow.append(making.element);
+    making.open();
+    return making;
+  }
+
+  /** The card being made, if one is. */
+  private makingNow: Making | null = null;
 
   showDrop(on: boolean) {
     this.drop.hidden = !on;
