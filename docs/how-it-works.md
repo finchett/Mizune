@@ -79,11 +79,14 @@ Other note types are matched by their field names.
   tag and the languages in settings narrow the guess, and the reading that gives that script's
   commonest letters wins.
 - Picture subtitles (Blu-ray PGS) are read with
-  [Tesseract](https://github.com/tesseract-ocr/tesseract), with English and Japanese models
-  bundled. Only tracks in the study or peek language that no text track covers are read. Their
-  timing comes from the file, so they can be used a second after the video opens. Each line's
-  text is read a few lines ahead of playback and the rest in the background, at about 50 ms a
-  line on an M-series Mac. The text is kept, so a second viewing needs no OCR.
+  [Tesseract](https://github.com/tesseract-ocr/tesseract) on the desktop, with English and
+  Japanese models bundled, and with Google's
+  [ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2) on Android, whose
+  bundled Japanese model reads English too. Only tracks in the study or peek language that no
+  text track covers are read. Their timing comes from the file, so they can be used a second
+  after the video opens. Each line's text is read a few lines ahead of playback and the rest in
+  the background, at about 50 ms a line on an M-series Mac and 20–50 ms on a recent Android
+  phone. The text is kept, so a second viewing needs no OCR.
 - Tracks, audio included, are picked by the languages in settings. A track chosen for one video
   (the cog in the player) overrides that for that video. A track's language tag is checked
   against its text: each line counts towards a language by its script, so a Japanese track

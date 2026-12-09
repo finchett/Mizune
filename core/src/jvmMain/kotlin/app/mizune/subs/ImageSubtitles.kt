@@ -134,6 +134,9 @@ actual class PictureLines(
                 if (texts.get(next) != null) continue
                 val text = runCatching { track.image(next)?.let { ImageSubtitles.clean(recognizer.read(it), japanese) } }
                     .getOrNull().orEmpty()
+                // closed mid-read: a recognizer that waits (Android's) was interrupted, so the
+                // line wasn't really read and mustn't be kept as empty
+                if (!running) break
                 texts.set(next, text)
                 read.incrementAndGet()
                 onRead?.invoke(next)
@@ -165,7 +168,7 @@ actual class PictureLines(
 }
 
 object ImageSubtitles {
-    /** Languages OCR models are bundled for, as Tesseract names them. */
+    /** Languages OCR models are bundled for, as Tesseract names them (on Android, ML Kit reads both with one model). */
     private val MODELS = mapOf("en" to "eng", "ja" to "jpn")
 
     /** The OCR model for a language code ("ja" -> "jpn"), or null if none is bundled. */
@@ -191,7 +194,7 @@ object ImageSubtitles {
         return SubtitleTrack("${track.name} (OCR)", track.language, lines.cues, lines)
     }
 
-    private val LONE_BAR = Regex("(?<![^\\s\"(\\[-])\\|(?=[\\s'’,.!?]|$)")
+    private val LONE_I = Regex("(?<![^\\s\"(\\[-])[|l](?=[\\s'’,.!?]|$)")
 
     private val CJK = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}ー・、。「」『』！？…（）]")
 
@@ -200,8 +203,8 @@ object ImageSubtitles {
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .joinToString("\n") { line ->
-            // a lone "|" is Tesseract's usual misreading of the word "I"
-            if (!japanese) line.replace(Regex("\\s+"), " ").replace(LONE_BAR, "I")
+            // a lone "|" (Tesseract) or "l" (ML Kit) is the usual misreading of the word "I"
+            if (!japanese) line.replace(Regex("\\s+"), " ").replace(LONE_I, "I")
             else buildString {
                 line.forEachIndexed { i, c ->
                     val drop = c.isWhitespace() &&

@@ -11,10 +11,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // Tesseract4Android (Android OCR) is only published here; nothing else may come from it
-        maven("https://jitpack.io") {
-            content { includeGroup("cz.adaptech.tesseract4android") }
-        }
         // Node.js and Yarn for core's JavaScript build and tests (the browser extension)
         ivy("https://nodejs.org/dist") {
             patternLayout { artifact("v[revision]/[artifact](-v[revision]-[classifier]).[ext]") }
