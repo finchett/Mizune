@@ -10,11 +10,14 @@ import java.io.ByteArrayOutputStream
 class ImageSubtitlesTest {
 
     @Test
-    fun cleanFixesTesseractsHabits() {
+    fun cleanFixesOcrHabits() {
         assertEquals("I still have to hand in my journal,\nso you go on ahead.",
             ImageSubtitles.clean("| still have to hand in my journal,\n\n so you go on ahead. \n", japanese = false))
         assertEquals("animal costumes I lent you", ImageSubtitles.clean("animal costumes | lent you", japanese = false))
         assertEquals("I'm here", ImageSubtitles.clean("|'m here", japanese = false))
+        // ML Kit's version of it; an "l" ending or inside a word stays
+        assertEquals("I never said I was sorry.", ImageSubtitles.clean("I never said l was sorry.", japanese = false))
+        assertEquals("I'm all ears, Hal.\n- I know.", ImageSubtitles.clean("l'm all ears, Hal.\n- l know.", japanese = false))
         // spaces between Japanese characters go; ones between Latin words stay
         assertEquals("まだ日誌届けたりしなきゃ\nLet's go", ImageSubtitles.clean("まだ 日 誌 届け たり しな きゃ\nLet's go", japanese = true))
     }
@@ -110,6 +113,28 @@ class ImageSubtitlesTest {
         lines.close()
         Thread.sleep(100)
         assertTrue(saved.isNotEmpty() && saved.last().all { it != null })
+    }
+
+    @Test
+    fun aReadCutShortByClosingIsNotKept() {
+        val track = ImageSubtitleTrack("t", "eng", listOf(show(1.0), clear(2.0)))
+        val started = java.util.concurrent.CountDownLatch(1)
+        // like ML Kit's wait for its result: closing interrupts it
+        val recognizer = object : TextRecognizer {
+            override fun read(image: SubtitleImage): String { started.countDown(); Thread.sleep(10_000); return "late" }
+        }
+        val saved = java.util.concurrent.CopyOnWriteArrayList<List<String?>>()
+        val store = object : LineStore {
+            override fun load() = null
+            override fun save(texts: List<String?>) { saved += texts }
+        }
+        val lines = ImageSubtitles.open(track, { recognizer }, store).pictures!!
+        lines.start()
+        assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        lines.close()
+        Thread.sleep(200)
+        assertEquals(0, lines.readCount)
+        assertEquals(listOf<String?>(null), saved.last())
     }
 
     @Test

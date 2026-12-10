@@ -10,6 +10,13 @@ class SubtitleLoader(private val context: Context) {
 
     private val cache = EmbeddedSubtitleCache(File(context.cacheDir, "subtitles"))
 
+    init {
+        // the Tesseract models builds before ML Kit copied out of the app (about 30 MB); made at
+        // app start, so off the main thread
+        val oldModels = File(context.noBackupFilesDir, "ocr")
+        if (oldModels.exists()) Thread { oldModels.deleteRecursively() }.start()
+    }
+
     /** [languages] (the target and peek language) help tell what a sidecar file's bytes are in. */
     fun load(video: LibraryFile, siblings: List<LibraryFile>, languages: List<String>): List<SubtitleTrack> {
         val videoName = video.name.ifEmpty { return emptyList() }
@@ -44,11 +51,11 @@ class SubtitleLoader(private val context: Context) {
             FileInputStream(pfd.fileDescriptor).channel.use { MatroskaSubtitleExtractor(it).extractAll().second }
         }.orEmpty()
         return ImageSubtitles.tracksToRead(text, images, needed).map { track ->
-            val model = ImageSubtitles.model(track)!!
             ImageSubtitles.open(
                 track,
-                newRecognizer = { TesseractRecognizer(context, model) },
-                store = cache.lineStore("${identity(video)}|ocr|${track.name}|${track.lineCount}"),
+                newRecognizer = ::MlKitRecognizer,
+                // "mlkit": lines read by the Tesseract builds before it aren't used again
+                store = cache.lineStore("${identity(video)}|mlkit|${track.name}|${track.lineCount}"),
             )
         }
     }

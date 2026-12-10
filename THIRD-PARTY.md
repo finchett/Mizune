@@ -34,10 +34,11 @@ their GPL parts. Everything else it bundles or downloads is listed here.
   © Microsoft Corporation, with its licence beside it. It draws the Anki pane's card with the
   Edge WebView2 runtime that Windows has; on Linux, the system's WebKitGTK draws it, if it has one.
 - **Tesseract** and its `eng`/`jpn` models from
-  [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) (bundled, for picture
-  subtitles): Apache-2.0. On Android through
-  [Tesseract4Android](https://github.com/adaptech-cz/Tesseract4Android), Apache-2.0; its
-  Leptonica is BSD-2-Clause.
+  [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) (bundled in the desktop app,
+  for picture subtitles): Apache-2.0.
+- **ML Kit text recognition** (Android, for picture subtitles), with its Japanese model bundled:
+  Google's closed-source SDK, under the
+  [ML Kit terms](https://developers.google.com/ml-kit/terms).
 - **Compose Multiplatform, JNA, sqlite-jdbc** (desktop): Apache-2.0 / Apache-2.0 or LGPL-2.1 /
   Apache-2.0.
 - **Anime4K** shaders (bundled, desktop): MIT, © bloc97; the AutoDownscalePre ones are public

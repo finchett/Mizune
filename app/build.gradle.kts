@@ -54,6 +54,10 @@ android {
         }
     }
 
+    // -PtestBuildType=release builds the on-device tests against the release app, signed with
+    // its key, so they run beside an installed release build
+    testBuildType = providers.gradleProperty("testBuildType").getOrElse("debug")
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -82,8 +86,9 @@ android {
 
 dependencies {
     implementation(project(":core"))
-    // OCR for picture (PGS) subtitles; Apache-2.0
-    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    // OCR for picture (PGS) subtitles: ML Kit's text recognition, its Japanese model bundled
+    // (which reads Latin script too); closed source, under Google's ML Kit terms
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
 
     val composeBom = platform("androidx.compose:compose-bom:2026.04.01")
     implementation(composeBom)
