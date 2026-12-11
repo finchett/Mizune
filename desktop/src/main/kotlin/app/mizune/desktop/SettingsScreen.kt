@@ -365,6 +365,12 @@ private fun GeneralPane(app: DesktopApp) {
                 "Hides release tags like [Group] and 1080p, and shows episodes as Episode 1",
                 settings.tidyNames, settings::updateTidyNames,
             )
+            RowDivider()
+            ToggleRow(
+                "Large pictures",
+                "Shows what you're watching big, across the top of the library and of each show",
+                settings.largePictures, settings::updateLargePictures,
+            )
         }
     }
     Section("Watching") {
@@ -645,6 +651,12 @@ private fun PlaybackPane(app: DesktopApp) {
             )
             RowDivider()
             ToggleRow("Pause when you look up a word", null, settings.pauseOnLookup, settings::updatePauseOnLookup)
+            RowDivider()
+            ToggleRow(
+                "Simple lookup",
+                "Shorter entries, and the panel shows the lines around the one playing",
+                settings.simpleLookup, settings::updateSimpleLookup,
+            )
             RowDivider()
             ToggleRow("Copy each line to the clipboard", null, settings.copyLines, settings::updateCopyLines)
         }

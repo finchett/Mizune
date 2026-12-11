@@ -348,7 +348,10 @@ fun main(args: Array<String>) {
                             exit = fadeOut(tween(400)),
                             modifier = Modifier.align(Alignment.TopEnd),
                         ) {
-                            WindowButtons(frame, onClose = ::quit, onDark = inPlayer && app.settings.panelHidden)
+                            WindowButtons(
+                                frame, onClose = ::quit,
+                                onDark = if (inPlayer) app.settings.panelHidden else app.pictureUnderHeader != null,
+                            )
                         }
                         // Linux draws no edge round a frameless window, so it gets a hairline
                         if (isLinux && windowState.placement == WindowPlacement.Floating) {
@@ -419,6 +422,9 @@ private fun Browse(
             // the library's header and its grid are one surface, the way a Mac window's toolbar is
             Chrome(
                 hairline = false,
+                // with the large picture, the header lies over it, clear until it has scrolled away
+                overlaid = app.settings.largePictures,
+                clear = app.pictureUnderHeader != null,
                 header = {
                     LibraryHeader(
                         app, library.folder,

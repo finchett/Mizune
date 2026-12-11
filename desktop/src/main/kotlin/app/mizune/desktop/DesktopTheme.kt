@@ -1,5 +1,7 @@
 package app.mizune.desktop
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -188,6 +190,9 @@ fun IconAction(
  * screen with a sidebar passes it as [leading]: it runs the full height, the traffic lights sit
  * over its top, and the header and its hairline start where it ends. A column at the right, as
  * [trailing], runs the full height too, and has the window's buttons over its top instead.
+ * [overlaid] lays the header over the top of the body instead, for a body that starts with a
+ * picture: [clear] while the picture is under it, the background colour once it has scrolled away.
+ * Such a body keeps clear of it itself, with [LocalHeaderOverlay].
  */
 @Composable
 fun Chrome(
@@ -196,20 +201,37 @@ fun Chrome(
     leading: (@Composable () -> Unit)? = null,
     hairline: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
+    overlaid: Boolean = false,
+    clear: Boolean = false,
 ) {
-    Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val background = MaterialTheme.colorScheme.background
+    val bar = @Composable {
+        val fill by animateColorAsState(if (overlaid && clear) background.copy(alpha = 0f) else background, tween(160), label = "header")
+        Box(
+            Modifier.fillMaxWidth().height(HeaderHeight).background(fill).movesWindow()
+                .padding(
+                    start = if (leading == null) HeaderStart else 32.dp,
+                    end = 12.dp + if (trailing == null) HeaderEnd else 0.dp,
+                ),
+        ) { header() }
+    }
+    Row(Modifier.fillMaxSize().background(background)) {
         leading?.invoke()
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            Box(
-                Modifier.fillMaxWidth().height(HeaderHeight).movesWindow()
-                    .padding(
-                        start = if (leading == null) HeaderStart else 32.dp,
-                        end = 12.dp + if (trailing == null) HeaderEnd else 0.dp,
-                    ),
-            ) { header() }
-            if (hairline) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Box(Modifier.fillMaxSize()) { body() }
+        if (overlaid) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                CompositionLocalProvider(LocalHeaderOverlay provides HeaderHeight) { body() }
+                bar()
+            }
+        } else {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                bar()
+                if (hairline) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Box(Modifier.fillMaxSize()) { body() }
+            }
         }
         trailing?.invoke()
     }
 }
+
+/** How much of the body's top a header laid over it covers ([Chrome]'s overlaid): nothing, unless it is. */
+val LocalHeaderOverlay = staticCompositionLocalOf { 0.dp }

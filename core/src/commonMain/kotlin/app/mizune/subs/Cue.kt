@@ -8,6 +8,8 @@ data class Cue(
     val start: Double,
     val end: Double,
     val text: String,
+    /** Typeset on the picture, as a sign or a note, rather than a line said: an ASS one placed where it goes. */
+    val sign: Boolean = false,
 )
 
 /**
@@ -64,8 +66,16 @@ internal fun List<Cue>.normalized(): List<Cue> =
             acc
         }
 
-/** Text of this track overlapping [start]..[end], e.g. the English for a Japanese line. */
+/**
+ * Text of this track on screen during [start]..[end], e.g. the English for a Japanese line: each
+ * cue there for long enough to read, once, and only what's said when anything is, not the signs
+ * on screen meanwhile. A sign typeset frame by frame is dozens of cues a few hundredths of a
+ * second long, often two or more taking turns, none of them a line.
+ */
 fun SubtitleTrack.translationFor(start: Double, end: Double): String? {
-    val lines = cues.filter { it.start < end - 0.1 && it.end > start + 0.1 }
-    return lines.joinToString("\n") { it.text }.ifEmpty { null }
+    val lines = cues.filter { minOf(it.end, end) - maxOf(it.start, start) >= READABLE_SECONDS }
+    return lines.filter { !it.sign }.ifEmpty { lines }.map { it.text }.distinct().joinToString("\n").ifEmpty { null }
 }
+
+/** The least time a cue must share with a line to be part of its translation. */
+private const val READABLE_SECONDS = 0.25

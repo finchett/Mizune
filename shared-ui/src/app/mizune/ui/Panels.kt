@@ -67,6 +67,8 @@ fun TappableText(
     onSelect: ((start: Int, end: Int) -> Unit)? = null,
     onTapOutside: (() -> Unit)? = null,
     onHover: ((Int?) -> Unit)? = null,
+    /** The pill behind [highlight], if not the usual. */
+    highlightColor: Color? = null,
 ) {
     val hover by rememberUpdatedState(onHover)
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -84,7 +86,7 @@ fun TappableText(
     val pillColor = if (selecting) {
         MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)
     } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+        highlightColor ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
     }
     BasicText(
         text = annotated,
@@ -215,6 +217,22 @@ fun DictionaryPanel(
                     HorizontalDivider()
                 }
             }
+        }
+    }
+}
+
+/** Every one of [entries] in full, one under another, for a column that scrolls on its own. */
+@Composable
+fun DictionaryEntries(entries: List<TermEntry>, entryAction: (@Composable (TermEntry) -> Unit)? = null) {
+    val colors = GlossaryColors(
+        tag = MaterialTheme.colorScheme.secondary,
+        muted = MaterialTheme.colorScheme.onSurfaceVariant,
+        link = MaterialTheme.colorScheme.primary,
+    )
+    Column(Modifier.fillMaxWidth()) {
+        entries.forEachIndexed { index, entry ->
+            if (index > 0) HorizontalDivider()
+            TermCard(entry, colors, entryAction)
         }
     }
 }

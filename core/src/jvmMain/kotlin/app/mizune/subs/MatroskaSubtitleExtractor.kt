@@ -239,11 +239,10 @@ class MatroskaSubtitleExtractor(private val channel: FileChannel) {
             return
         }
         val raw = String(data, Charsets.UTF_8).replace("\r\n", "\n").replace('\r', '\n')
-        val text = when (track.codecId) {
-            "S_TEXT/ASS", "S_TEXT/SSA" -> AssParser.parseBlockText(raw)
-            else -> SrtParser.parseBlockText(raw)
-        } ?: return
-        cues.getOrPut(trackNumber) { mutableListOf() }.add(Cue(startSeconds, endSeconds, text))
+        val ass = track.codecId == "S_TEXT/ASS" || track.codecId == "S_TEXT/SSA"
+        val text = (if (ass) AssParser.parseBlockText(raw) else SrtParser.parseBlockText(raw)) ?: return
+        val sign = ass && AssParser.blockIsSign(raw)
+        cues.getOrPut(trackNumber) { mutableListOf() }.add(Cue(startSeconds, endSeconds, text, sign))
     }
 
     private fun decode(track: TrackInfo, data: ByteArray): ByteArray? =
