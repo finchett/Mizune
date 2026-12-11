@@ -58,4 +58,27 @@ object DictionaryCatalog {
 
     fun installed(entry: Entry, dictionaries: List<DictionaryInfo>): DictionaryInfo? =
         dictionaries.firstOrNull { it.title.startsWith(entry.titlePrefix) }
+
+    /**
+     * Whether what [result] found is only a name, as 永束 in JMnedict: every one of its longest
+     * entries comes from a names dictionary, and none from another that has it as a word (林 is
+     * a name, and a forest).
+     */
+    fun isOnlyAName(result: LookupResult): Boolean {
+        val first = result.entries.firstOrNull() ?: return false
+        return result.entries.takeWhile { it.sourceLength == first.sourceLength }.all { entry ->
+            entry.definitions.isNotEmpty() && entry.definitions.all { it.dictionaryTitle.startsWith(JMNEDICT.titlePrefix) }
+        }
+    }
+
+    /**
+     * Whether what [result] found can go after a name, as くん, さん, 先輩 or たち do: one of its
+     * longest entries is a suffix. (Right after a name, くん is 君, though the dictionary has 訓 first.)
+     */
+    fun followsAName(result: LookupResult): Boolean {
+        val first = result.entries.firstOrNull() ?: return false
+        return result.entries.takeWhile { it.sourceLength == first.sourceLength }.any { entry ->
+            entry.definitions.any { definition -> definition.definitionTags.split(' ').any { it == "suf" || it == "n-suf" } }
+        }
+    }
 }

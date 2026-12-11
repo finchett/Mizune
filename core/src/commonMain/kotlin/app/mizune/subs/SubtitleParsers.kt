@@ -63,8 +63,9 @@ object AssParser {
             if (fields.size < format.size) continue
             val start = parseTime(fields[format.indexOf("start")].trim()) ?: continue
             val end = parseTime(fields[format.indexOf("end")].trim()) ?: continue
-            val text = cleanText(fields[format.indexOf("text")]) ?: continue
-            cues.add(Cue(start, end, text))
+            val raw = fields[format.indexOf("text")]
+            val text = cleanText(raw) ?: continue
+            cues.add(Cue(start, end, text, sign = isSign(raw)))
         }
         return cues.normalized()
     }
@@ -78,6 +79,17 @@ object AssParser {
         if (fields.size < 9) return null
         return cleanText(fields[8])
     }
+
+    /** Whether a Matroska block's event, as [parseBlockText] reads, is a sign: see [isSign]. */
+    fun blockIsSign(blockText: String): Boolean = blockText.split(',', limit = 9).getOrNull(8)?.let(::isSign) == true
+
+    /**
+     * Whether an event's text is placed somewhere on the picture, as signs and notes are typeset;
+     * what's said goes where its style puts it.
+     */
+    fun isSign(text: String): Boolean = POSITIONED.containsMatchIn(text)
+
+    private val POSITIONED = Regex("""\\(pos|move)\s*\(""")
 
     /** Strips override tags. Returns null for vector drawings, which are not text. */
     fun cleanText(text: String): String? {

@@ -16,6 +16,8 @@ import { ease } from './motion';
 import { glossaryText } from './glossary';
 import { Previews } from './previews';
 import { CARD_GAP, clampFraction, DEFAULT_FRACTION, Panel } from './panel';
+import { plainOf, SaveWordState } from './simple-view';
+import { CardLookup } from './transcript';
 import { NoAudio, Recorder, startRecording } from './recorder';
 import { largestVideo, Playback, Site, siteFor, SiteSetting, SiteTracks } from './site';
 import { Tutorial } from './tutorial';
@@ -78,7 +80,12 @@ interface Lookup {
   start: number;
   length?: number;
   result: LookupResult | null;
+  /** Looked up by a click, rather than picked for the line. */
+  clicked?: boolean;
 }
+
+/** How many lines' words looked up ahead are kept. */
+const AHEAD_KEPT = 40;
 
 class Session {
   private site: Site = siteFor(location.hostname);
@@ -127,6 +134,12 @@ class Session {
   private panelHidden = false;
   /** The line the panel last looked a word up in by itself. */
   private autoLookedUp = -1;
+  /** Simple lookup: lines' words looked up ahead, so the card has the next one's as it gets there, by text and translation. */
+  private ahead = new Map<string, LookupResult>();
+  /** A line clicked in the transcript, and the word clicked in it: looked up once it's playing. */
+  private pendingWord: { line: number; index: number } | null = null;
+  /** The card's lookup, kept as one, so the transcript sees when it changes. */
+  private cardLookup: { from: Lookup | 'none'; card: CardLookup } | null = null;
   /** The panel's line is held down, to peek. */
   private holding = false;
   /** Paused by a stop at a line's end, rather than by the user. */
@@ -155,16 +168,24 @@ class Session {
 
   constructor() {
     this.overlay = new Overlay({
-      point: (index) => this.lookUp(index),
+      point: (index) => {
+        this.pinned = true;
+        void this.lookUp(index);
+      },
       hover: (index) => this.hoverWord(index),
-      select: (start, end) => this.lookUp(start, end - start),
+      select: (start, end) => {
+        this.pinned = true;
+        void this.lookUp(start, end - start);
+      },
       leave: () => {
+        this.pinned = false;
         void this.hoverWord(-1);
         this.closeLookup();
       },
       add: (entry) => this.addCard(entry),
       remove: (entry) => this.removeCard(entry),
       file: (file) => this.useFile(file),
+      toggleSimple: () => this.toggleSimple(),
     });
     if (this.site.ownControls) {
       this.episodes = new Episodes({
@@ -211,9 +232,15 @@ class Session {
         toggleStop: () => this.setAutoPause(this.lineStop !== 'every'),
         add: (entry) => this.addCard(entry),
         remove: (entry) => this.removeCard(entry),
-        trackMenu: (anchor) => {
-          this.episodes?.close();
-          this.openTrackMenu(anchor);
+        toggleSimple: () => this.toggleSimple(),
+        cardPoint: (line, index) => line === this.lineIndex && this.lookUp(index),
+        cardSelect: (line, start, end) => line === this.lineIndex && this.lookUp(start, end - start),
+        play: (line, index) => this.playFrom(line, index),
+        wordAt: async (line, index) => {
+          const text = this.primary?.cues[line]?.text;
+          if (!text || !this.hello?.dictionaries) return 0;
+          const reply = await host({ type: 'lookup', text, start: index });
+          return reply?.type === 'lookup' && reply.entries?.length ? reply.matchLength : 0;
         },
         resized: (fraction) => this.saveView({ panelFraction: fraction }),
       });
@@ -930,6 +957,7 @@ class Session {
     const time = video.currentTime - this.offset;
     const index = indexAt(cues, time);
     const active = index >= 0 && time < cues[index].end;
+    if (index !== this.lineIndex) this.pinned = false;
     this.lineIndex = index;
     this.lineActive = active;
     // as the app: each line to the clipboard as it starts, for other tools
@@ -1041,9 +1069,10 @@ class Session {
     const highlight = cue && this.lookup?.lineIndex === this.lineIndex && this.lookup.result && this.lookup.result.matchLength > 0
       ? [this.lookup.start, this.lookup.start + (this.lookup.length ?? this.lookup.result.matchLength)] as [number, number]
       : null;
+    const status = this.primary?.cues.length ? null : this.primary ? 'No lines in these subtitles.' : 'Looking for Japanese subtitles…';
     panel.setLine({
       text: cue?.text ?? null,
-      status: this.primary?.cues.length ? null : this.primary ? 'No lines in these subtitles.' : 'Looking for Japanese subtitles…',
+      status,
       active: this.lineActive,
       highlight,
       peeking: this.peeking || this.holding,
@@ -1051,6 +1080,18 @@ class Session {
       noTranslation: this.noTranslation,
       size: this.hello?.lineSize ?? 30,
     });
+    // simple lookup: the lines around the one playing, its word on a card among them
+    panel.setSimple(this.simple, this.panelPlaced);
+    if (this.simple) this.drawTranscript(status);
+    // a line clicked in the transcript: the word clicked in it, once it's playing
+    const pending = this.pendingWord;
+    if (pending) {
+      if (pending.line !== this.lineIndex) return;
+      this.pendingWord = null;
+      this.autoLookedUp = this.lineIndex;
+      void this.lookUp(pending.index, undefined, false);
+      return;
+    }
     // every line comes with a word looked up: the first kanji (or next best) with an entry
     if (cue && this.lineIndex !== this.autoLookedUp && !this.busy) {
       this.autoLookedUp = this.lineIndex;
@@ -1062,13 +1103,123 @@ class Session {
     if (!this.hello) return;
     if (this.hello.dictionaries === 0) return this.panel?.showLookup(this.hello.local ? 'noLocalDictionaries' : 'noDictionaries', () => false, false, false);
     const serial = ++this.lookupSerial;
-    let reply = await host({ type: 'lookupLine', text });
-    // an app from before lookupLine: its first character
-    if (reply?.type !== 'lookup') reply = await host({ type: 'lookup', text, start: 0 });
+    const reply = await this.lineWord(lineIndex, text);
     if (serial !== this.lookupSerial || !this.on || reply?.type !== 'lookup') return;
     this.lookup = { lineIndex, text, start: reply.start, result: reply };
     this.lastLookup = this.lookup;
     this.renderLookup();
+    // simple lookup: the next line's word, ahead, so the card has it as the video gets there
+    const next = this.primary?.cues[lineIndex + 1];
+    if (this.simple && next?.text) void this.lineWord(lineIndex + 1, next.text);
+  }
+
+  /** Line [lineIndex]'s word, as the panel looks one up for each line; with simple lookup, kept for when it's wanted again. */
+  private async lineWord(lineIndex: number, text: string): Promise<LookupResult | null> {
+    const simple = this.simpleAsk(lineIndex);
+    const key = simple ? `${text}\u0000${simple.translation}` : null;
+    const kept = key ? this.ahead.get(key) : undefined;
+    if (kept) return kept;
+    let reply = await host({ type: 'lookupLine', text, ...simple });
+    // an app from before lookupLine: its first character
+    if (reply?.type !== 'lookup') reply = await host({ type: 'lookup', text, start: 0, ...simple });
+    if (reply?.type !== 'lookup') return null;
+    if (key) {
+      this.ahead.set(key, reply);
+      if (this.ahead.size > AHEAD_KEPT) this.ahead.delete(this.ahead.keys().next().value!);
+    }
+    return reply;
+  }
+
+  /** With simple lookup on, what a lookup in line [lineIndex] asks for: its word's meaning in the line's translation. */
+  private simpleAsk(lineIndex: number): { simple: true; translation: string } | Record<string, never> {
+    const cue = this.primary?.cues[lineIndex];
+    return this.simple && cue ? { simple: true, translation: this.translationFor(cue) ?? '' } : {};
+  }
+
+  /** Simple lookup: shorter entries, and the panel shows the lines around the one playing. */
+  private get simple() {
+    return !!this.hello?.simpleLookup;
+  }
+
+  /** The transcript, around the line playing. */
+  private drawTranscript(status: string | null) {
+    const cues = this.primary?.cues;
+    this.panel!.transcript.update({
+      lines: cues ? this.cueTexts(cues) : null,
+      status,
+      wanted: Math.max(0, this.lineIndex),
+      active: this.lineActive,
+      peeking: this.peeking || this.holding,
+      translation: (line) => {
+        const cue = cues?.[line];
+        return cue ? this.translationFor(cue) : null;
+      },
+      noTranslation: this.noTranslation,
+      size: this.hello?.lineSize ?? 30,
+      lookup: (line) => this.cardLookupFor(line),
+      save: (entry) => this.saveState(entry, this.lookup?.text ?? ''),
+    });
+  }
+
+  private cueTextsOf: { cues: Cue[]; texts: string[] } | null = null;
+
+  private cueTexts(cues: Cue[]): string[] {
+    if (this.cueTextsOf?.cues !== cues) this.cueTextsOf = { cues, texts: cues.map((c) => c.text) };
+    return this.cueTextsOf.texts;
+  }
+
+  /** Line [line]'s word for the transcript's card, once it's been looked up; the same object while it's the same. */
+  private cardLookupFor(line: number): CardLookup | null {
+    if (this.hello?.dictionaries === 0) {
+      if (this.cardLookup?.from !== 'none') {
+        this.cardLookup = { from: 'none', card: { start: 0, length: 0, result: this.hello.local ? 'noLocalDictionaries' : 'noDictionaries', open: false } };
+      }
+      return this.cardLookup.card;
+    }
+    const lookup = this.lookup;
+    if (!lookup?.result || lookup.lineIndex !== line || this.primary?.cues[line]?.text !== lookup.text) return null;
+    if (this.cardLookup?.from !== lookup) {
+      this.cardLookup = { from: lookup, card: { start: lookup.start, length: lookup.length ?? 0, result: lookup.result, open: !!lookup.clicked } };
+    }
+    return this.cardLookup.card;
+  }
+
+  /** Save word for [entry], in [sentence], with cards on. */
+  private saveState(entry: Entry, sentence: string): SaveWordState | null {
+    if (!this.hello?.anki) return null;
+    return {
+      added: this.notes.has(noteKey(entry, sentence)),
+      enabled: !this.busy,
+      key: this.hello.keys.AddCard?.[0] ?? null,
+      add: () => this.addCard(entry),
+      remove: () => this.removeCard(entry),
+    };
+  }
+
+  /** A line clicked in the transcript plays from it, with the word clicked looked up there, or else its own. */
+  private playFrom(line: number, index: number | null) {
+    if (!this.primary?.cues[line]) return;
+    this.pendingWord = index == null ? null : { line, index };
+    void this.playLine(line, this.lineStop === 'every');
+  }
+
+  /** Simple lookup's switch: the full lookup, or back, here and wherever the setting's kept. */
+  private async toggleSimple() {
+    if (!this.hello) return;
+    const on = !this.simple;
+    this.hello.simpleLookup = on;
+    // what's up is looked up again, for the other's way of showing it
+    this.ahead.clear();
+    const shown = this.lookup;
+    if (shown?.result && on) {
+      const reply = await host({ type: 'lookup', text: shown.text, start: shown.start, ...(shown.length ? { length: shown.length } : {}), ...this.simpleAsk(shown.lineIndex) });
+      if (reply?.type === 'lookup' && this.lookup === shown) this.lookup = { ...shown, result: reply };
+    }
+    this.renderLookup();
+    if (this.panelOut) this.drawPanel();
+    if (this.hello.local) await saveSettings({ simpleLookup: on });
+    else await host({ type: 'updateSettings', settings: { simpleLookup: on } }).catch(() => null);
+    background({ type: 'settingsChanged' }).catch(() => {});
   }
 
   private togglePanel() {
@@ -1291,7 +1442,9 @@ class Session {
         this.overlay.notice(this.lineHidden ? 'Line hidden' : 'Line shown');
         break;
       case 'AddCard': {
-        const entry = (this.lookup ?? this.lastLookup)?.result?.entries[0];
+        const shown = (this.lookup ?? this.lastLookup)?.result;
+        // simple lookup's word, which may not be the first entry
+        const entry = shown && this.simple ? plainOf(shown)?.entry : shown?.entries[0];
         if (entry) this.addCard(entry, this.lookup ?? this.lastLookup!);
         else this.overlay.notice('Look a word up first, then add it');
         break;
@@ -1352,9 +1505,11 @@ class Session {
   // ---- lookups ------------------------------------------------------------------------------
 
   /**
-   * The word at [index] of the line over the video lights while the pointer's on it (none at -1).
-   * It's looked up only when it's clicked: the pointer crosses other words on its way up to the
-   * lookup, in a line of two rows, and they'd take the lookup's place.
+   * The pointer on the line over the video, at [index] (-1 when it's left): as in the app, the
+   * word there is looked up as the pointer comes to it. A click pins the word, so the pointer can
+   * cross other words on its way up to the lookup, in a line of two rows; meanwhile a faint pill
+   * behind the word under it shows what a click would pick. It's let go when the pointer leaves
+   * the line and the lookup, or the line changes.
    */
   private async hoverWord(index: number) {
     const serial = ++this.hoverSerial;
@@ -1363,15 +1518,36 @@ class Session {
     const shown = this.lookup?.lineIndex === this.lineIndex ? this.lookup : null;
     const inShown = !!shown && index >= shown.start && index < shown.start + Math.max(shown.length ?? shown.result?.matchLength ?? 0, 1);
     if (index < 0 || !cue || !this.hello?.dictionaries || inShown) return this.overlay.hoverWord(null);
-    const reply = await host({ type: 'lookup', text: cue.text, start: index });
+    if (!this.pinned) {
+      this.overlay.hoverWord(null);
+      return this.lookUp(index);
+    }
+    const range = await this.wordAround(cue.text, index);
     if (serial !== this.hoverSerial || !this.on || this.primary?.cues[this.lineIndex] !== cue) return;
-    const length = reply?.type === 'lookup' ? reply.matchLength : 0;
-    this.overlay.hoverWord(length > 0 ? [index, index + length] : null);
+    this.overlay.hoverWord(range);
   }
 
   private hoverSerial = 0;
+  /** A word clicked over the video: it stays up while the pointer crosses other words. */
+  private pinned = false;
+  /** Each line's words, as the dictionary splits it, by its text; null from an app that can't. */
+  private splits = new Map<string, [number, number][] | null>();
 
-  private async lookUp(start: number, length?: number) {
+  /** The word holding the character at [index] of [text]: as the line's split, else the longest match from it. */
+  private async wordAround(text: string, index: number): Promise<[number, number] | null> {
+    if (!this.splits.has(text)) {
+      const reply = await host({ type: 'lineWords', text });
+      if (this.splits.size >= 200) this.splits.delete(this.splits.keys().next().value!);
+      this.splits.set(text, reply?.type === 'lineWords' ? reply.words : null);
+    }
+    const words = this.splits.get(text);
+    if (words) return words.find(([from, to]) => index >= from && index < to) ?? null;
+    const reply = await host({ type: 'lookup', text, start: index });
+    const length = reply?.type === 'lookup' && reply.entries?.length ? reply.matchLength : 0;
+    return length > 0 ? [index, index + length] : null;
+  }
+
+  private async lookUp(start: number, length?: number, pause = true) {
     const cue = this.primary?.cues[this.lineIndex];
     if (!cue || !this.hello) return;
     // (clicked: it's lit as the word looked up, from here)
@@ -1383,12 +1559,12 @@ class Session {
       return;
     }
     const serial = ++this.lookupSerial;
-    const reply = await host({ type: 'lookup', text: cue.text, start, ...(length ? { length } : {}) });
+    const reply = await host({ type: 'lookup', text: cue.text, start, ...(length ? { length } : {}), ...this.simpleAsk(this.lineIndex) });
     if (serial !== this.lookupSerial || !this.on) return;
     if (reply?.type !== 'lookup') return this.overlay.notice(reply?.message ?? 'Mizune couldn’t look that up', { error: true });
-    this.lookup = { lineIndex: this.lineIndex, text: cue.text, start, length, result: reply };
+    this.lookup = { lineIndex: this.lineIndex, text: cue.text, start, length, result: reply, clicked: this.pinned || this.panelOut };
     this.lastLookup = this.lookup;
-    if (this.hello.pauseOnLookup) {
+    if (this.hello.pauseOnLookup && pause) {
       const video = this.site.video();
       if (video && !video.paused) {
         this.site.pause();
@@ -1402,8 +1578,16 @@ class Session {
   private renderLookup() {
     if (!this.lookup?.result || !this.hello) return;
     const sentence = this.lookup.text;
-    const view = this.panelOut ? this.panel! : this.overlay;
-    view.showLookup(this.lookup.result, (entry) => this.notes.has(noteKey(entry, sentence)), this.hello.anki, this.busy);
+    const isAdded = (entry: Entry) => this.notes.has(noteKey(entry, sentence));
+    if (this.panelOut) {
+      this.panel!.showLookup(this.lookup.result, isAdded, this.hello.anki, this.busy);
+      if (this.simple) this.drawPanel();
+      return;
+    }
+    // a question mark or a name has no entry, and a box over the video saying so is just in the way
+    if (!this.lookup.result.entries?.length) return this.overlay.closeLookup();
+    this.overlay.showLookup(this.lookup.result, isAdded, this.hello.anki, this.busy,
+      this.simple ? { save: (entry) => this.saveState(entry, sentence) } : null);
   }
 
   private closeLookup() {
@@ -1558,9 +1742,13 @@ class Session {
     making.onClose = () => this.letGo();
     void this.overlay.taking(true);
     this.shownCard = making;
+    this.panel?.setStill(true);
     making.whenGone(() => {
       void this.overlay.taking(false);
-      if (this.shownCard === making) this.shownCard = null;
+      if (this.shownCard === making) {
+        this.shownCard = null;
+        this.panel?.setStill(false);
+      }
     });
     // the video into its picture first (or, where it can't be moved, drawn there), and the card
     // round it; the card's taken meanwhile, not after
@@ -1575,7 +1763,10 @@ class Session {
   /** What a card says, from what was looked up in which line. */
   private face(entry: Entry, cue: Cue, from: Lookup): CardFace {
     const length = from.length ?? from.result?.matchLength ?? entry.length;
-    const gloss = entry.definitions[0] ? glossaryText(entry.definitions[0].glossary).replace(/\s+/g, ' ').trim() : '';
+    // with simple lookup, the meaning it showed for the word; else the dictionary's first, flattened
+    const plain = this.simple && from.result ? plainOf(from.result) : null;
+    const gloss = plain?.entry === entry && plain.plain.meaning ? plain.plain.meaning
+      : entry.definitions[0] ? glossaryText(entry.definitions[0].glossary).replace(/\s+/g, ' ').trim() : '';
     return {
       sentence: cue.text,
       word: length > 0 ? [from.start, from.start + length] : null,

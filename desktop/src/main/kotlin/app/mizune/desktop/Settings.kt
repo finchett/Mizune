@@ -85,6 +85,12 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         private set
     var pauseOnLookup by mutableStateOf(prefs.getBoolean("pause_on_lookup", true))
         private set
+    /**
+     * Lookups for people outside the deep end: a word's reading and the meaning its line uses, with
+     * Save word and More, and the study panel as a running transcript ([Transcript]).
+     */
+    var simpleLookup by mutableStateOf(prefs.getBoolean("simple_lookup", false))
+        private set
     var copyLines by mutableStateOf(prefs.getBoolean("copy_lines", false))
         private set
     var libraryRoot by mutableStateOf(prefs.get("library_root", null))
@@ -97,6 +103,12 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         private set
     /** Continue watching at the top of the library. */
     var continueWatching by mutableStateOf(prefs.getBoolean("continue_watching", true))
+        private set
+    /**
+     * What was being watched, large across the top of the library and of each folder, under the
+     * header bar: the video last stopped partway, or a folder's episode to watch next.
+     */
+    var largePictures by mutableStateOf(prefs.getBoolean("large_pictures", true))
         private set
     /** How far through each video and folder the library shows: how many are watched, and, each on its own, ticks, videos' lines and folders' slices. */
     var showProgress by mutableStateOf(prefs.getBoolean("show_progress", true))
@@ -231,11 +243,13 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     fun updateSubtitleSize(value: Float) { subtitleSize = value; prefs.putFloat("subtitle_size", value) }
     fun updatePanelFraction(value: Float) { panelFraction = value; prefs.putFloat("panel_fraction", value) }
     fun updateAutoPause(value: Boolean) { autoPause = value; prefs.putBoolean("auto_pause", value) }
+    fun updateSimpleLookup(value: Boolean) { simpleLookup = value; prefs.putBoolean("simple_lookup", value) }
     fun updatePauseOnLookup(value: Boolean) { pauseOnLookup = value; prefs.putBoolean("pause_on_lookup", value) }
     fun updateCopyLines(value: Boolean) { copyLines = value; prefs.putBoolean("copy_lines", value) }
     fun updateEpisodeNumbers(value: Boolean) { episodeNumbers = value; prefs.putBoolean("episode_numbers", value) }
     fun updateTidyNames(value: Boolean) { tidyNames = value; prefs.putBoolean("tidy_names", value) }
     fun updateContinueWatching(value: Boolean) { continueWatching = value; prefs.putBoolean("continue_watching", value) }
+    fun updateLargePictures(value: Boolean) { largePictures = value; prefs.putBoolean("large_pictures", value) }
     fun updateShowProgress(value: Boolean) { showProgress = value; prefs.putBoolean("show_progress", value) }
     fun updateProgressChecks(value: Boolean) { progressChecks = value; prefs.putBoolean("progress_checks", value) }
     fun updateVideoProgress(value: Boolean) { videoProgress = value; prefs.putBoolean("video_progress", value) }
@@ -316,6 +330,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         subtitleSize = prefs.getFloat("subtitle_size", subtitleSize)
         autoPause = prefs.getBoolean("auto_pause", autoPause)
         pauseOnLookup = prefs.getBoolean("pause_on_lookup", pauseOnLookup)
+        simpleLookup = prefs.getBoolean("simple_lookup", simpleLookup)
         copyLines = prefs.getBoolean("copy_lines", copyLines)
         peekLanguage = prefs.get("peek_language", "en").ifEmpty { null }
         keyMap = prefs.get("key_map", null)?.let { KeyMap.fromJson(it).map } ?: KeyMap.DEFAULT

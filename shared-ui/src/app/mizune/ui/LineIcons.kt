@@ -206,3 +206,61 @@ fun FrameIcon(color: Color, diameter: Dp = 16.dp) {
         drawRoundRect(color, Offset(3.68f * u, 5.28f * u), Size(8.64f * u, 5.44f * u), CornerRadius(1.6f * u))
     }
 }
+
+/**
+ * The lookup's layout, so the switch shows which one is up: at [full] 0, simple lookup, a card
+ * with a headword and a meaning between the lines of the transcript; at 1, the full lookup, the
+ * card grown to fill it, the lines gone, and the meanings filled in. In between it grows as the
+ * panel does.
+ */
+@Composable
+fun LookupLayoutIcon(color: Color, full: Float, diameter: Dp = 16.dp) {
+    Canvas(Modifier.size(diameter)) {
+        val w = size.width
+        val h = size.height
+        val p = full.coerceIn(0f, 1f)
+        fun mix(a: Float, b: Float) = a + (b - a) * p
+        val bar = CornerRadius(w * 0.05f)
+        // the transcript's lines, above and below the card, going out as it grows
+        if (p < 1f) {
+            val faded = color.copy(alpha = color.alpha * (1f - p))
+            drawRoundRect(faded, Offset(w * 0.2f, mix(h * 0.02f, -h * 0.2f)), Size(w * 0.6f, h * 0.1f), bar)
+            drawRoundRect(faded, Offset(w * 0.2f, mix(h * 0.88f, h * 1.1f)), Size(w * 0.6f, h * 0.1f), bar)
+        }
+        // the card, its outline giving way as it fills the whole
+        val left = mix(w * 0.04f, 0f)
+        val top = mix(h * 0.2f, 0f)
+        val right = mix(w * 0.96f, w)
+        val bottom = mix(h * 0.8f, h)
+        if (p < 1f) {
+            val stroke = w * 0.07f
+            drawRoundRect(
+                color.copy(alpha = color.alpha * (1f - p)),
+                Offset(left + stroke / 2, top + stroke / 2),
+                Size(right - left - stroke, bottom - top - stroke),
+                CornerRadius(w * 0.14f),
+                style = Stroke(stroke),
+            )
+        }
+        // inside: the headword, then one meaning, or three
+        val inset = mix(w * 0.18f, w * 0.06f)
+        val headTop = mix(top + h * 0.14f, h * 0.1f)
+        val headHeight = mix(h * 0.1f, h * 0.17f)
+        drawRoundRect(color, Offset(left + inset, headTop), Size(mix(w * 0.3f, w * 0.46f), headHeight), bar)
+        val lineHeight = mix(h * 0.07f, h * 0.1f)
+        val firstLine = mix(top + h * 0.37f, h * 0.43f)
+        val gap = h * 0.21f
+        for ((k, long) in listOf(0.88f, 0.76f, 0.58f).withIndex()) {
+            // the first is there all along; the others come in as there's room for them
+            val shown = if (k == 0) 1f else ((p - 0.25f - 0.2f * k) / 0.35f).coerceIn(0f, 1f)
+            if (shown <= 0f) continue
+            val length = if (k == 0) mix(w * 0.5f, w * long) else w * long
+            drawRoundRect(
+                color.copy(alpha = color.alpha * shown),
+                Offset(left + inset, firstLine + gap * k * mix(0.6f, 1f)),
+                Size(length, lineHeight),
+                bar,
+            )
+        }
+    }
+}

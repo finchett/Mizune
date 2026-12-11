@@ -20,7 +20,7 @@ class LocalEngineTest {
     private fun dictionary(): Uint8Array {
         val files: dynamic = js("({})")
         files["index.json"] = EngineZip.strToU8("""{"title":"Test","revision":"1","format":3}""")
-        files["term_bank_1.json"] = EngineZip.strToU8("""[["食べる","たべる","v1","v1",0,["to eat"],1,""],["猫","ねこ","n","",0,["cat"],2,""]]""")
+        files["term_bank_1.json"] = EngineZip.strToU8("""[["食べる","たべる","v1","v1",0,["to eat"],1,""],["猫","ねこ","n","",0,["cat"],2,"⭐"]]""")
         files["term_meta_bank_1.json"] = EngineZip.strToU8("""[["食べる","freq",120],["猫","freq",{"value":9,"displayValue":"9★"}]]""")
         return EngineZip.zipSync(files)
     }
@@ -48,6 +48,20 @@ class LocalEngineTest {
 
         val cat = JSON.parse<dynamic>(engine.handle("""{"type":"lookup","text":"猫だ","start":0}"""))
         assertEquals("9★", cat.entries[0].frequencies[0].display)
+
+        // simple lookup: the word's meaning in its line, and its marks
+        val simple = JSON.parse<dynamic>(engine.handle("""{"type":"lookup","text":"猫だ","start":0,"simple":true,"translation":"It's a cat."}"""))
+        assertEquals(0, simple.plain.entry)
+        assertEquals("cat", simple.plain.meaning)
+        assertEquals(true, simple.plain.inContext)
+        assertEquals("common", simple.plain.marks[0].kind)
+        assertEquals(js("undefined"), cat.plain)
+        // the line's words, for the word under the pointer
+        val words = JSON.parse<dynamic>(engine.handle("""{"type":"lineWords","text":"ほら猫だ"}"""))
+        assertEquals(2, words.words[0][0])
+        assertEquals(3, words.words[0][1])
+        val simpleOn = JSON.parse<dynamic>(engine.handle("""{"type":"hello","settings":{"simpleLookup":true}}"""))
+        assertEquals(true, simpleOn.simpleLookup)
 
         // the panel's word for a line: the first kanji that has an entry, past the kana before it
         val line = JSON.parse<dynamic>(engine.handle("""{"type":"lookupLine","text":"ほら、猫だ"}"""))

@@ -6,10 +6,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,17 +39,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,13 +62,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import app.mizune.library.NaturalOrder
 import app.mizune.library.Progress
@@ -98,6 +112,39 @@ private data class Listing(val folders: List<Folder>, val videos: List<File>)
 
 /** A video stopped partway, to pick up again: its show (null for one at the top), name, and how far in. */
 private data class Resume(val video: File, val show: String?, val title: String, val left: String, val progress: Float)
+
+/**
+ * What a large picture shows: a [video], under its show's [title], with the episode as [detail]
+ * if there's more than one. [left] and [progress] once it's been started, to Resume; else to Play.
+ */
+private data class Picture(val video: File, val title: String, val detail: String?, val left: String?, val progress: Float)
+
+private fun Resume.picture() = Picture(video, show ?: title, show?.let { title }, left, progress)
+
+/**
+ * A folder's large picture: the video in it stopped partway most lately, seasons and all, or
+ * else the first of its own not yet watched, or its first. Null for a folder of folders alone.
+ */
+private fun pictureOf(app: DesktopApp, folder: File): Picture? {
+    val settings = app.settings
+    val own = videosIn(folder)
+    val stopped = settings.recent.asSequence().map(::File).firstOrNull {
+        it.path.startsWith(folder.path + File.separator) && it.isFile &&
+            settings.position(it.absolutePath) > 0 && settings.duration(it.absolutePath) > 0
+    }
+    val video = stopped ?: own.firstOrNull { !settings.watched(it.absolutePath) } ?: own.firstOrNull() ?: return null
+    val parent = video.parentFile
+    val episode = RecentVideos.title(video.name, videosIn(parent).map { it.name }, settings.tidyNames)
+    // a season's episode says which season it's in
+    val detail = if (parent != folder) "${settings.title(parent.name)} · $episode" else episode
+    val path = video.absolutePath
+    val title = settings.title(folder.name)
+    return Picture(
+        video, title, detail.takeIf { it != title },
+        left = stopped?.let { RecentVideos.timeLeft(settings.duration(path) - settings.position(path)) },
+        progress = if (stopped != null) settings.progress(path) else 0f,
+    )
+}
 
 private fun videosIn(folder: File): List<File> =
     folder.listFiles().orEmpty().filter { it.isFile && !it.isHidden && isVideoName(it.name) }
@@ -186,6 +233,10 @@ fun LibraryHeader(
     onRestartToUpdate: () -> Unit = {},
 ) {
     val (root, current) = locate(app, folder)
+    // over the large picture, everything in the bar is light
+    val onPicture = app.pictureUnderHeader != null
+    val color = if (onPicture) Color.White.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val hover = if (onPicture) Color.White else MaterialTheme.colorScheme.onSurface
     val above = generateSequence(current?.takeIf { it != root }?.parentFile) { it.parentFile?.takeIf { _ -> it != root } }
         .takeWhile { root != null && it.path.startsWith(root.path) }
         .toList().reversed()
@@ -198,7 +249,7 @@ fun LibraryHeader(
                     "Library",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (onPicture) Color.White else MaterialTheme.colorScheme.onSurface,
                 )
             }
             above.forEachIndexed { i, dir ->
@@ -207,11 +258,13 @@ fun LibraryHeader(
                     if (dir == root) "Library" else app.settings.title(dir.name),
                     onClick = { onOpenFolder(dir) },
                     style = MaterialTheme.typography.bodyMedium,
+                    color = color,
+                    hoverColor = hover,
                 )
             }
         }
         if (app.settings.updatesInHeader) UpdatePill(app, onRestartToUpdate, Modifier.padding(end = 6.dp))
-        IconAction(onClick = onOpenSettings) { Cog(it) }
+        IconAction(onClick = onOpenSettings, color = color, hoverColor = hover) { Cog(it) }
     }
 }
 
@@ -291,12 +344,16 @@ private fun FolderContents(
     LaunchedEffect(folder, app.settings.progressChanges) { listing = withContext(Dispatchers.IO) { list(folder, app.settings) } }
     // only at the top of the library, where you land when you open the app
     var resume by remember(folder) { mutableStateOf(emptyList<Resume>()) }
+    // below the top, with large pictures, the folder's own
+    var own by remember(folder) { mutableStateOf<Picture?>(null) }
+    val pictures = app.settings.largePictures
     // the grid waits for the first look, so Continue watching doesn't push the folders down after they're drawn
-    var looked by remember(folder) { mutableStateOf(!atRoot) }
+    var looked by remember(folder) { mutableStateOf(!atRoot && !pictures) }
     val recent = app.settings.recent
     val wanted = atRoot && app.settings.continueWatching
-    LaunchedEffect(folder, recent, wanted) {
+    LaunchedEffect(folder, recent, wanted, pictures, app.settings.progressChanges) {
         resume = if (wanted) withContext(Dispatchers.IO) { stopped(app, folder) } else emptyList()
+        own = if (!atRoot && pictures) withContext(Dispatchers.IO) { pictureOf(app, folder) } else null
         looked = true
     }
     val shown = listing ?: return
@@ -307,8 +364,13 @@ private fun FolderContents(
     val videoTitles = remember(shown, tidy) {
         if (tidy) Titles.episodes(shown.videos.map { it.name }) else shown.videos.map { it.nameWithoutExtension }
     }
+    // under a header laid over the page, the page starts below it
+    val overlay = LocalHeaderOverlay.current
+    // at the top, the last video left, in place of the first of Continue watching; below, the folder's own
+    val picture = if (atRoot) resume.firstOrNull()?.takeIf { pictures }?.picture() else own
+    val row = if (atRoot && picture != null) resume.drop(1) else resume
     if (shown.folders.isEmpty() && shown.videos.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 28.dp)) {
+        Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = 28.dp + overlay, bottom = 28.dp)) {
             PageTitle(title, null)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("No videos here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -322,24 +384,43 @@ private fun FolderContents(
             val spacing = 20.dp.roundToPx()
             maxOf((maxWidth.roundToPx() - 64.dp.roundToPx() + spacing) / (232.dp.roundToPx() + spacing), 1)
         }
+        val grid = rememberLazyGridState()
+        // about half the window, but never so short it's a strip or so tall the grid's out of sight
+        val pictureHeight = (maxHeight * 0.56f).coerceIn(300.dp, 620.dp)
+        // the header goes clear while the picture is under it, and solid once it has scrolled away
+        val clearOfHeader = with(LocalDensity.current) { (pictureHeight - HeaderHeight).roundToPx() }
+        val under by remember(picture != null, clearOfHeader) {
+            derivedStateOf { picture != null && grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset < clearOfHeader }
+        }
+        LaunchedEffect(under) {
+            if (under) app.pictureUnderHeader = folder else if (app.pictureUnderHeader == folder) app.pictureUnderHeader = null
+        }
+        DisposableEffect(folder) { onDispose { if (app.pictureUnderHeader == folder) app.pictureUnderHeader = null } }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(232.dp),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 28.dp, bottom = 40.dp),
+            state = grid,
+            contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = if (picture != null) 0.dp else 28.dp + overlay, bottom = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                PageTitle(title, listOfNotNull(
-                    count(shown.folders.size, "folder"),
-                    count(shown.videos.size, "video"),
-                ).joinToString(" · "))
+            if (picture != null) {
+                item(key = "picture:" + picture.video.path, span = { GridItemSpan(maxLineSpan) }) {
+                    LargePicture(app, picture, pictureHeight, onOpenVideo, onGoToFolder = if (atRoot) onOpenFolder else null)
+                }
+            } else {
+                item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
+                    PageTitle(title, listOfNotNull(
+                        count(shown.folders.size, "folder"),
+                        count(shown.videos.size, "video"),
+                    ).joinToString(" · "))
+                }
             }
-            if (resume.isNotEmpty()) {
+            if (row.isNotEmpty()) {
                 item(key = "continue", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Continue watching", Modifier.padding(top = 4.dp)) }
             }
             // the same card as any video, so it sits in the grid's rhythm; it plays from where it stopped
-            items(resume.take(columns), key = { "resume:" + it.video.path }) { item ->
+            items(row.take(columns), key = { "resume:" + it.video.path }) { item ->
                 Card(
                     app = app,
                     thumbnailOf = item.video,
@@ -399,6 +480,122 @@ private fun FolderContents(
 }
 
 private val CardShadow = Color.Black.copy(alpha = 0.3f)
+
+/**
+ * A [Picture] across the whole width at the top of the page and under the header bar: the frame
+ * where it stopped (or its own), its name, how far in, and Resume or Play. A click anywhere plays it.
+ */
+@Composable
+private fun LargePicture(
+    app: DesktopApp,
+    item: Picture,
+    height: Dp,
+    onOpenVideo: (File) -> Unit,
+    onGoToFolder: ((File) -> Unit)?,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    var menuAt by remember { mutableStateOf(Offset.Zero) }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    // on hover the frame leans in, barely and slowly, and Resume firms up; nothing lights up
+    val zoom by animateFloatAsState(if (hovered) 1.012f else 1f, tween(1200, easing = FastOutSlowInEasing), label = "zoom")
+    val fill by animateFloatAsState(if (hovered) 1f else 0.92f, tween(400), label = "resume")
+    Box(
+        Modifier
+            // edge to edge, out through the grid's side padding
+            .layout { measurable, constraints ->
+                val extra = 64.dp.roundToPx()
+                val width = constraints.maxWidth + extra
+                val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+            }
+            .fillMaxWidth().height(height)
+            .background(Color(0xFF1B1A18))
+            .clipToBounds()
+            .hoverable(interaction)
+            .clickable(interaction, indication = null, onClick = { onOpenVideo(item.video) })
+            .pointerHoverIcon(PointerIcon.Hand)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                            menuAt = event.changes.first().position
+                            menuOpen = true
+                        }
+                    }
+                }
+            },
+    ) {
+        // only the full-size frame: a card's small one looks soft this large, so it fades in once it's there
+        val image = rememberLargeFrame(app, item.video)
+        val shown by animateFloatAsState(if (image != null) 1f else 0f, tween(500), label = "frame")
+        if (image != null) Image(
+            image, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown; scaleX = zoom; scaleY = zoom },
+        )
+        // shade under the header bar, so its buttons read on any frame, and under the words
+        Box(Modifier.fillMaxWidth().height(120.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent))))
+        Box(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.62f)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.66f)))),
+        )
+        Row(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp, lineHeight = 46.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (item.detail != null) {
+                    Text(item.detail, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.88f), maxLines = 1)
+                }
+                if (item.left != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (app.settings.showProgress && app.settings.videoProgress) {
+                        Box(Modifier.width(200.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.3f))) {
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(item.progress.coerceIn(0f, 1f)).background(Color.White))
+                        }
+                    }
+                    Text(item.left, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
+                }
+            }
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = fill))
+                    .clickable(interaction, indication = null, onClick = { onOpenVideo(item.video) })
+                    .padding(start = 16.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Canvas(Modifier.size(10.dp)) {
+                    drawPath(Path().apply { moveTo(0f, 0f); lineTo(size.width, size.height / 2); lineTo(0f, size.height); close() }, Color(0xFF1B1A18))
+                }
+                Text(if (item.left != null) "Resume" else "Play", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = Color(0xFF1B1A18))
+            }
+        }
+        Box(Modifier.align(Alignment.TopStart).offset { menuAt.round() }.size(0.dp)) {
+            PlayerMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, width = 260.dp) {
+                VideoMenu(app, item.video, { menuOpen = false }, onOpenVideo, onGoToFolder = onGoToFolder)
+            }
+        }
+    }
+}
+
+/** The large frame from where [video] was left, once it's made. */
+@Composable
+private fun rememberLargeFrame(app: DesktopApp, video: File): ImageBitmap? {
+    val version = app.thumbnails.versions[video.path]
+    val position = app.settings.position(video.absolutePath)
+    // one never started has its own frame, a fifth of the way in, as its card does
+    LaunchedEffect(video, position) { app.thumbnails.requestLarge(video, position) }
+    return remember(video, version) { app.thumbnails.large(video) }
+}
 
 @Composable
 private fun Card(

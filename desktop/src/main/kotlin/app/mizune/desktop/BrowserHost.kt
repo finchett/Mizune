@@ -69,6 +69,7 @@ class BrowserHost(
             "peekLanguage" to s.peekLanguage,
             "copyLines" to s.copyLines,
             "pauseOnLookup" to s.pauseOnLookup,
+            "simpleLookup" to s.simpleLookup,
             "autoPause" to s.autoPause,
             "audioPadding" to s.ankiAudioPadding,
             // a card's picture: filmed over the line when it moves, as the app's own cards
@@ -123,6 +124,7 @@ class BrowserHost(
         if (changes.has("lineSize")) s.updateSubtitleSize(changes.getDouble("lineSize").toFloat().coerceIn(14f, 80f))
         if (changes.has("peekLanguage")) s.updatePeekLanguage(changes.optString("peekLanguage").ifEmpty { null })
         if (changes.has("pauseOnLookup")) s.updatePauseOnLookup(changes.getBoolean("pauseOnLookup"))
+        if (changes.has("simpleLookup")) s.updateSimpleLookup(changes.getBoolean("simpleLookup"))
         if (changes.has("copyLines")) s.updateCopyLines(changes.getBoolean("copyLines"))
         if (changes.has("autoPause")) s.updateAutoPause(changes.getBoolean("autoPause"))
         changes.optJSONObject("keys")?.let { keys ->

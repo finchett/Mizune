@@ -1,5 +1,17 @@
 package app.mizune.desktop
 
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.Crossfade
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -140,7 +152,10 @@ fun SettingsPreview(app: DesktopApp, pane: SettingsPane, facts: PaneFacts, modif
                                     SettingsPane.General -> PeekingPreview(app.settings)
                                     SettingsPane.Dictionaries -> DictionariesPreview(facts)
                                     SettingsPane.Playback -> PlaybackPreview(app.settings)
-                                    SettingsPane.Appearance -> AppearancePreview(app.settings)
+                                    // the library while the pointer's been on the library's settings, else the player
+                                    SettingsPane.Appearance -> Crossfade(facts.pointedSection == "Library", animationSpec = tween(250), label = "appearance") { library ->
+                                        if (library) LibraryPreview(app.settings) else AppearancePreview(app.settings)
+                                    }
                                     // a card drawn by the system's web engine isn't faded by Compose, so it's told it's going
                                     SettingsPane.Anki -> CardPreview(app, facts, leaving = transition.targetState == EnterExitState.PostExit, viewport = viewport)
                                     SettingsPane.Keyboard -> KeyboardPreview(app.settings, facts)
@@ -361,12 +376,21 @@ internal fun Chip(text: String, muted: Boolean = false) {
     )
 }
 
-// ---- Playback: the player going from line to line -----------------------------------------
+// ---- Playback: the player going from line to line, a word looked up on the way ------------
 
 private val LINES = listOf("駅まで歩いて行こう", SAMPLE_LINE, "また明日")
+/** The study panel's transcript: a line either side of [LINES]. */
+private val TRANSCRIPT = listOf("今日も一日疲れたね", "明日は早く起きなきゃ") + LINES + listOf("うん、行こう", "バスはもう来ないよ")
 private const val LINE_MS = 1600f
 private const val PAUSE_MS = 1100f
 
+/**
+ * The player beside its study panel, going from line to line. Halfway through the second, 天気 is
+ * looked up: with simple lookup, a card opens in the transcript where its line is; without, the
+ * panel has the line and the word's entry in full. The player stops at each line's end or not,
+ * pauses for the lookup or not, and copies each line or not. Switching lookups, the full one grows
+ * out of the card, or shrinks back into it, as in the player.
+ */
 @Composable
 private fun PlaybackPreview(settings: Settings) {
     val scheme = MaterialTheme.colorScheme
@@ -379,15 +403,16 @@ private fun PlaybackPreview(settings: Settings) {
     /** Left of a pause, and whether the next line comes after it (a stop at a line's end). */
     var paused by remember { mutableFloatStateOf(0f) }
     var nextAfter by remember { mutableStateOf(false) }
-    /** Left of a lookup's bubble, while the player goes on under it. */
+    /** Left of a lookup, while the player goes on under it. */
     var looking by remember { mutableFloatStateOf(0f) }
+    /** Whether the line playing has had its word looked up: its card stays till the next line. */
+    var looked by remember { mutableStateOf(false) }
     var copies by remember { mutableIntStateOf(0) }
 
-    // a loop: each line plays, then the player stops at its end or goes on; halfway through the
-    // second a word's looked up, pausing the player or not
     LaunchedEffect(autoPause, pauseOnLookup, copyLines) {
         fun next() {
             line = (line + 1) % LINES.size
+            looked = false
             if (copyLines) copies++
         }
         var last = withFrameNanos { it }
@@ -407,6 +432,7 @@ private fun PlaybackPreview(settings: Settings) {
                 val before = at
                 at += dt
                 if (line == 1 && before < LINE_MS / 2 && at >= LINE_MS / 2) {
+                    looked = true
                     if (pauseOnLookup) paused = PAUSE_MS else looking = PAUSE_MS
                 }
                 if (at >= LINE_MS) {
@@ -426,7 +452,10 @@ private fun PlaybackPreview(settings: Settings) {
     val lookedUp = line == 1 && (looking > 0 || (paused > 0 && !nextAfter))
     val stopped = paused > 0
     val badge by animateFloatAsState(if (stopped) 1f else 0f, tween(200), label = "badge")
-    val bubble by animateFloatAsState(if (lookedUp) 1f else 0f, tween(200), label = "bubble")
+    val card by animateFloatAsState(if (looked) 1f else 0f, tween(320, easing = FastOutSlowInEasing), label = "card")
+    val full by animateFloatAsState(if (settings.simpleLookup) 0f else 1f, tween(420, easing = FastOutSlowInEasing), label = "full")
+    // the transcript moves up a line as each comes, and back to the top as the loop starts again
+    val scroll by animateFloatAsState(line.toFloat(), tween(380, easing = FastOutSlowInEasing), label = "scroll")
     val toast = remember { Animatable(0f) }
     LaunchedEffect(copies) {
         if (copies == 0) return@LaunchedEffect
@@ -435,40 +464,135 @@ private fun PlaybackPreview(settings: Settings) {
         kotlinx.coroutines.delay(780)
         toast.animateTo(0f, tween(320))
     }
+    val time by rememberSceneTime(stopped)
 
     val said = listOf(
         if (autoPause) "It stops at the end of each line" else "It plays straight on from line to line",
         if (pauseOnLookup) "pauses while a word's looked up" else "keeps playing while a word's looked up",
         if (copyLines) "and copies each line as it comes." else "and leaves the clipboard alone.",
-    )
-    PreviewBlock("Playing", said.joinToString(", ")) {
+    ).joinToString(", ")
+    val lookup = if (settings.simpleLookup) "A word opens on a card among the lines around it."
+    else "A word opens in full, from every dictionary."
+    @Composable
+    fun lineOf(k: Int, lit: Boolean) =
+        if (lit && TRANSCRIPT[k] == SAMPLE_LINE) lookedUpLine(scheme.primary) else buildAnnotatedString { append(TRANSCRIPT[k]) }
+    PreviewBlock("Playing", "$said $lookup") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // a paused player's picture stands still
-            SceneBox(Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(10.dp)), paused = stopped) {
-                BoxWithConstraints(Modifier.matchParentSize()) {
-                    val lineBottom = maxHeight * 0.12f
+            Row(
+                Modifier.fillMaxWidth().aspectRatio(1.8f).clip(RoundedCornerShape(12.dp)).background(Color.Black).padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                // the video, its line along the foot
+                Box(Modifier.weight(62f).fillMaxHeight().clip(RoundedCornerShape(7.dp))) {
+                    Canvas(Modifier.matchParentSize()) { coverWithScene(time, Offset.Zero, size) }
                     VideoLine(
-                        if (lookedUp) lookedUpLine(scheme.primary) else buildAnnotatedString { append(LINES[line]) },
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = lineBottom),
-                        size = 16.sp,
+                        lineOf(2 + line, lookedUp),
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+                        size = 10.sp,
                     )
-                    // the word's meaning over the line
-                    Row(
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = lineBottom + 30.dp).offset(y = (4 * (1 - bubble)).dp)
-                            .alpha(bubble).shadow(8.dp, RoundedCornerShape(9.dp)).clip(RoundedCornerShape(9.dp))
-                            .background(scheme.background).padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Text("天気", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = scheme.primary, style = TextStyle(localeList = Japanese))
-                        Text(" weather", fontSize = 12.sp, color = scheme.onSurface)
-                    }
-                    PauseBadge(Modifier.align(Alignment.Center).alpha(badge).scale(0.8f + 0.2f * badge))
+                    PauseBadge(Modifier.align(Alignment.Center).scale(0.6f + 0.15f * badge).alpha(badge))
                     Text(
                         "Copied",
-                        fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = scheme.background,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).offset(y = (-4 * (1 - toast.value)).dp)
-                            .alpha(toast.value).clip(RoundedCornerShape(8.dp)).background(scheme.primary)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        fontSize = 7.sp, lineHeight = 9.sp, fontWeight = FontWeight.SemiBold, color = scheme.background,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).offset(y = (-3 * (1 - toast.value)).dp)
+                            .alpha(toast.value).clip(RoundedCornerShape(6.dp)).background(scheme.primary)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
+                }
+                // the study panel
+                BoxWithConstraints(Modifier.weight(38f).fillMaxHeight().clip(RoundedCornerShape(7.dp)).background(scheme.background)) {
+                    val w = maxWidth
+                    val h = maxHeight
+                    val side = 5.dp
+                    val rowHeight = 17.dp
+                    val cardHeight = h * 0.42f
+                    val middle = h * 0.5f
+                    val current = 2 + line
+                    // the card's height now, from its line's to its whole
+                    val open = rowHeight + (cardHeight - rowHeight) * card
+                    val cardTop = middle - open / 2
+                    val cardShade = scheme.onSurface.copy(alpha = cardShade(scheme.background)).compositeOver(scheme.background)
+                    if (full < 1f) {
+                        // the transcript, the line playing in the middle; the lines either side part for the card
+                        TRANSCRIPT.forEachIndexed { k, text ->
+                            val part = when {
+                                k < current -> -(open - rowHeight) / 2
+                                k > current -> (open - rowHeight) / 2
+                                else -> 0.dp
+                            }
+                            val y = middle - rowHeight / 2 + rowHeight * (k - 2 - scroll) + part
+                            Box(
+                                Modifier.offset(y = y).fillMaxWidth().height(rowHeight)
+                                    .alpha((1f - full) * if (k == current) 1f - card else 0.5f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text, fontSize = 7.sp, lineHeight = 9.sp, textAlign = TextAlign.Center,
+                                    fontWeight = if (k == current) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (k == current) scheme.onSurface else scheme.onSurfaceVariant,
+                                    style = TextStyle(localeList = Japanese),
+                                )
+                            }
+                        }
+                        // the card, opening from its line
+                        if (card > 0f) Box(
+                            Modifier.offset(x = side, y = cardTop).size(w - side * 2, open).clip(RoundedCornerShape(7.dp))
+                                .graphicsLayer { alpha = (1f - full) * card }.background(cardShade),
+                        ) {
+                            Column(
+                                Modifier.wrapContentSize(Alignment.Center, unbounded = true).requiredSize(w - side * 2, cardHeight)
+                                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    lineOf(current, true), fontSize = 7.5.sp, lineHeight = 9.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                                    style = TextStyle(localeList = Japanese), modifier = Modifier.fillMaxWidth(),
+                                )
+                                HorizontalDivider(Modifier.padding(vertical = 2.dp), color = scheme.hairline)
+                                Text("てんき", fontSize = 5.sp, lineHeight = 6.sp, color = scheme.onSurfaceVariant, style = TextStyle(localeList = Japanese))
+                                Text("天気", fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(localeList = Japanese))
+                                Text("weather", fontSize = 7.sp, lineHeight = 9.sp)
+                                Spacer(Modifier.weight(1f).heightIn(min = 3.dp))
+                                Text(
+                                    "+  Save word", fontSize = 5.5.sp, lineHeight = 7.sp, fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).border(0.5.dp, scheme.outlineVariant, RoundedCornerShape(50))
+                                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                    // the full lookup, in a frame growing out of the card (or the line) to the whole panel
+                    if (full > 0f) {
+                        val left = side * (1f - full)
+                        val top = cardTop * (1f - full)
+                        Box(
+                            Modifier.offset(x = left, y = top).size(w - left * 2, open + (h - open) * full)
+                                .clip(RoundedCornerShape(7.dp * (1f - full)))
+                                .background(lerp(cardShade, scheme.background, full).copy(alpha = (full / 0.2f).coerceAtMost(1f))),
+                        ) {
+                            Column(
+                                Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(w, h).offset(x = -left)
+                                    .alpha(((full - 0.2f) / 0.6f).coerceIn(0f, 1f)),
+                            ) {
+                                Box(Modifier.fillMaxWidth().height(h * 0.2f), contentAlignment = Alignment.Center) {
+                                    Text(lineOf(current, looked), fontSize = 8.sp, lineHeight = 10.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(localeList = Japanese))
+                                }
+                                HorizontalDivider(color = scheme.hairline)
+                                Column(Modifier.padding(7.dp).alpha(card), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("天気", fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(localeList = Japanese))
+                                        Text("てんき", fontSize = 6.sp, lineHeight = 9.sp, color = scheme.onSurfaceVariant, style = TextStyle(localeList = Japanese))
+                                    }
+                                    GLOSSES.take(3).forEachIndexed { k, meanings ->
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text("${k + 1}", fontSize = 5.5.sp, lineHeight = 7.sp, color = scheme.primary)
+                                            Text(meanings.joinToString("; "), fontSize = 5.5.sp, lineHeight = 7.sp, color = scheme.onSurface.copy(alpha = 0.85f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Track(line, at)
@@ -575,6 +699,267 @@ private fun AppearancePreview(settings: Settings) {
                     drawRoundRect(Color.White.copy(alpha = 0.25f), cornerRadius = r)
                     drawRoundRect(primary, size = Size(size.width * 0.34f, size.height), cornerRadius = r)
                 }
+            }
+        }
+    }
+}
+
+// ---- Appearance: the library ---------------------------------------------------------------
+
+/** A made-up show in the library's preview: its name tidied and as its folder came, and how much is watched. */
+private class Show(val name: String, val folder: String, val watched: Float)
+
+private val SHOWS = listOf(
+    Show("Summer Wind", "[Kaze] Summer Wind (2024) [1080p]", 0.4f),
+    Show("Moonlit Road", "Moonlit.Road.S01.1080p.WEB", 1f),
+    Show("Evening Line", "[Hoshi] Evening Line [BD 720p]", 0.15f),
+    Show("Rainy Season", "Rainy Season (2023) [1080p HEVC]", 0f),
+    Show("Sakura Street", "[Kaze] Sakura Street [1080p]", 0.7f),
+    Show("Snow Days", "Snow.Days.2022.720p", 0f),
+    Show("Neon Town", "[Mori] Neon Town - Complete [1080p]", 1f),
+    Show("Forest Walk", "Forest Walk S2 [WEB 1080p]", 0.25f),
+)
+
+/**
+ * A small library, its header bar over the top: with large pictures (and Continue watching), what
+ * you were watching big across the top, ready to resume; without, the page's title and a row of
+ * what's partway. Then the shows, named and marked as the settings say.
+ */
+@Composable
+private fun LibraryPreview(settings: Settings) {
+    val scheme = MaterialTheme.colorScheme
+    val resuming = settings.continueWatching
+    val large = settings.largePictures && resuming
+    val open by animateFloatAsState(if (large) 1f else 0f, tween(550, easing = FastOutSlowInEasing), label = "picture")
+    val time by rememberSceneTime(false)
+    val tidy = settings.tidyNames
+    val progress = settings.showProgress
+    val caption = when {
+        large -> "What you were watching shows big across the top, ready to resume."
+        resuming -> "What you were watching is in a row at the top, under the library's title."
+        else -> "The library starts with your shows."
+    }
+    PreviewBlock("Library", caption) {
+        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16 / 10f).clip(RoundedCornerShape(12.dp)).background(scheme.background)) {
+            val header = 16.dp
+            val pictureHeight = maxHeight * 0.5f
+            Column(Modifier.fillMaxSize()) {
+                // the picture, opening out to its height from under the header
+                Box(Modifier.fillMaxWidth().height(header + (pictureHeight - header) * open).clipToBounds()) {
+                    Box(Modifier.fillMaxWidth().requiredHeight(pictureHeight).align(Alignment.BottomStart).alpha(open)) {
+                        Canvas(Modifier.matchParentSize()) { coverWithScene(time, Offset.Zero, size) }
+                        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
+                        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.Bottom) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    if (tidy) SHOWS[0].name else "[Kaze] Summer Wind - 04 [1080p]",
+                                    fontSize = if (tidy) 13.sp else 9.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, color = Color.White,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                if (tidy) Text("Episode 4", fontSize = 6.5.sp, lineHeight = 8.sp, color = Color.White.copy(alpha = 0.88f))
+                                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (progress && settings.videoProgress) {
+                                        Box(Modifier.width(40.dp).height(1.5.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = 0.3f))) {
+                                            Box(Modifier.fillMaxHeight().fillMaxWidth(0.62f).background(Color.White))
+                                        }
+                                    }
+                                    Text("12 min left", fontSize = 5.5.sp, lineHeight = 7.sp, color = Color.White.copy(alpha = 0.88f))
+                                }
+                            }
+                            Row(
+                                Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.92f)).padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Canvas(Modifier.size(4.dp)) {
+                                    drawPath(Path().apply { moveTo(0f, 0f); lineTo(size.width, size.height / 2); lineTo(0f, size.height); close() }, Color(0xFF1B1A18))
+                                }
+                                Text("Resume", fontSize = 6.sp, lineHeight = 8.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1B1A18))
+                            }
+                        }
+                    }
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    // the page's title, folding away as the picture comes
+                    Box(Modifier.fillMaxWidth().height(20.dp * (1f - open)).clipToBounds(), contentAlignment = Alignment.BottomStart) {
+                        Text("Your library", fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.alpha(1f - open))
+                    }
+                    // without the picture, what's partway is a row of its own
+                    if (resuming && !large) {
+                        PreviewLabel("Continue watching")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(Triple(0, 4, 0.62f), Triple(2, 7, 0.3f), Triple(4, 2, 0.8f), Triple(7, 9, 0.45f)).forEach { (k, episode, at) ->
+                                ShowCard(
+                                    k, time, if (tidy) "Episode $episode" else "${SHOWS[k].name} - 0$episode.mkv",
+                                    line = at.takeIf { progress && settings.videoProgress }, check = false, Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                    PreviewLabel("Shows")
+                    SHOWS.chunked(4).forEachIndexed { row, shows ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            shows.forEachIndexed { i, show ->
+                                ShowCard(
+                                    row * 4 + i, time, if (tidy) show.name else show.folder,
+                                    slices = show.watched.takeIf { progress && settings.folderProgress && it < 1f },
+                                    check = progress && settings.progressChecks && show.watched >= 1f,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            // the header bar, clear over the picture, the page's own colour without it, with the
+            // window's buttons as this window has them: the lights, the app's own, or none in full screen
+            val lights = LocalTrafficLights.current
+            val buttons = LocalWindowFrame.current != null
+            Row(
+                Modifier.fillMaxWidth().height(header).background(scheme.background.copy(alpha = 1f - open)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (lights) Row(Modifier.padding(start = 6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf(Color(0xFFFF5F57), Color(0xFFFEBC2E), Color(0xFF28C840)).forEach {
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(it))
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (buttons) MiniWindowButtons(lerp(scheme.onSurfaceVariant, Color.White.copy(alpha = 0.85f), open))
+            }
+        }
+    }
+}
+
+/**
+ * The app's own window buttons at the scale of a preview's header: Windows 11's flat minimise,
+ * maximise and close, the header's height, or GNOME's small round ones a little apart.
+ */
+@Composable
+private fun MiniWindowButtons(glyph: Color) {
+    val minimise: DrawScope.() -> Unit = { drawLine(glyph, Offset(0f, size.height * 0.55f), Offset(size.width, size.height * 0.55f), 0.6.dp.toPx()) }
+    val maximise: DrawScope.() -> Unit = { drawRect(glyph, style = Stroke(0.6.dp.toPx())) }
+    val close: DrawScope.() -> Unit = {
+        drawLine(glyph, Offset.Zero, Offset(size.width, size.height), 0.6.dp.toPx())
+        drawLine(glyph, Offset(size.width, 0f), Offset(0f, size.height), 0.6.dp.toPx())
+    }
+    if (isWindows) Row {
+        listOf(minimise, maximise, close).forEach { draw ->
+            Box(Modifier.size(18.dp, 16.dp), contentAlignment = Alignment.Center) { Canvas(Modifier.size(4.dp), onDraw = draw) }
+        }
+    } else Row(Modifier.padding(end = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(minimise, maximise, close).forEach { draw ->
+            Box(Modifier.size(10.dp).clip(CircleShape).background(glyph.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(3.2.dp), onDraw = draw)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewLabel(text: String) =
+    Text(text, fontSize = 5.5.sp, lineHeight = 7.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+
+/**
+ * A show's or a video's picture and name: the first is the summer scene, the rest each a simple
+ * picture of its own. Along its foot, a video's [line] or a show's [slices], and a [check] once watched.
+ */
+@Composable
+private fun ShowCard(k: Int, time: Float, name: String, line: Float? = null, check: Boolean, modifier: Modifier = Modifier, slices: Float? = null) {
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(3.dp))) {
+            Canvas(Modifier.matchParentSize()) { if (k == 0) coverWithScene(time, Offset.Zero, size) else standIn(k) }
+            if (line != null || slices != null) Canvas(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.5.dp)) {
+                drawRect(Color.White.copy(alpha = 0.3f))
+                if (line != null) drawRect(scheme.primary, size = Size(size.width * line, size.height))
+                // a slice for each of six episodes, the watched ones lit
+                if (slices != null) for (i in 0 until 6) {
+                    val w = size.width / 6
+                    drawRect(if (i < (slices * 6).roundToInt()) scheme.primary else Color.Black.copy(alpha = 0.3f), Offset(i * w + 0.5f, 0f), Size(w - 1f, size.height))
+                }
+            }
+            if (check) Box(
+                Modifier.align(Alignment.TopEnd).padding(2.dp).size(6.dp).clip(CircleShape).background(scheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.size(3.dp)) {
+                    drawPath(
+                        Path().apply { moveTo(0f, size.height * 0.55f); lineTo(size.width * 0.4f, size.height * 0.9f); lineTo(size.width, size.height * 0.15f) },
+                        scheme.background, style = Stroke(size.width * 0.28f),
+                    )
+                }
+            }
+        }
+        Text(name, fontSize = 5.5.sp, lineHeight = 7.sp, color = scheme.onSurface.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A show's picture: a night, a sunset, rain, cherry blossom, snow, a city and a forest. */
+private fun DrawScope.standIn(k: Int) {
+    val w = size.width
+    val h = size.height
+    fun dot(color: Color, x: Float, y: Float, r: Float) = drawCircle(color, h * r, Offset(w * x, h * y))
+    when (k) {
+        1 -> { // a moon over dark hills
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF0E1B3D), Color(0xFF2E4680))))
+            listOf(0.12f to 0.22f, 0.3f to 0.12f, 0.46f to 0.3f, 0.58f to 0.1f, 0.9f to 0.2f).forEach { (x, y) -> dot(Color.White.copy(alpha = 0.8f), x, y, 0.02f) }
+            dot(Color(0xFFF4EFD8), 0.74f, 0.32f, 0.14f)
+            drawOval(Color(0xFF0A1229), Offset(-w * 0.3f, h * 0.68f), Size(w * 1.1f, h * 0.7f))
+            drawOval(Color(0xFF131E40), Offset(w * 0.4f, h * 0.76f), Size(w * 0.9f, h * 0.6f))
+        }
+        2 -> { // the sun going down into the sea
+            drawRect(Brush.verticalGradient(listOf(Color(0xFFF7A65E), Color(0xFFE8637A)), endY = h * 0.62f))
+            dot(Color(0xFFFFE0A3), 0.5f, 0.62f, 0.22f)
+            drawRect(Color(0xFF4B3A6B), Offset(0f, h * 0.62f), Size(w, h * 0.38f))
+            for (i in 0..2) drawRect(Color(0xFFFFC38A).copy(alpha = 0.6f), Offset(w * (0.36f + i * 0.05f), h * (0.7f + i * 0.09f)), Size(w * (0.28f - i * 0.1f), h * 0.025f))
+        }
+        3 -> { // rain on a grey street
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF55657A), Color(0xFF8D9BAA))))
+            listOf(0f to 0.45f, 0.22f to 0.3f, 0.5f to 0.5f, 0.68f to 0.25f, 0.86f to 0.4f).forEach { (x, top) ->
+                drawRect(Color(0xFF3B4757), Offset(w * x, h * top), Size(w * 0.2f, h))
+            }
+            for (i in 0 until 16) {
+                val x = (i * 0.137f) % 1f
+                val y = (i * 0.29f) % 0.8f
+                drawLine(Color.White.copy(alpha = 0.45f), Offset(w * x, h * y), Offset(w * (x - 0.04f), h * (y + 0.18f)), strokeWidth = h * 0.012f)
+            }
+        }
+        4 -> { // a cherry tree in blossom
+            drawRect(Brush.verticalGradient(listOf(Color(0xFFBFE0F5), Color(0xFFF3E6EE))))
+            drawRect(Color(0xFFA7CF8A), Offset(0f, h * 0.82f), Size(w, h * 0.18f))
+            drawLine(Color(0xFF6B4A3A), Offset(w * 0.45f, h * 0.85f), Offset(w * 0.47f, h * 0.4f), strokeWidth = w * 0.035f)
+            drawLine(Color(0xFF6B4A3A), Offset(w * 0.46f, h * 0.55f), Offset(w * 0.6f, h * 0.38f), strokeWidth = w * 0.02f)
+            listOf(0.36f to 0.32f, 0.5f to 0.22f, 0.62f to 0.34f, 0.44f to 0.42f, 0.57f to 0.46f, 0.7f to 0.26f).forEach { (x, y) ->
+                dot(Color(0xFFF2A7BF), x, y, 0.16f)
+            }
+            listOf(0.2f to 0.6f, 0.8f to 0.7f, 0.3f to 0.75f).forEach { (x, y) -> dot(Color(0xFFF2A7BF), x, y, 0.025f) }
+        }
+        5 -> { // snow on a hill, a tree
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF9DB6D3), Color(0xFFDCE6F0))))
+            drawOval(Color.White, Offset(-w * 0.2f, h * 0.62f), Size(w * 1.4f, h * 0.8f))
+            val tree = Path().apply { moveTo(w * 0.68f, h * 0.3f); lineTo(w * 0.78f, h * 0.68f); lineTo(w * 0.58f, h * 0.68f); close() }
+            drawPath(tree, Color(0xFF2F5A4A))
+            for (i in 0 until 14) dot(Color.White, (i * 0.173f) % 1f, (i * 0.31f) % 0.7f, 0.022f)
+        }
+        6 -> { // a city at night, its windows lit
+            drawRect(Brush.verticalGradient(listOf(Color(0xFF1C1033), Color(0xFF4A2357))))
+            listOf(Triple(0.02f, 0.4f, 0.2f), Triple(0.25f, 0.22f, 0.18f), Triple(0.46f, 0.5f, 0.16f), Triple(0.65f, 0.3f, 0.15f), Triple(0.83f, 0.45f, 0.17f)).forEach { (x, top, width) ->
+                drawRect(Color(0xFF120A22), Offset(w * x, h * top), Size(w * width, h))
+                for (r in 0 until 6) for (c in 0 until 2) if ((r + c + (x * 10).toInt()) % 3 != 0) {
+                    drawRect(Color(0xFFFFD27A).copy(alpha = 0.8f), Offset(w * (x + 0.035f + c * 0.07f), h * (top + 0.07f + r * 0.1f)), Size(w * 0.03f, h * 0.04f))
+                }
+            }
+            drawRect(Color(0xFFFF5FA2), Offset(w * 0.27f, h * 0.27f), Size(w * 0.14f, h * 0.025f))
+        }
+        else -> { // pines, row behind row
+            drawRect(Brush.verticalGradient(listOf(Color(0xFFCFE3C8), Color(0xFF8DBB83))))
+            listOf(Color(0xFF5E9460) to 0.55f, Color(0xFF3D6F46) to 0.7f, Color(0xFF24502F) to 0.86f).forEachIndexed { row, (color, foot) ->
+                for (i in -1..6) {
+                    val x = w * (i * 0.18f + row * 0.07f)
+                    drawPath(Path().apply { moveTo(x, h * (foot - 0.42f)); lineTo(x + w * 0.1f, h * foot); lineTo(x - w * 0.1f, h * foot); close() }, color)
+                }
+                drawRect(color, Offset(0f, h * foot), Size(w, h))
             }
         }
     }

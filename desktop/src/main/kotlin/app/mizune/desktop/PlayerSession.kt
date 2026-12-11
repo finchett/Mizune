@@ -114,6 +114,8 @@ class PlayerSession(
         }
         // save on every pause, so a crash or force quit loses little
         scope.launch { player.paused.drop(1).collect { if (it) savePosition() } }
+        // Bluetooth headphones on a Mac, awake between lines
+        if (keepsAudioAwake) scope.keepAudioAwake(player.paused)
     }
 
     /** Called once the player can be seen: plays the video, unless [play] is false (the tutorial holds it). */

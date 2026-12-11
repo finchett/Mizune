@@ -10,7 +10,10 @@ import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** A tap on a character of the line picks that character, whichever way the text runs. */
+/**
+ * A tap on a character of the line picks that character, whichever way the text runs, and one on a
+ * space between words the word on the nearer side of it.
+ */
 @OptIn(ExperimentalTestApi::class)
 class CharacterAtTest {
 
@@ -33,12 +36,24 @@ class CharacterAtTest {
             val text = layout.layoutInput.text.text
             for (index in text.indices) {
                 val box = layout.getBoundingBox(index)
-                if (box.width < 4f) continue
+                if (box.width < 4f || text[index].isWhitespace()) continue
                 // the middle, and near either edge, where the nearest caret is the neighbour's
                 for (x in listOf(box.center.x, box.left + box.width * 0.2f, box.right - box.width * 0.2f)) {
                     assertEquals("'${text[index]}' ($index) in $text at $x", index, characterAt(layout, Offset(x, box.center.y), text.length))
                 }
             }
         }
+    }
+
+    @Test
+    fun aSpaceBelongsHalfToEachWord() {
+        val layout = layouts("ごめん 今日は").single()
+        val space = layout.getBoundingBox(3)
+        fun at(x: Float, wordStart: ((Int) -> Int?)? = null) = characterAt(layout, Offset(x, space.center.y), 7, wordStart)
+        assertEquals(2, at(space.left + 1f))
+        assertEquals(4, at(space.right - 1f))
+        // the word before looked up from its start, where the line's words are known
+        assertEquals(0, at(space.left + 1f) { if (it in 0..2) 0 else null })
+        assertEquals(4, at(space.right - 1f) { if (it in 0..2) 0 else null })
     }
 }

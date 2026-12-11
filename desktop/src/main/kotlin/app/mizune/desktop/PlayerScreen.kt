@@ -3,6 +3,12 @@
 package app.mizune.desktop
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -62,6 +68,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
@@ -82,6 +90,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -118,8 +127,11 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import app.mizune.anki.MinedWord
 import app.mizune.desktop.mpv.MpvPlayer
+import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.LookupResult
+import app.mizune.dictionary.LineWords
+import app.mizune.dictionary.PlainWords
 import app.mizune.dictionary.TermEntry
 import app.mizune.library.formatTime
 import app.mizune.subs.SubtitleTrack
@@ -131,6 +143,7 @@ import app.mizune.ui.FullscreenIcon
 import app.mizune.ui.FrameIcon
 import app.mizune.ui.FillIcon
 import app.mizune.ui.PanelIcon
+import app.mizune.ui.LookupLayoutIcon
 import app.mizune.ui.QuietArea
 import app.mizune.ui.Scrubber
 import app.mizune.ui.LineSkipIcon
@@ -141,7 +154,6 @@ import app.mizune.ui.VolumeIcon
 import app.mizune.subs.translationFor
 import app.mizune.ui.ActiveLookup
 import app.mizune.ui.AnkiStatusText
-import app.mizune.ui.CardButton
 import app.mizune.ui.DictionaryPanel
 import app.mizune.ui.TappableText
 import kotlinx.coroutines.Dispatchers
@@ -236,46 +248,92 @@ fun PlayerScreen(
     // each lookup gets a generation so a slow automatic lookup can't overwrite a newer one
     var generation by remember { mutableIntStateOf(0) }
 
+    // with simple lookup, each line split into its words, so a word's meaning isn't picked by English
+    // the line's other words say. Split as the line's word is looked up, so it's there with it
+    val splitLines = remember { mutableStateMapOf<String, LineWords>() }
+    /** [text] split, if simple lookup is on; for the IO thread. */
+    fun split(text: String): LineWords? = if (!settings.simpleLookup) null else splitLines[text] ?: lineWords(app, text)
+    fun keep(words: LineWords?) {
+        if (words == null) return
+        if (splitLines.size > SPLIT_LINES_KEPT) splitLines.clear()
+        splitLines[words.text] = words
+    }
+
+    // the line a transcript click is taking the video to: a seek lands just before a line, on the
+    // one before it, so until it gets there the lines it passes aren't looked up
+    var jumpingTo by remember { mutableIntStateOf(-1) }
+    // plays from a line clicked in the transcript, with the word clicked on looked up first, so it's
+    // what the card shows; clicked on nothing to look up, as punctuation, the line's word as usual
+    fun playFrom(line: Int, text: String, start: Int?) {
+        val mine = ++generation
+        jumpingTo = line
+        scope.launch {
+            if (start != null) {
+                val (clicked, words) = withContext(Dispatchers.IO) {
+                    runCatching { app.lookup.lookup(text, start) }
+                        .onFailure { app.logError("lookup '$text' @$start", it) }
+                        .getOrNull()?.takeIf { it.entries.isNotEmpty() }?.let { ActiveLookup(line, text, start, it) } to split(text)
+                }
+                keep(words)
+                if (mine == generation && clicked != null) lookup = clicked
+            }
+            // as the line buttons do, it stops at the line's end if every line stops
+            session.playLine(line, stopAtEnd = settings.autoPause)
+            // there, or if it never gets there, soon after
+            withTimeoutOrNull(JUMP_WAIT_MS) { session.lineIndex.first { it == line } }
+            if (mine == generation) jumpingTo = -1
+        }
+    }
     fun startLookup(line: Int, text: String, start: Int, maxLength: Int = Int.MAX_VALUE) {
         if (settings.pauseOnLookup) session.pause()
         val mine = ++generation
         // within a line the last result stays up until the next arrives, so nothing blinks out between them
         if (lookup?.lineIndex != line || lookup?.text != text) lookup = ActiveLookup(line, text, start)
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val (result, words) = withContext(Dispatchers.IO) {
                 runCatching { app.lookup.lookup(text, start, maxLength) }
                     .onFailure { app.logError("lookup '$text' @$start", it) }
-                    .getOrNull()
+                    .getOrNull() to split(text)
             }
-            if (mine == generation) lookup = ActiveLookup(line, text, start, result)
+            keep(words)
+            // nothing there, as on punctuation, is a finished lookup that found nothing, not one still running
+            if (mine == generation) lookup = ActiveLookup(line, text, start, result ?: LookupResult(text, start, 0, emptyList()))
         }
     }
 
     // every line has a word defined: the first kanji (or next best) that has an entry
     val lineIndex by session.lineIndex.collectAsState()
+    // goes up when a word looked up in another line is put away, to look the line playing up again
+    var relook by remember { mutableIntStateOf(0) }
     val linesRead by session.linesRead.collectAsState()
     // a picture line's text arrives after the line does; this changes when it does
     val lineText = remember(primary, lineIndex, linesRead) { primary?.cues?.getOrNull(lineIndex)?.text }
-    LaunchedEffect(lineIndex, lineText, hasDictionaries) {
+    // with simple lookup, the next line's word looked up ahead, so the transcript has its entry
+    // ready and when the video gets there it's shown at once, without waiting on the dictionary
+    var ahead by remember { mutableStateOf<ActiveLookup?>(null) }
+    LaunchedEffect(lineIndex, lineText, hasDictionaries, relook, jumpingTo) {
+        if (jumpingTo >= 0 && lineIndex != jumpingTo) return@LaunchedEffect
         val cue = primary?.cues?.getOrNull(lineIndex)?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
-        if (lookup?.lineIndex == lineIndex && lookup?.text == cue.text) return@LaunchedEffect
-        val mine = ++generation
-        val text = cue.text
-        val positions = DictionaryLookup.defaultLookupPositions(text)
-        lookup = ActiveLookup(lineIndex, text, positions.firstOrNull() ?: 0)
-        val found = withContext(Dispatchers.IO) {
-            var fallback: ActiveLookup? = null
-            for (position in positions.take(16)) {
-                val result = runCatching { app.lookup.lookup(text, position) }
-                    .onFailure { app.logError("auto lookup '$text' @$position", it) }
-                    .getOrNull() ?: continue
-                if (result.entries.isNotEmpty()) return@withContext ActiveLookup(lineIndex, text, position, result)
-                if (fallback == null) fallback = ActiveLookup(lineIndex, text, position, result)
+        val nothing = lookup?.result?.entries?.isEmpty() == true
+        if (lookup?.lineIndex != lineIndex || lookup?.text != cue.text || nothing) {
+            val mine = ++generation
+            val text = cue.text
+            val early = ahead?.takeIf { it.lineIndex == lineIndex && it.text == text }
+            if (early != null) {
+                lookup = early
+            } else {
+                lookup = ActiveLookup(lineIndex, text, DictionaryLookup.defaultLookupPositions(text).firstOrNull() ?: 0)
+                val (found, words) = withContext(Dispatchers.IO) { autoLookup(app, lineIndex, text) to split(text) }
+                keep(words)
+                if (mine == generation) lookup = found
             }
-            fallback
         }
-        // never leave the panel waiting: lines like ♪～ have nothing to look up
-        if (mine == generation) lookup = found ?: ActiveLookup(lineIndex, text, 0, LookupResult(text, 0, 0, emptyList()))
+        if (!settings.simpleLookup) return@LaunchedEffect
+        val next = primary?.cues?.getOrNull(lineIndex + 1)?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
+        if (ahead?.let { it.lineIndex == lineIndex + 1 && it.text == next.text } == true) return@LaunchedEffect
+        val (found, words) = withContext(Dispatchers.IO) { autoLookup(app, lineIndex + 1, next.text) to split(next.text) }
+        keep(words)
+        ahead = found
     }
 
     // covered until the picture, the subtitles and the line's lookup are all in, then played
@@ -346,16 +404,39 @@ fun PlayerScreen(
     val cardButton: (@Composable (TermEntry) -> Unit)? = if (settings.ankiEnabled) {
         { entry ->
             val word = minedWord(entry)
-            CardButton(
+            // one for each word, so another's comes as it is rather than turning into it
+            key(entry.expression, entry.reading) { SaveWordDot(
                 added = word != null && app.anki.isAdded(word),
                 enabled = word != null,
                 onAdd = { addCard(entry) },
                 onRemove = { word?.let(app.anki::remove) },
-                modifier = Modifier.padding(start = 8.dp, bottom = 6.dp).pointerHoverIcon(PointerIcon.Hand),
-            )
+                modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
+            ) }
         }
     } else null
     DuplicateCardDialog(app)
+
+    // simple lookup: Save word for the entry shown, and the line's translation to pick its meaning by
+    val simple = settings.simpleLookup
+    val saveButton: (@Composable (TermEntry) -> Unit)? = if (settings.ankiEnabled) {
+        { entry ->
+            val word = minedWord(entry)
+            key(entry.expression, entry.reading) { SaveWordButton(
+                added = word != null && app.anki.isAdded(word),
+                enabled = word != null,
+                key = settings.keyMap.label(PlayerAction.AddCard),
+                onAdd = { addCard(entry) },
+                onRemove = { word?.let(app.anki::remove) },
+            ) }
+        }
+    } else null
+    fun translationOf(at: ActiveLookup): String? {
+        val cue = primary?.cues?.getOrNull(at.lineIndex)?.takeIf { it.text == at.text } ?: return null
+        return session.secondary.value?.translationFor(cue.start, cue.end)
+    }
+    val simpleEntry: @Composable (ActiveLookup, Modifier) -> Unit = { at, modifier ->
+        SimpleEntry(at, translationOf(at), splitLines[at.text], hasDictionaries, setupStatus, saveButton, modifier = modifier)
+    }
 
     // with the panel put away, a word under the pointer in the line over the video opens its entries
     // over it, until the pointer leaves them, the line changes or they're closed. If opening them
@@ -367,12 +448,22 @@ fun PlayerScreen(
         popupOpen = false
         resumeAfterPopup = false
     }
+    // switching between simple lookup and the traditional one: over the video, the entries open stay
+    // open, now as the other has them; in the panel, the traditional lookup has none open over the
+    // video, so a click on it plays and pauses again
+    LaunchedEffect(simple) {
+        if (panelHidden) return@LaunchedEffect
+        popupOpen = false
+        resumeAfterPopup = false
+    }
     fun openPopup() {
         if (!popupOpen) resumeAfterPopup = settings.pauseOnLookup && !session.paused.value
         popupOpen = true
     }
     val closePopup = {
         popupOpen = false
+        // a word in another line, or nothing (a pointer on punctuation): the line playing looked up again
+        if (lookup?.lineIndex != lineIndex || lookup?.result?.entries?.isEmpty() == true) relook++
         if (resumeAfterPopup) session.play()
         resumeAfterPopup = false
     }.takeIf { popupOpen }
@@ -420,6 +511,8 @@ fun PlayerScreen(
                             onLookup = { line, text, start -> openPopup(); startLookup(line, text, start) },
                             onSelect = { line, text, start, end -> openPopup(); startLookup(line, text, start, end - start) },
                             cardButton = cardButton,
+                            simpleEntry = simpleEntry.takeIf { simple },
+                            wordAt = { text, index -> splitLines[text]?.wordAt(index) },
                         )
                     }
                 } else null,
@@ -474,9 +567,25 @@ fun PlayerScreen(
                         hasDictionaries = hasDictionaries,
                         setupStatus = setupStatus,
                         onBack = onBack,
-                        onLookup = { line, text, start -> startLookup(line, text, start) },
-                        onSelect = { line, text, start, end -> startLookup(line, text, start, end - start) },
+                        onLookup = { line, text, start -> if (simple) openPopup(); startLookup(line, text, start) },
+                        onSelect = { line, text, start, end -> if (simple) openPopup(); startLookup(line, text, start, end - start) },
                         cardButton = cardButton,
+                        // simple lookup: the lines around the one playing, entries opening under theirs
+                        transcript = if (simple) {
+                            { modifier, parting, spot ->
+                                Transcript(
+                                    app, session, keys, subtitleStatus, lookup, ahead, open = popupOpen,
+                                    onLookup = { line, text, start -> openPopup(); startLookup(line, text, start) },
+                                    onSelect = { line, text, start, end -> openPopup(); startLookup(line, text, start, end - start) },
+                                    // as the line buttons do, it stops at the line's end if every line stops
+                                    onPlay = { line, text, start -> playFrom(line, text, start) },
+                                    entry = { at, modifier -> simpleEntry(at, modifier.fillMaxWidth()) },
+                                    modifier = modifier,
+                                    parting = parting,
+                                    spot = spot,
+                                )
+                            }
+                        } else null,
                         modifier = Modifier.width(totalWidth * panelFraction).fillMaxHeight().clip(shape),
                     )
                 }
@@ -1000,6 +1109,11 @@ private fun StudyPanel(
     onLookup: (Int, String, Int) -> Unit,
     onSelect: (Int, String, Int, Int) -> Unit,
     cardButton: (@Composable (TermEntry) -> Unit)?,
+    /**
+     * In place of the line and its lookup, for simple lookup: told how far it's given way to them (see
+     * Transcript's parting), and where to say its card is.
+     */
+    transcript: (@Composable (Modifier, () -> Float, CardSpot) -> Unit)?,
     modifier: Modifier,
 ) {
     val primary by session.primary.collectAsState()
@@ -1012,42 +1126,62 @@ private fun StudyPanel(
     Surface(modifier, color = MaterialTheme.colorScheme.surface) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val maxLineHeight = maxHeight * 0.4f
+            // the simple lookup's transcript, or the traditional lookup: the line, and every entry under it.
+            // Switching (Full lookup, and Simple lookup back) grows the lookup out of the card, the
+            // transcript's lines parting for it, and shrinks it back in; the last transcript is kept for that
+            var lastTranscript by remember { mutableStateOf(transcript) }
+            if (transcript != null) lastTranscript = transcript
+            val grown = remember { Animatable(if (transcript != null) 0f else 1f) }
+            LaunchedEffect(transcript != null) {
+                grown.animateTo(if (transcript != null) 0f else 1f, tween(GROW_MS, easing = FastOutSlowInEasing))
+            }
+            val spot = remember { CardSpot() }
+            // each while it shows at all, from the moment the switch is made
+            val transcriptShows by remember { derivedStateOf { grown.value < 1f } }
+            val lookupShows by remember { derivedStateOf { grown.value > 0f } }
             Column(Modifier.fillMaxSize()) {
                 PanelHeader(app, session, note, onBack)
-                CurrentLine(
-                    track = primary,
-                    secondary = secondary,
-                    lineIndex = lineIndex,
-                    lineActive = lineActive,
-                    linesRead = linesRead,
-                    status = status,
-                    lookup = lookup,
-                    textSize = app.settings.subtitleSize,
-                    peeking = keys.peeking || mouseHold,
-                    peekOff = app.settings.peekLanguage == null,
-                    onHold = { mouseHold = it },
-                    onCharTap = onLookup,
-                    onSelect = onSelect,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = maxLineHeight),
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (lookup != null) {
-                        DictionaryPanel(
-                            lookup = lookup,
-                            hasDictionaries = hasDictionaries,
-                            setupStatus = setupStatus,
-                            noDictionariesMessage = "No dictionaries yet. Import a Yomitan dictionary under Settings.",
-                            nothingFoundMessage = "Nothing to look up here. Click or drag across a word to try another spot.",
-                            entryAction = cardButton,
-                        )
-                    } else if (setupStatus != null) {
-                        Text(
-                            setupStatus,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        )
+                    if (transcript != null || transcriptShows) lastTranscript?.invoke(Modifier.fillMaxSize(), { grown.value }, spot)
+                    if (transcript == null || lookupShows) GrownFromCard({ grown.value }, spot) {
+                        Column(Modifier.fillMaxSize()) {
+                            CurrentLine(
+                                track = primary,
+                                secondary = secondary,
+                                lineIndex = lineIndex,
+                                lineActive = lineActive,
+                                linesRead = linesRead,
+                                status = status,
+                                lookup = lookup,
+                                textSize = app.settings.subtitleSize,
+                                peeking = keys.peeking || mouseHold,
+                                peekOff = app.settings.peekLanguage == null,
+                                onHold = { mouseHold = it },
+                                onCharTap = onLookup,
+                                onSelect = onSelect,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = maxLineHeight),
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                if (lookup != null) {
+                                    DictionaryPanel(
+                                        lookup = lookup,
+                                        hasDictionaries = hasDictionaries,
+                                        setupStatus = setupStatus,
+                                        noDictionariesMessage = "No dictionaries yet. Import a Yomitan dictionary under Settings.",
+                                        nothingFoundMessage = "Nothing to look up here. Click or drag across a word to try another spot.",
+                                        entryAction = cardButton,
+                                    )
+                                } else if (setupStatus != null) {
+                                    Text(
+                                        setupStatus,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1194,7 +1328,27 @@ internal fun <T> ColumnScope.FoldedChoices(
 }
 
 /** Shown on a held line when no peek language is set (a track can still be picked under ⚙). */
-private const val PEEK_OFF = "Peeking is off. Choose a peek language in Settings, or a translation track under ⚙."
+/**
+ * Line [lineIndex]'s word, as the panel looks one up for each line: the first place in [text] the
+ * dictionaries have an entry for. Blocking: call it off the UI thread. Never nothing, as lines
+ * like ♪～ have nothing to look up and the panel mustn't wait on them.
+ */
+internal fun autoLookup(app: DesktopApp, lineIndex: Int, text: String): ActiveLookup {
+    val pick = PlainWords.pick(text) { position ->
+        runCatching { app.lookup.lookup(text, position) }
+            .onFailure { app.logError("auto lookup '$text' @$position", it) }
+            .getOrNull()
+    }
+    return ActiveLookup(lineIndex, text, pick.start, pick.result ?: LookupResult(text, 0, 0, emptyList()))
+}
+
+/** How many split lines are kept before starting again: an episode's worth. */
+private const val SPLIT_LINES_KEPT = 1_000
+
+/** The longest the panel waits on a transcript click's jump before looking lines up again. */
+private const val JUMP_WAIT_MS = 2_000L
+
+internal const val PEEK_OFF = "Peeking is off. Choose a peek language in Settings, or a translation track under ⚙."
 
 @Composable
 private fun CurrentLine(
@@ -1306,14 +1460,50 @@ private fun lineStop(app: DesktopApp, session: PlayerSession): LineStop {
     }
 }
 
-/** Under the panel: the line buttons and the stop-at-end button. */
+/** Under the panel: the line buttons and the stop-at-end button, and at the end the switch to the full lookup. */
 @Composable
 private fun PanelFooter(app: DesktopApp, session: PlayerSession) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         LineButtons(app, session)
         LineStopButton(app, session)
+        Spacer(Modifier.weight(1f))
+        FullLookupButton(app)
     }
 }
+
+/**
+ * The switch between simple lookup and the traditional one, the full lookup. Its picture is the
+ * layout in view, a card between lines or the full entry, and grows from one to the other as the
+ * switch is made; on, in the theme's colour, while the full lookup is up. It sticks, as Settings'
+ * Simple lookup does.
+ */
+@Composable
+internal fun FullLookupButton(
+    app: DesktopApp,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    hoverColor: Color = MaterialTheme.colorScheme.onSurface,
+    accent: Color = MaterialTheme.colorScheme.primary,
+) {
+    val full = !app.settings.simpleLookup
+    val hint = if (full) "Back to simple lookup" else "Full lookup"
+    val layout by animateFloatAsState(if (full) 1f else 0f, tween(GROW_MS, easing = FastOutSlowInEasing), label = "lookupLayout")
+    Hint(hint, null) {
+        IconAction(
+            { app.settings.updateSimpleLookup(full) },
+            modifier = Modifier
+                .background(accent.copy(alpha = 0.16f * layout), RoundedCornerShape(6.dp))
+                .semantics { contentDescription = hint },
+            color = lerp(color, accent, layout),
+            hoverColor = lerp(hoverColor, accent, layout),
+        ) { LookupLayoutIcon(it, layout) }
+    }
+}
+
+/** Over the video, between simple lookup's entry and the traditional lookup's: the box's change of size. */
+private const val POPUP_SWITCH_MS = 300
+
+/** Between simple lookup and the traditional one: how long the lookup takes to grow out of the card, or back in. */
+private const val GROW_MS = 420
 
 /**
  * Back a line, replay it, on a line. Back and on keep to what the stop button says, so they never
@@ -1412,7 +1602,7 @@ private fun FullscreenButton(keys: PlayerKeys, key: String?, color: Color, hover
 /** What a control does and its key (if it has one), shown after the pointer rests on it. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Hint(text: String, key: String?, content: @Composable () -> Unit) {
+internal fun Hint(text: String, key: String?, content: @Composable () -> Unit) {
     TooltipArea(
         tooltip = {
             Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp) {
@@ -1457,6 +1647,10 @@ private fun BoxScope.LineOverVideo(
     onLookup: (Int, String, Int) -> Unit,
     onSelect: (Int, String, Int, Int) -> Unit,
     cardButton: (@Composable (TermEntry) -> Unit)?,
+    /** For simple lookup, the short entry in place of the full ones; it's as tall as it needs. */
+    simpleEntry: (@Composable (ActiveLookup, Modifier) -> Unit)? = null,
+    /** The word holding a line's character, if the line's been split into words. */
+    wordAt: (String, Int) -> IntRange? = { _, _ -> null },
 ) {
     val primary by session.primary.collectAsState()
     val secondary by session.secondary.collectAsState()
@@ -1468,9 +1662,15 @@ private fun BoxScope.LineOverVideo(
     var overLine by remember { mutableStateOf(false) }
     var overLookup by remember { mutableStateOf(false) }
     val pointedAt = overLine || overLookup
+    // a word clicked stays up while the pointer crosses other words, as on its way to a second row,
+    // until it leaves the line and the entries
+    var pinned by remember(lineIndex) { mutableStateOf(false) }
+    // meanwhile, a faint pill behind the word under the pointer, so it's clear what a click would pick
+    var underPointer by remember(lineIndex) { mutableStateOf<Int?>(null) }
     // gone as soon as the pointer is: the gap up to the entries counts as theirs, so crossing it
     // never leaves both
     LaunchedEffect(lookup != null, pointedAt) {
+        if (!pointedAt) pinned = false
         if (lookup != null && !pointedAt) onClose()
     }
     // it rises above the bar while that's up, but never moves out from under the pointer or its
@@ -1490,7 +1690,16 @@ private fun BoxScope.LineOverVideo(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 40.dp, end = 40.dp, bottom = lift),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (lookup != null) {
+            // only once there's something to show: a question mark or a name has no entry, and a box
+            // over the video saying so, or an empty one while it looks, is just in the way
+            val worth = lookup != null && (!hasDictionaries || lookup.result?.entries?.isNotEmpty() == true)
+            // the short entry kept, for fading it out
+            var lastSimpleEntry by remember { mutableStateOf(simpleEntry) }
+            if (simpleEntry != null) lastSimpleEntry = simpleEntry
+            // switching between simple lookup and the full one, the box keeps its width and goes to the
+            // other's height, from the bottom, its line, up, as one fades into the other; so the switch,
+            // in its corner, stays where it is
+            if (worth) {
                 Box(
                     Modifier.widthIn(max = 460.dp).fillMaxWidth()
                         .onPointerEvent(PointerEventType.Enter) { overLookup = true }
@@ -1498,21 +1707,47 @@ private fun BoxScope.LineOverVideo(
                         .padding(bottom = 12.dp),
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 8.dp,
-                        modifier = Modifier.fillMaxWidth().height(lookupHeight)
+                        modifier = Modifier.fillMaxWidth()
                             // clicks inside stay inside, rather than reaching the video and closing it
                             .pointerInput(Unit) { detectTapGestures {} },
                     ) {
-                        DictionaryPanel(
-                            lookup = lookup,
-                            hasDictionaries = hasDictionaries,
-                            setupStatus = setupStatus,
-                            noDictionariesMessage = "No dictionaries yet. Import a Yomitan dictionary under Settings.",
-                            nothingFoundMessage = "Nothing to look up here. Point at another word to try another spot.",
-                            entryAction = cardButton,
-                        )
+                        Box(Modifier.fillMaxWidth()) {
+                            AnimatedContent(
+                                simpleEntry != null,
+                                transitionSpec = {
+                                    (fadeIn(tween(POPUP_SWITCH_MS / 2, delayMillis = POPUP_SWITCH_MS / 2)) togetherWith fadeOut(tween(POPUP_SWITCH_MS / 2)))
+                                        .using(SizeTransform(clip = true) { _, _ -> tween(POPUP_SWITCH_MS, easing = FastOutSlowInEasing) })
+                                },
+                                contentAlignment = Alignment.BottomCenter,
+                                label = "popupLookup",
+                            ) { simple ->
+                                val shown = lastSimpleEntry.takeIf { simple }
+                                if (shown != null) {
+                                    shown(lookup, Modifier.heightIn(max = lookupHeight).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp))
+                                } else {
+                                    Box(Modifier.fillMaxWidth().height(lookupHeight)) {
+                                        DictionaryPanel(
+                                            lookup = lookup,
+                                            hasDictionaries = hasDictionaries,
+                                            setupStatus = setupStatus,
+                                            noDictionariesMessage = "No dictionaries yet. Import a Yomitan dictionary under Settings.",
+                                            nothingFoundMessage = "Nothing to look up here. Point at another word to try another spot.",
+                                            entryAction = cardButton,
+                                        )
+                                    }
+                                }
+                            }
+                            // the switch, one for both, pinned to the corner, so it goes with it as the box
+                            // changes size: as far in from the bottom as the end, which puts it level with
+                            // Save word; backed with the box's colour, for entries going under it
+                            Box(
+                                Modifier.align(Alignment.BottomEnd).padding(20.dp)
+                                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp)),
+                            ) { FullLookupButton(app) }
+                        }
                     }
                 }
             }
@@ -1532,6 +1767,11 @@ private fun BoxScope.LineOverVideo(
                     val highlight = lookup?.takeIf { it.lineIndex == lineIndex && it.result != null && it.result.matchLength > 0 }
                         ?.let { it.start until it.start + it.result!!.matchLength }
                     val japaneseAlpha by animateFloatAsState(if (peeking) 0f else 1f, label = "japaneseAlpha")
+                    val hovered = underPointer?.takeIf { pinned && !peeking }?.let { wordAt(cue.text, it) ?: it..it }
+                        ?.takeIf { highlight == null || it.first !in highlight }
+                    var lastHovered by remember(lineIndex) { mutableStateOf<IntRange?>(null) }
+                    if (hovered != null) lastHovered = hovered
+                    val hoverAlpha by animateFloatAsState(if (hovered != null) 1f else 0f, tween(HOVER_FADE_MS), label = "pinnedHover")
                     TappableText(
                         text = cue.text,
                         highlight = highlight,
@@ -1542,10 +1782,23 @@ private fun BoxScope.LineOverVideo(
                             color = Color.White,
                             shadow = shadow,
                         ),
-                        onTap = { onLookup(lineIndex, cue.text, it) },
+                        onTap = {
+                            pinned = true
+                            onLookup(lineIndex, cue.text, it)
+                        },
                         onHold = { mouseHold = it },
-                        onSelect = { start, end -> onSelect(lineIndex, cue.text, start, end) },
-                        onHover = { index -> if (index != null && !peeking) onLookup(lineIndex, cue.text, index) },
+                        onSelect = { start, end ->
+                            pinned = true
+                            onSelect(lineIndex, cue.text, start, end)
+                        },
+                        onHover = { index ->
+                            underPointer = index
+                            if (index != null && !peeking && !pinned) onLookup(lineIndex, cue.text, index)
+                        },
+                        wordStart = { index -> wordAt(cue.text, index)?.first },
+                        hint = hovered ?: lastHovered,
+                        hintColor = Color.White.copy(alpha = PINNED_HOVER_ALPHA),
+                        hintAlpha = hoverAlpha,
                         modifier = Modifier.graphicsLayer { alpha = japaneseAlpha },
                     )
                     // while peeking, the Japanese stays laid out (invisible) under the English, and the
@@ -1570,6 +1823,10 @@ private fun BoxScope.LineOverVideo(
         }
     }
 }
+
+/** While a word's pinned over the video, how strong the pill behind another under the pointer is, and its fade. */
+private const val PINNED_HOVER_ALPHA = 0.14f
+private const val HOVER_FADE_MS = 120
 
 /** -Dmizune.stats: prints frames drawn per second, to check nothing is dropped between mpv and Compose. */
 private object FrameStats {

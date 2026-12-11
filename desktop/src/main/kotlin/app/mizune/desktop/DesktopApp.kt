@@ -1,5 +1,8 @@
 package app.mizune.desktop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.mizune.anki.AnkiConnect
 import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.download
@@ -33,6 +36,12 @@ class DesktopApp(
     val lookup = DictionaryLookup(database)
     private val subtitleCache = EmbeddedSubtitleCache(File(cacheDir, "subtitles"))
     val thumbnails = Thumbnails(cacheDir)
+    /**
+     * The library folder whose large picture is under the header bar right now, or null: the bar
+     * goes clear over it, and the window's own buttons light. Each folder clears only its own, so
+     * the one sliding out can't undo the one sliding in.
+     */
+    var pictureUnderHeader by mutableStateOf<File?>(null)
     val anki = AnkiCards(
         connect = { AnkiConnect(settings.ankiUrl) },
         target = settings::cardTarget,

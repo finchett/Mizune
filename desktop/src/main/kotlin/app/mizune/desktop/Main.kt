@@ -283,12 +283,14 @@ fun main(args: Array<String>) {
                     }
             }
             if (isWindows) LaunchedEffect(windowsFullscreen) { WindowsFullscreen.set(window, windowsFullscreen) }
+            // macOS's own full screen (the green button) too: no lights, corners or window to move
+            val edgeToEdge = fullscreen || (isMac && MacTrafficLights.fullScreen)
             DesktopTheme(app.settings.themeFamily, app.settings.themeMode) {
                 CompositionLocalProvider(
                     LocalWindowFrame provides frame?.takeIf { !fullscreen },
-                    LocalMovableWindow provides ownWindow.takeIf { !fullscreen },
-                    LocalTrafficLights provides (isMac && !fullscreen),
-                    LocalCorners provides Corners(if (fullscreen) 0.0 else MacTrafficLights.cornerRadius),
+                    LocalMovableWindow provides ownWindow.takeIf { !edgeToEdge },
+                    LocalTrafficLights provides (isMac && !edgeToEdge),
+                    LocalCorners provides Corners(if (edgeToEdge) 0.0 else MacTrafficLights.cornerRadius),
                 ) {
                     // keep the session of each player screen, so a closing player still shows its last frame
                     val sessions = remember { HashMap<Screen.Player, PlayerSession>() }
@@ -348,7 +350,10 @@ fun main(args: Array<String>) {
                             exit = fadeOut(tween(400)),
                             modifier = Modifier.align(Alignment.TopEnd),
                         ) {
-                            WindowButtons(frame, onClose = ::quit, onDark = inPlayer && app.settings.panelHidden)
+                            WindowButtons(
+                                frame, onClose = ::quit,
+                                onDark = if (inPlayer) app.settings.panelHidden else app.pictureUnderHeader != null,
+                            )
                         }
                         // Linux draws no edge round a frameless window, so it gets a hairline
                         if (isLinux && windowState.placement == WindowPlacement.Floating) {
@@ -419,6 +424,9 @@ private fun Browse(
             // the library's header and its grid are one surface, the way a Mac window's toolbar is
             Chrome(
                 hairline = false,
+                // with the large picture, the header lies over it, clear until it has scrolled away
+                overlaid = app.settings.largePictures,
+                clear = app.pictureUnderHeader != null,
                 header = {
                     LibraryHeader(
                         app, library.folder,

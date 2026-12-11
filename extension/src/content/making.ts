@@ -212,12 +212,12 @@ export class Making {
     this.hole = hole;
     const v = this.veil.style, p = this.paint.style, c = this.card.style;
     if (!hole) {
-      // no picture: nothing to see through, so the dimming's all round the card
-      v.left = `${card.left - o.x}px`;
-      v.top = `${card.top - o.y}px`;
-      v.width = `${card.width}px`;
-      v.height = `${card.height}px`;
-      v.borderRadius = `${OUTER_RADIUS}px`;
+      // no picture: nothing to see through, so everything's dimmed, under the card too (it's its
+      // own colour, over the dimming). (Not measured round the card: it's on its way in, smaller
+      // and lower, and opens out after.)
+      v.left = `${card.left + card.width / 2 - o.x}px`;
+      v.top = `${card.top + card.height / 2 - o.y}px`;
+      v.width = v.height = '0px';
       p.inset = '0';
       return;
     }
@@ -465,7 +465,8 @@ export const MAKING_STYLES = `
 .making.measuring .making-card { visibility: hidden; transition: none; }
 .making.grow .making-card { clip-path: inset(0 round ${OUTER_RADIUS}px); }
 .making.grown .making-card { clip-path: none; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5); }
-/* without a picture, it just comes in */
+/* without a picture, it just comes in, in its own colour: there's no hole for the paint to be round */
+.making-card.no-picture { background: var(--surface); }
 .making-card.no-picture { clip-path: none; opacity: 0; transform: translateY(14px) scale(0.97); transition: opacity 0.32s ease, transform 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
 .making.grow .making-card.no-picture { opacity: 1; transform: none; }
 .making.grow:not(.open) .making-card { visibility: visible; }

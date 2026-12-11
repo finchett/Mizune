@@ -38,6 +38,24 @@ export interface LookupResult {
   start: number;
   matchLength: number;
   entries: Entry[];
+  /** Asked for with simple: the word a simple lookup shows; none from an app too old to say. */
+  plain?: Plain | null;
+}
+
+/** What a mark on a word says (PlainWords.kt's MarkKind). */
+export type MarkKind = 'common' | 'kana' | 'polite' | 'casual' | 'rude' | 'old' | 'dialect';
+
+/**
+ * The word a simple lookup shows (PlainWords.kt's PlainEntry): which of the entries it is, the
+ * meaning its line uses where the translation gives it away, a name's readings, and its marks.
+ */
+export interface Plain {
+  entry: number;
+  meaning: string;
+  inContext: boolean;
+  /** Over the word, in place of its reading: a name's readings. */
+  reading?: string | null;
+  marks: { kind: MarkKind; says: string }[];
 }
 
 export interface Colors {
@@ -67,6 +85,8 @@ export interface Hello {
   /** The language peeking shows, and cards' translations are in; null while peeking's off. Older apps don't say. */
   peekLanguage?: string | null;
   pauseOnLookup: boolean;
+  /** Shorter entries, and the panel shows the lines around the one playing. Older apps don't say. */
+  simpleLookup?: boolean;
   /** Each line goes to the clipboard as it starts, for other tools to read. */
   copyLines?: boolean;
   autoPause: boolean;
@@ -134,6 +154,8 @@ export interface Settings {
   /** The language peeking shows and cards' translations come from: a language code, or empty for off. */
   peekLanguage: string;
   pauseOnLookup: boolean;
+  /** Shorter entries, and the panel shows the lines around the one playing. */
+  simpleLookup: boolean;
   copyLines: boolean;
   autoPause: boolean;
   audioPadding: number;
@@ -170,6 +192,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lineSize: 30,
   peekLanguage: 'en',
   pauseOnLookup: true,
+  simpleLookup: false,
   copyLines: false,
   autoPause: false,
   audioPadding: 0.3,

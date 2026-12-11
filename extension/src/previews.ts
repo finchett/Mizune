@@ -9,6 +9,7 @@ import { canRunScripts, CardLook, PLAIN_LOOK, sideFrame, sides } from './anki-ca
 import { sceneElement } from './scene';
 import { AnkiState, Dictionary, LANGUAGES } from './setup';
 import { Settings } from './shared';
+import { luminance } from './themes';
 
 export interface PreviewState {
   pane: string;
@@ -179,103 +180,215 @@ function dictionaries(state: PreviewState): Preview {
   return { element: frame('A lookup', caption, panel) };
 }
 
-// ---- Playback: the player going from line to line -----------------------------------------------
+// ---- Playback: the player beside its study panel, going from line to line ------------------------
 
 const LINES = ['駅まで歩いて行こう', '今日はいい天気ですね', 'また明日'];
+/** The study panel's transcript: a line either side of [LINES]. */
+const TRANSCRIPT = ['今日も一日疲れたね', '明日は早く起きなきゃ', ...LINES, 'うん、行こう', 'バスはもう来ないよ'];
+const LINE_MS = 1600;
+const PAUSE_MS = 1100;
 
+/**
+ * Where the preview's loop is, kept from one drawing to the next, so a setting changed goes on
+ * from there: the line, how far into it, a pause or a lookup under way, and how far the card's
+ * open and the full lookup's grown.
+ */
+const loop = { line: 0, at: 0, paused: 0, nextAfter: false, looking: 0, looked: false, card: 0, full: -1, scroll: 0, scrollFrom: 0, scrollStart: 0 };
+
+/** FastOutSlowInEasing, as the app's tweens. */
+function eased(t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  let lo = 0, hi = 1, s = t;
+  const at = (a: number, b: number, u: number) => 3 * a * u * (1 - u) ** 2 + 3 * b * u * u * (1 - u) + u ** 3;
+  for (let i = 0; i < 20; i++) {
+    s = (lo + hi) / 2;
+    if (at(0.4, 0.2, s) < t) lo = s;
+    else hi = s;
+  }
+  return at(0, 1, s);
+}
+
+/**
+ * The player beside its study panel, going from line to line. Halfway through the second, 天気 is
+ * looked up: with simple lookup, a card opens in the transcript where its line is; without, the
+ * panel has the line and the word's entry in full. The player stops at each line's end or not,
+ * pauses for the lookup or not, and copies each line or not. Switching lookups, the full one grows
+ * out of the card, or shrinks back into it, as in the player.
+ */
 function playback(state: PreviewState): Preview {
-  const { autoPause, pauseOnLookup, copyLines } = state.player;
-  const video = h('div', 'pv-video pv-scene pv-playing');
+  const { autoPause, pauseOnLookup, copyLines, simpleLookup } = state.player;
+  const stage = h('div', 'pv-pb');
+  const video = h('div', 'pv-pb-video pv-scene');
   const scene = sceneElement();
-  video.append(scene);
   const sub = h('div', 'pv-sub');
   sub.lang = 'ja';
   const badge = h('div', 'pv-badge');
   const copied = h('div', 'pv-toast', 'Copied');
-  const lookup = h('div', 'pv-bubble');
-  lookup.append(h('b', undefined, '天気'), ' weather');
-  video.append(sub, badge, copied, lookup);
+  video.append(scene, sub, badge, copied);
+  const panel = h('div', 'pv-pb-panel');
+  // the card a step off the panel: the more for a panel at or near black
+  const background = getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
+  panel.style.setProperty('--shade', luminance(background) < 0.01 ? '9%' : '5%');
+  const rows = TRANSCRIPT.map((text) => {
+    const row = h('div', 'pv-pb-row', text);
+    row.lang = 'ja';
+    panel.append(row);
+    return row;
+  });
+  const card = h('div', 'pv-pb-card');
+  const cardIn = h('div', 'pv-pb-card-in');
+  const cardLine = h('div', 'pv-pb-line');
+  cardLine.lang = 'ja';
+  cardLine.append('今日はいい', h('span', 'pv-word', '天気'), 'ですね');
+  const reading = h('div', 'pv-pb-reading', 'てんき');
+  const word = h('div', 'pv-pb-word', '天気');
+  reading.lang = word.lang = 'ja';
+  cardIn.append(cardLine, h('div', 'pv-pb-rule'), reading, word, h('div', 'pv-pb-meaning', 'weather'), h('div', 'pv-pb-gap'), h('div', 'pv-pb-save', '+  Save word'));
+  card.append(cardIn);
+  const full = h('div', 'pv-pb-full');
+  const fullIn = h('div', 'pv-pb-full-in');
+  const fullLine = h('div', 'pv-pb-full-line');
+  fullLine.lang = 'ja';
+  const fullEntry = h('div', 'pv-pb-entry');
+  const head = h('div', 'pv-pb-head');
+  head.lang = 'ja';
+  head.append(h('b', undefined, '天気'), h('span', undefined, 'てんき'));
+  fullEntry.append(head);
+  GLOSSES.slice(0, 3).forEach((meanings, k) => {
+    const sense = h('div', 'pv-pb-sense');
+    sense.append(h('span', undefined, String(k + 1)), meanings.join('; '));
+    fullEntry.append(sense);
+  });
+  fullIn.append(fullLine, h('div', 'pv-pb-full-rule'), fullEntry);
+  full.append(fullIn);
+  panel.append(card, full);
+  stage.append(video, panel);
   const track = h('div', 'pv-track');
-  const head = h('i', 'pv-head-dot');
+  const dot = h('i', 'pv-head-dot');
   LINES.forEach((_, i) => {
     const seg = h('span', 'pv-seg');
     seg.style.left = `${6 + i * 32}%`;
     track.append(seg);
   });
-  track.append(head);
-  const stage = h('div', 'pv-player-mini');
-  stage.append(video, track);
+  track.append(dot);
+  const box = h('div', 'pv-player-mini');
+  box.append(stage, track);
 
-  // a loop: each line plays, then the player stops at its end or goes on; on the second a word's
-  // looked up, pausing the player or not
-  let timer = 0;
-  let line = 0;
-  let at = 0;
-  const step = 50;
-  const LINE_MS = 1600;
-  const PAUSE_MS = 1100;
-  /** Left of a pause, and whether the next line comes after it (a stop at a line's end). */
-  let paused = 0;
-  let nextAfter = false;
-  /** Left of a lookup's bubble, while the player goes on under it. */
-  let looking = 0;
-  const show = () => {
-    sub.textContent = '';
-    if (line === 1 && (looking > 0 || (paused > 0 && !nextAfter))) sub.append('今日はいい', h('span', 'pv-word', '天気'), 'ですね');
-    else sub.textContent = LINES[line];
-    lookup.classList.toggle('on', line === 1 && (looking > 0 || (paused > 0 && !nextAfter)));
-    badge.classList.toggle('on', paused > 0);
-    // a paused player's picture stands still
-    scene.classList.toggle('ks-paused', paused > 0);
-    head.style.left = `${6 + line * 32 + (Math.min(at, LINE_MS) / LINE_MS) * 26}%`;
-  };
-  const tick = () => {
-    if (looking > 0) looking -= step;
-    if (paused > 0) {
-      paused -= step;
-      if (paused <= 0 && nextAfter) {
-        nextAfter = false;
-        at = 0;
-        next();
-      }
-    } else {
-      at += step;
-      // halfway through the second line, a word's looked up
-      if (line === 1 && at === LINE_MS / 2) {
-        if (pauseOnLookup) paused = PAUSE_MS;
-        else looking = PAUSE_MS;
-      }
-      if (at >= LINE_MS) {
-        if (autoPause) {
-          paused = PAUSE_MS;
-          nextAfter = true;
-        } else {
-          at = 0;
-          next();
-        }
-      }
-    }
-    show();
-  };
+  // the first drawing has the lookup as set; a switch after it grows or shrinks
+  if (loop.full < 0) loop.full = simpleLookup ? 0 : 1;
   const next = () => {
-    line = (line + 1) % LINES.length;
+    loop.scrollFrom = loop.line + (loop.scroll - loop.line);
+    loop.line = (loop.line + 1) % LINES.length;
+    loop.scrollStart = performance.now();
+    loop.looked = false;
     if (copyLines) {
       copied.classList.remove('on');
       void copied.offsetWidth;
       copied.classList.add('on');
     }
   };
-  show();
-  timer = window.setInterval(tick, step);
+  let frameId = 0;
+  let last = performance.now();
+  const tick = (now: number) => {
+    const dt = Math.min(100, now - last);
+    last = now;
+    if (loop.looking > 0) loop.looking -= dt;
+    if (loop.paused > 0) {
+      loop.paused -= dt;
+      if (loop.paused <= 0 && loop.nextAfter) {
+        loop.nextAfter = false;
+        loop.at = 0;
+        next();
+      }
+    } else {
+      const before = loop.at;
+      loop.at += dt;
+      // halfway through the second line, a word's looked up
+      if (loop.line === 1 && before < LINE_MS / 2 && loop.at >= LINE_MS / 2) {
+        loop.looked = true;
+        if (pauseOnLookup) loop.paused = PAUSE_MS;
+        else loop.looking = PAUSE_MS;
+      }
+      if (loop.at >= LINE_MS) {
+        if (autoPause) {
+          loop.at = LINE_MS;
+          loop.paused = PAUSE_MS;
+          loop.nextAfter = true;
+        } else {
+          loop.at = 0;
+          next();
+        }
+      }
+    }
+    // the card opening over 320, the full lookup growing over 420, the transcript moving a line over 380
+    loop.card = Math.min(1, Math.max(0, loop.card + (loop.looked ? 1 : -1) * dt / 320));
+    loop.full = Math.min(1, Math.max(0, loop.full + (simpleLookup ? -1 : 1) * dt / 420));
+    const s = eased(Math.min(1, (now - loop.scrollStart) / 380));
+    loop.scroll = loop.scrollFrom + (loop.line - loop.scrollFrom) * s;
+    draw();
+    frameId = requestAnimationFrame(tick);
+  };
+
+  const draw = () => {
+    const lookedUp = loop.line === 1 && (loop.looking > 0 || (loop.paused > 0 && !loop.nextAfter));
+    sub.replaceChildren();
+    if (lookedUp) sub.append('今日はいい', h('span', 'pv-word', '天気'), 'ですね');
+    else sub.textContent = LINES[loop.line];
+    badge.classList.toggle('on', loop.paused > 0);
+    // a paused player's picture stands still
+    scene.classList.toggle('ks-paused', loop.paused > 0);
+    dot.style.left = `${6 + loop.line * 32 + (Math.min(loop.at, LINE_MS) / LINE_MS) * 26}%`;
+
+    const w = panel.clientWidth, ht = panel.clientHeight;
+    if (!w || !ht) return;
+    const cardOpen = eased(loop.card), grown = eased(loop.full);
+    const side = 5, rowHeight = 19, cardHeight = ht * 0.42, middle = ht * 0.5;
+    const current = 2 + loop.line;
+    // the card's height now, from its line's to its whole
+    const open = rowHeight + (cardHeight - rowHeight) * cardOpen;
+    const cardTop = middle - open / 2;
+    rows.forEach((row, k) => {
+      const part = k < current ? -(open - rowHeight) / 2 : k > current ? (open - rowHeight) / 2 : 0;
+      const y = middle - rowHeight / 2 + rowHeight * (k - 2 - loop.scroll) + part;
+      row.style.transform = `translateY(${y.toFixed(2)}px)`;
+      row.style.opacity = String((1 - grown) * (k === current ? 1 - cardOpen : 0.5));
+      row.classList.toggle('now', k === current);
+    });
+    card.style.transform = `translate(${side}px, ${cardTop.toFixed(2)}px)`;
+    card.style.width = `${w - side * 2}px`;
+    card.style.height = `${open.toFixed(2)}px`;
+    card.style.opacity = String((1 - grown) * cardOpen);
+    cardIn.style.height = `${cardHeight.toFixed(1)}px`;
+    // the full lookup, in a frame growing out of the card (or the line) to the whole panel
+    full.hidden = grown <= 0;
+    const left = side * (1 - grown), top = cardTop * (1 - grown);
+    full.style.transform = `translate(${left.toFixed(2)}px, ${top.toFixed(2)}px)`;
+    full.style.width = `${(w - left * 2).toFixed(2)}px`;
+    full.style.height = `${(open + (ht - open) * grown).toFixed(2)}px`;
+    full.style.borderRadius = `${(7 * (1 - grown)).toFixed(2)}px`;
+    full.style.setProperty('--grown', `${(grown * 100).toFixed(1)}%`);
+    full.style.setProperty('--covered', `${(Math.min(1, grown / 0.2) * 100).toFixed(1)}%`);
+    fullIn.style.width = `${w}px`;
+    fullIn.style.height = `${ht}px`;
+    fullIn.style.transform = `translateX(${(-left).toFixed(2)}px)`;
+    fullIn.style.opacity = String(Math.min(1, Math.max(0, (grown - 0.2) / 0.6)));
+    fullLine.replaceChildren();
+    if (loop.looked && current === 3) fullLine.append('今日はいい', h('span', 'pv-word', '天気'), 'ですね');
+    else fullLine.textContent = TRANSCRIPT[current];
+    fullEntry.style.opacity = String(cardOpen);
+  };
+  frameId = requestAnimationFrame(tick);
 
   const said = [
     autoPause ? 'It stops at the end of each line' : 'It plays straight on from line to line',
     pauseOnLookup ? 'pauses while a word’s looked up' : 'keeps playing while a word’s looked up',
     copyLines ? 'and copies each line as it comes.' : 'and leaves the clipboard alone.',
   ];
+  const lookup = simpleLookup ? 'A word opens on a card among the lines around it.' : 'A word opens in full, from every dictionary.';
   return {
-    element: frame('Playing', `${said[0]}, ${said[1]}, ${said[2]}`, stage),
-    stop: () => clearInterval(timer),
+    element: frame('Playing', `${said[0]}, ${said[1]}, ${said[2]} ${lookup}`, box),
+    stop: () => cancelAnimationFrame(frameId),
   };
 }
 

@@ -17,7 +17,9 @@ import app.mizune.boolean
 import app.mizune.dictionary.Definition
 import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.DictionaryLookup
+import app.mizune.dictionary.LineWords
 import app.mizune.dictionary.LookupResult
+import app.mizune.dictionary.PlainWords
 import app.mizune.dictionary.TermEntry
 import app.mizune.jsonOf
 import app.mizune.long
@@ -25,6 +27,7 @@ import app.mizune.number
 import app.mizune.obj
 import app.mizune.parseJson
 import app.mizune.string
+import app.mizune.text
 import app.mizune.subs.SubtitleEncoding
 import app.mizune.subs.SubtitleFiles
 import app.mizune.toJson
@@ -105,8 +108,11 @@ class ExtensionEngine(
 
     private fun handle(message: JsonObject): JsonObject = when (val type = message.string("type")) {
         "hello" -> hello(setup(message))
-        "lookup" -> lookup(message.string("text"), message.int("start"), message.int("length"))
-        "lookupLine" -> lookupLine(message.string("text"))
+        "lookup" -> lookup(message.string("text"), message.int("start"), message.int("length"), simple(message))
+        "lookupLine" -> lookupLine(message.string("text"), simple(message))
+        // the line split into words, each the longest found from where the last ended: the word under
+        // the pointer, over the video, is the one holding the character there
+        "lineWords" -> jsonOf("type" to "lineWords", "words" to split(message.string("text")).ranges.map { listOf(it.first, it.last + 1) })
         "subtitles" -> subtitles(message, setup(message))
         "checkCard" -> checkCard(message, setup(message))
         "addCard" -> addCard(message, setup(message))
@@ -158,22 +164,56 @@ class ExtensionEngine(
      * The word the study panel shows for a new line, as the app picks it: the first of the line's
      * likely places (the first kanji, or the next best) that has an entry.
      */
-    private fun lookupLine(text: String): JsonObject {
-        val positions = DictionaryLookup.defaultLookupPositions(text).take(16)
-        val start = positions.firstOrNull { position -> lookup.lookup(text, position)?.entries?.isNotEmpty() == true }
-        return lookup(text, start ?: positions.firstOrNull() ?: 0, 0)
+    private fun lookupLine(text: String, simple: Simple?): JsonObject {
+        // a name is passed over, as the app's panel does it
+        val start = PlainWords.pick(text) { position -> lookup.lookup(text, position) }.start
+        return lookup(text, start, 0, simple)
     }
 
-    private fun lookup(text: String, start: Int, length: Int): JsonObject {
+    /** What a lookup asks of a simple lookup: the word's meaning in its line, said in [translation]. */
+    private class Simple(val translation: String?)
+
+    private fun simple(message: JsonObject): Simple? =
+        if (message["simple"].boolean() == true) Simple(message["translation"].text()?.ifBlank { null }) else null
+
+    private fun lookup(text: String, start: Int, length: Int, simple: Simple? = null): JsonObject {
         val result = find(text, start, length)
             ?: return jsonOf("type" to "lookup", "start" to start, "matchLength" to 0, "entries" to emptyList<Any>())
         // a native message from the app can be at most 1 MB; long dictionaries can come near that
         var entries = result.entries
         while (true) {
             val reply = jsonOf("type" to "lookup", "start" to start, "matchLength" to result.matchLength, "entries" to entriesJson(result.copy(entries = entries)))
-            if (reply.toString().length < 900_000 || entries.size <= 1) return reply
+            if (reply.toString().length < 900_000 || entries.size <= 1) {
+                val plain = simple?.let { plainJson(result, it, entries) } ?: return reply
+                return JsonObject(reply + ("plain" to plain))
+            }
             entries = entries.dropLast(1)
         }
+    }
+
+    /**
+     * The simple lookup's word in [result] as the extension draws it: which of the [sent] entries it
+     * is, its meaning in its line, a name's readings and the word's marks.
+     */
+    private fun plainJson(result: LookupResult, simple: Simple, sent: List<TermEntry>): JsonObject? {
+        val plain = PlainWords.plainEntry(result, simple.translation, split(result.text)) ?: return null
+        val index = sent.indexOf(plain.entry).takeIf { it >= 0 } ?: return null
+        return jsonOf(
+            "entry" to index,
+            "meaning" to plain.meaning,
+            "inContext" to plain.inContext,
+            "reading" to plain.reading,
+            "marks" to PlainWords.marksOf(plain).map { mapOf("kind" to it.kind.name.lowercase(), "says" to it.says) },
+        )
+    }
+
+    // lines split into words, for each word's meaning not to be matched against what the others say;
+    // an episode's worth kept, as the line's looked up again on every click
+    private val splitLines = LinkedHashMap<String, LineWords>()
+
+    private fun split(text: String): LineWords = splitLines.getOrPut(text) {
+        if (splitLines.size >= SPLIT_LINES_KEPT) splitLines.remove(splitLines.keys.first())
+        PlainWords.lineWords(text) { at -> lookup.lookup(text, at) }
     }
 
     private fun entriesJson(result: LookupResult) = result.entries.map { entry ->
@@ -326,6 +366,7 @@ class ExtensionEngine(
     companion object {
         /** Raised when the messages change in a way an older extension or app can't follow. */
         const val PROTOCOL = 1
+        private const val SPLIT_LINES_KEPT = 1_000
 
         /** Card work waits for Anki and video tools; the app answers lookups beside it. */
         val SLOW = setOf("checkCard", "addCard", "removeCard", "addAudio", "openAnki", "enableCards", "cardLook")

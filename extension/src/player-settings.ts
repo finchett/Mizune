@@ -9,6 +9,7 @@ export interface PlayerSettings {
   lineSize: number;
   peekLanguage: string;
   pauseOnLookup: boolean;
+  simpleLookup: boolean;
   autoPause: boolean;
   copyLines: boolean;
   keys: Record<string, string[]>;
@@ -71,6 +72,7 @@ export function fromHello(hello: Hello): Read {
       lineSize: hello.lineSize,
       peekLanguage: hello.peekLanguage === undefined ? 'en' : hello.peekLanguage ?? '',
       pauseOnLookup: hello.pauseOnLookup,
+      simpleLookup: !!hello.simpleLookup,
       autoPause: hello.autoPause,
       copyLines: !!hello.copyLines,
       keys: { ...DEFAULT_SETTINGS.keys, ...hello.keys },
@@ -82,8 +84,8 @@ export function fromHello(hello: Hello): Read {
 }
 
 export function ownPlayer(settings: Settings): Read {
-  const { themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, autoPause, copyLines, keys } = settings;
-  return { player: { themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, autoPause, copyLines, keys }, colors: {}, error: null, animated: settings.imageAnimated };
+  const { themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, simpleLookup, autoPause, copyLines, keys } = settings;
+  return { player: { themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, simpleLookup: !!simpleLookup, autoPause, copyLines, keys }, colors: {}, error: null, animated: settings.imageAnimated };
 }
 
 /** The settings as the player has them. */

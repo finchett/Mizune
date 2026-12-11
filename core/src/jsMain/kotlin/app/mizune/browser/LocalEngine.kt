@@ -34,7 +34,7 @@ import org.khronos.webgl.Uint8Array
  *
  * The extension's own settings come with each message, as "settings": anki (on or off),
  * ankiUrl, deck, noteType, cardFormats, tags, warnDuplicates and targetLanguage, and what "hello" passes on
- * to the page (lineSize, peekLanguage, pauseOnLookup, autoPause, copyLines, audioPadding, imageHeight, imageAnimated, keys).
+ * to the page (lineSize, peekLanguage, pauseOnLookup, simpleLookup, autoPause, copyLines, audioPadding, imageHeight, imageAnimated, keys).
  */
 @OptIn(ExperimentalJsExport::class)
 @JsExport
@@ -82,7 +82,7 @@ class LocalEngine(db: dynamic) {
             put("version", "browser")
             put("local", true)
             for (key in listOf("lineSize", "audioPadding", "imageHeight")) settings[key].number()?.let { put(key, it) }
-            for (key in listOf("pauseOnLookup", "autoPause", "copyLines", "imageAnimated")) settings[key].boolean()?.let { put(key, it) }
+            for (key in listOf("pauseOnLookup", "simpleLookup", "autoPause", "copyLines", "imageAnimated")) settings[key].boolean()?.let { put(key, it) }
             // empty while peeking's off
             if (settings.containsKey("peekLanguage")) put("peekLanguage", settings.string("peekLanguage").ifEmpty { null })
             settings.obj("keys")?.let { put("keys", it) }

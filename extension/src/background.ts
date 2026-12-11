@@ -135,6 +135,7 @@ function ownSettings(hello: Hello, settings: Settings): Hello {
     lineSize: settings.lineSize,
     peekLanguage: settings.peekLanguage || null,
     pauseOnLookup: settings.pauseOnLookup,
+    simpleLookup: settings.simpleLookup,
     copyLines: settings.copyLines,
     autoPause: settings.autoPause,
     keys: { ...hello.keys, ...settings.keys },

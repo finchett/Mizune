@@ -1,5 +1,8 @@
 package app.mizune.desktop
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -157,6 +160,25 @@ class PaneFacts {
     var pointedRow by mutableStateOf<String?>(null)
     /** The rows the preview's pointed-at key does, for the pane to pick out. */
     var litRows by mutableStateOf<Set<String>>(emptySet())
+    /** The part of the pane the pointer last went into, kept once it's left, for a preview that shows either of two things. */
+    var pointedSection by mutableStateOf<String?>(null)
+}
+
+/** Between a pane's sections. */
+private val SectionGap = 26.dp
+
+/** Tells the preview the pointer's gone into this part of the pane: [section], or null for the pane's main part. */
+@Composable
+private fun Modifier.pointedAs(section: String?): Modifier {
+    val facts = LocalPaneFacts.current
+    return pointerInput(section) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.type == PointerEventType.Enter || event.type == PointerEventType.Move) facts.pointedSection = section
+            }
+        }
+    }
 }
 
 internal val LocalPaneFacts = staticCompositionLocalOf { PaneFacts() }
@@ -294,7 +316,7 @@ fun SettingsBody(
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Column(
             Modifier.widthIn(max = ContentWidth).padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(26.dp),
+            verticalArrangement = Arrangement.spacedBy(SectionGap),
         ) {
             when (pane) {
                 SettingsPane.General -> GeneralPane(app)
@@ -352,54 +374,6 @@ private fun GeneralPane(app: DesktopApp) {
                 SmallButton(if (settings.libraryRoot == null) "Choose…" else "Change…") {
                     chooseFolder(settings.libraryRoot?.let(::File))?.let { settings.updateLibraryRoot(it.path) }
                 }
-            }
-            RowDivider()
-            ToggleRow(
-                "Number the episodes",
-                "Shows each video's place in its folder on its thumbnail",
-                settings.episodeNumbers, settings::updateEpisodeNumbers,
-            )
-            RowDivider()
-            ToggleRow(
-                "Tidy up names",
-                "Hides release tags like [Group] and 1080p, and shows episodes as Episode 1",
-                settings.tidyNames, settings::updateTidyNames,
-            )
-        }
-    }
-    Section("Watching") {
-        Card {
-            ToggleRow(
-                "Continue watching",
-                "Shows the videos you stopped partway at the top of the library",
-                settings.continueWatching, settings::updateContinueWatching,
-            )
-            RowDivider()
-            ToggleRow(
-                "Show progress",
-                "Shows what you've watched in the library",
-                settings.showProgress, settings::updateShowProgress,
-            )
-            // what it shows, set in from it, while it's on
-            if (settings.showProgress) {
-                NestedDivider()
-                NestedToggleRow(
-                    "Checkmarks",
-                    "On watched videos, and on folders once every video in them is watched",
-                    settings.progressChecks, settings::updateProgressChecks,
-                )
-                NestedDivider()
-                NestedToggleRow(
-                    "Video progress",
-                    "A line along the foot of a video's picture, as far as you've got",
-                    settings.videoProgress, settings::updateVideoProgress,
-                )
-                NestedDivider()
-                NestedToggleRow(
-                    "Folder progress",
-                    "A slice for each video along the foot of a folder's picture",
-                    settings.folderProgress, settings::updateFolderProgress,
-                )
             }
         }
     }
@@ -646,6 +620,12 @@ private fun PlaybackPane(app: DesktopApp) {
             RowDivider()
             ToggleRow("Pause when you look up a word", null, settings.pauseOnLookup, settings::updatePauseOnLookup)
             RowDivider()
+            ToggleRow(
+                "Simple lookup",
+                "Shorter entries, and the panel shows the lines around the one playing",
+                settings.simpleLookup, settings::updateSimpleLookup,
+            )
+            RowDivider()
             ToggleRow("Copy each line to the clipboard", null, settings.copyLines, settings::updateCopyLines)
         }
     }
@@ -655,6 +635,7 @@ private fun PlaybackPane(app: DesktopApp) {
 @Composable
 private fun AppearancePane(app: DesktopApp) {
     val settings = app.settings
+    val facts = LocalPaneFacts.current
     Section("Theme") {
         Card {
             ThemePicker(settings, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp))
@@ -668,108 +649,169 @@ private fun AppearancePane(app: DesktopApp) {
             }
         }
     }
-    Section("Video") {
-        Card {
-            ToggleRow(
-                "Fill the video area",
-                "Crops the edges instead of letterboxing",
-                settings.videoFill, settings::updateVideoFill,
-            )
-            RowDivider()
-            ToggleRow("Rounded corners", null, settings.roundedCorners, settings::updateRoundedCorners)
-        }
-    }
-    Section("Shaders") {
-        Card {
-            val preset = settings.anime4kPreset
-            SettingRow("Anime4K", presetDetail(preset)) {
-                Select(
-                    text = preset.label,
-                    options = Anime4K.Preset.entries.map { it.label },
-                    onSelect = { settings.updateAnime4kPreset(Anime4K.Preset.entries[it]) },
+    // the library's look; pointing here, the preview shows the library rather than the player
+    Box(Modifier.pointedAs("Library")) {
+        Section("Library") {
+            Card {
+                ToggleRow(
+                    "Large pictures",
+                    "Shows what you're watching big, across the top of the library and of each show",
+                    settings.largePictures, settings::updateLargePictures,
+                )
+                RowDivider()
+                ToggleRow(
+                    "Continue watching",
+                    "Shows the videos you stopped partway at the top of the library",
+                    settings.continueWatching, settings::updateContinueWatching,
+                )
+                RowDivider()
+                ToggleRow(
+                    "Show progress",
+                    "Shows what you've watched in the library",
+                    settings.showProgress, settings::updateShowProgress,
+                )
+                // what it shows, set in from it, while it's on
+                if (settings.showProgress) {
+                    NestedDivider()
+                    NestedToggleRow(
+                        "Checkmarks",
+                        "On watched videos, and on folders once every video in them is watched",
+                        settings.progressChecks, settings::updateProgressChecks,
+                    )
+                    NestedDivider()
+                    NestedToggleRow(
+                        "Video progress",
+                        "A line along the foot of a video's picture, as far as you've got",
+                        settings.videoProgress, settings::updateVideoProgress,
+                    )
+                    NestedDivider()
+                    NestedToggleRow(
+                        "Folder progress",
+                        "A slice for each video along the foot of a folder's picture",
+                        settings.folderProgress, settings::updateFolderProgress,
+                    )
+                }
+                RowDivider()
+                ToggleRow(
+                    "Tidy up names",
+                    "Hides release tags like [Group] and 1080p, and shows episodes as Episode 1",
+                    settings.tidyNames, settings::updateTidyNames,
+                )
+                RowDivider()
+                ToggleRow(
+                    "Number the episodes",
+                    "Shows each video's place in its folder on its thumbnail",
+                    settings.episodeNumbers, settings::updateEpisodeNumbers,
                 )
             }
-            RowDivider()
-            // the modes start folded away
-            var advanced by remember { mutableStateOf(false) }
-            Box(Modifier.clickable { advanced = !advanced }.pointerHoverIcon(PointerIcon.Hand)) {
-                SettingRow("Advanced") {
-                    Text(if (advanced) "▾" else "▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    // the rest is the player's
+    Column(Modifier.pointedAs(null), verticalArrangement = Arrangement.spacedBy(SectionGap)) {
+        Section("Video") {
+            Card {
+                ToggleRow(
+                    "Fill the video area",
+                    "Crops the edges instead of letterboxing",
+                    settings.videoFill, settings::updateVideoFill,
+                )
+                RowDivider()
+                ToggleRow("Rounded corners", null, settings.roundedCorners, settings::updateRoundedCorners)
+            }
+        }
+        Section("Shaders") {
+            Card {
+                val preset = settings.anime4kPreset
+                SettingRow("Anime4K", presetDetail(preset)) {
+                    Select(
+                        text = preset.label,
+                        options = Anime4K.Preset.entries.map { it.label },
+                        onSelect = { settings.updateAnime4kPreset(Anime4K.Preset.entries[it]) },
+                    )
+                }
+                RowDivider()
+                // the modes start folded away
+                var advanced by remember { mutableStateOf(false) }
+                Box(Modifier.clickable { advanced = !advanced }.pointerHoverIcon(PointerIcon.Hand)) {
+                    SettingRow("Advanced") {
+                        Text(if (advanced) "▾" else "▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (advanced) {
+                    RowDivider()
+                    val mode = settings.anime4kMode
+                    SettingRow("Mode", mode?.detail ?: "A, B or C, from each video's resolution") {
+                        Select(
+                            text = mode?.label ?: "By video",
+                            options = listOf("By video") + Anime4K.Mode.entries.map { it.label },
+                            onSelect = { settings.updateAnime4kMode(Anime4K.Mode.entries.getOrNull(it - 1)) },
+                        )
+                    }
                 }
             }
-            if (advanced) {
-                RowDivider()
-                val mode = settings.anime4kMode
-                SettingRow("Mode", mode?.detail ?: "A, B or C, from each video's resolution") {
-                    Select(
-                        text = mode?.label ?: "By video",
-                        options = listOf("By video") + Anime4K.Mode.entries.map { it.label },
-                        onSelect = { settings.updateAnime4kMode(Anime4K.Mode.entries.getOrNull(it - 1)) },
+        }
+        Section("Subtitles") {
+            Card {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text("Size", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(80.dp))
+                    Text("A", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val scheme = MaterialTheme.colorScheme
+                    val colors = SliderDefaults.colors(
+                        activeTrackColor = scheme.primary,
+                        inactiveTrackColor = scheme.onSurfaceVariant.copy(alpha = 0.25f),
+                    )
+                    Slider(
+                        value = settings.subtitleSize,
+                        onValueChange = settings::updateSubtitleSize,
+                        valueRange = 18f..56f,
+                        colors = colors,
+                        // a plain bar and a round handle, not Material's tall pill and end dot
+                        thumb = { Box(Modifier.size(15.dp).clip(CircleShape).background(scheme.primary)) },
+                        track = { state ->
+                            SliderDefaults.Track(
+                                sliderState = state,
+                                colors = colors,
+                                drawStopIndicator = null,
+                                thumbTrackGapSize = 0.dp,
+                                modifier = Modifier.height(4.dp),
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("A", fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "${settings.subtitleSize.toInt()} pt",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.width(44.dp),
+                    )
+                }
+                // the size as it will look over a video, rather than as a number, unless the preview's
+                // beside the pane, showing it in the player
+                if (!LocalPreviewBeside.current) Box(
+                    Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp).fillMaxWidth().height(96.dp)
+                        .clip(RoundedCornerShape(7.dp)).background(Color(0xFF16181C))
+                        .border(1.dp, MaterialTheme.colorScheme.hairline, RoundedCornerShape(7.dp)),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Text(
+                        "今日はいい天気ですね",
+                        color = Color.White,
+                        fontSize = settings.subtitleSize.sp,
+                        lineHeight = (settings.subtitleSize * 1.2f).sp,
+                        maxLines = 1,
+                        modifier = Modifier.padding(bottom = 14.dp),
                     )
                 }
             }
         }
     }
-    Section("Subtitles") {
-        Card {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Text("Size", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(80.dp))
-                Text("A", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val scheme = MaterialTheme.colorScheme
-                val colors = SliderDefaults.colors(
-                    activeTrackColor = scheme.primary,
-                    inactiveTrackColor = scheme.onSurfaceVariant.copy(alpha = 0.25f),
-                )
-                Slider(
-                    value = settings.subtitleSize,
-                    onValueChange = settings::updateSubtitleSize,
-                    valueRange = 18f..56f,
-                    colors = colors,
-                    // a plain bar and a round handle, not Material's tall pill and end dot
-                    thumb = { Box(Modifier.size(15.dp).clip(CircleShape).background(scheme.primary)) },
-                    track = { state ->
-                        SliderDefaults.Track(
-                            sliderState = state,
-                            colors = colors,
-                            drawStopIndicator = null,
-                            thumbTrackGapSize = 0.dp,
-                            modifier = Modifier.height(4.dp),
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                Text("A", fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    "${settings.subtitleSize.toInt()} pt",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.width(44.dp),
-                )
-            }
-            // the size as it will look over a video, rather than as a number, unless the preview's
-            // beside the pane, showing it in the player
-            if (!LocalPreviewBeside.current) Box(
-                Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp).fillMaxWidth().height(96.dp)
-                    .clip(RoundedCornerShape(7.dp)).background(Color(0xFF16181C))
-                    .border(1.dp, MaterialTheme.colorScheme.hairline, RoundedCornerShape(7.dp)),
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                Text(
-                    "今日はいい天気ですね",
-                    color = Color.White,
-                    fontSize = settings.subtitleSize.sp,
-                    lineHeight = (settings.subtitleSize * 1.2f).sp,
-                    maxLines = 1,
-                    modifier = Modifier.padding(bottom = 14.dp),
-                )
-            }
-        }
-    }
+    DisposableEffect(Unit) { onDispose { facts.pointedSection = null } }
 }
 
 /** What AnkiConnect reported: the collection's note types and decks. */

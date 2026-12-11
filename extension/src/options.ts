@@ -654,6 +654,7 @@ function playback(): Child[] {
     section('Playback', sharedNote(), card(
       toggleRow('Stop at the end of each line', 'Pauses after every subtitle so you can read it', player.autoPause, (on) => changePlayer({ autoPause: on })),
       toggleRow('Pause when you look up a word', null, player.pauseOnLookup, (on) => changePlayer({ pauseOnLookup: on })),
+      toggleRow('Simple lookup', 'Shorter entries, and the panel shows the lines around the one playing', player.simpleLookup, (on) => changePlayer({ simpleLookup: on })),
       toggleRow('Copy each line to the clipboard', null, player.copyLines, (on) => changePlayer({ copyLines: on })),
     )),
   ];
