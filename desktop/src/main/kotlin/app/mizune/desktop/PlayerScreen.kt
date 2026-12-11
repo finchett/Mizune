@@ -3,6 +3,12 @@
 package app.mizune.desktop
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -84,6 +90,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -134,6 +141,7 @@ import app.mizune.ui.FullscreenIcon
 import app.mizune.ui.FrameIcon
 import app.mizune.ui.FillIcon
 import app.mizune.ui.PanelIcon
+import app.mizune.ui.LookupLayoutIcon
 import app.mizune.ui.QuietArea
 import app.mizune.ui.Scrubber
 import app.mizune.ui.LineSkipIcon
@@ -144,7 +152,6 @@ import app.mizune.ui.VolumeIcon
 import app.mizune.subs.translationFor
 import app.mizune.ui.ActiveLookup
 import app.mizune.ui.AnkiStatusText
-import app.mizune.ui.CardButton
 import app.mizune.ui.DictionaryPanel
 import app.mizune.ui.TappableText
 import kotlinx.coroutines.Dispatchers
@@ -395,13 +402,14 @@ fun PlayerScreen(
     val cardButton: (@Composable (TermEntry) -> Unit)? = if (settings.ankiEnabled) {
         { entry ->
             val word = minedWord(entry)
-            CardButton(
+            // one for each word, so another's comes as it is rather than turning into it
+            key(entry.expression, entry.reading) { SaveWordDot(
                 added = word != null && app.anki.isAdded(word),
                 enabled = word != null,
                 onAdd = { addCard(entry) },
                 onRemove = { word?.let(app.anki::remove) },
-                modifier = Modifier.padding(start = 8.dp, bottom = 6.dp).pointerHoverIcon(PointerIcon.Hand),
-            )
+                modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
+            ) }
         }
     } else null
     DuplicateCardDialog(app)
@@ -411,13 +419,13 @@ fun PlayerScreen(
     val saveButton: (@Composable (TermEntry) -> Unit)? = if (settings.ankiEnabled) {
         { entry ->
             val word = minedWord(entry)
-            SaveWordButton(
+            key(entry.expression, entry.reading) { SaveWordButton(
                 added = word != null && app.anki.isAdded(word),
                 enabled = word != null,
                 key = settings.keyMap.label(PlayerAction.AddCard),
                 onAdd = { addCard(entry) },
                 onRemove = { word?.let(app.anki::remove) },
-            )
+            ) }
         }
     } else null
     fun translationOf(at: ActiveLookup): String? {
@@ -425,7 +433,7 @@ fun PlayerScreen(
         return session.secondary.value?.translationFor(cue.start, cue.end)
     }
     val simpleEntry: @Composable (ActiveLookup, Modifier) -> Unit = { at, modifier ->
-        SimpleEntry(at, translationOf(at), splitLines[at.text], hasDictionaries, setupStatus, saveButton, cardButton, modifier)
+        SimpleEntry(at, translationOf(at), splitLines[at.text], hasDictionaries, setupStatus, saveButton, modifier = modifier)
     }
 
     // with the panel put away, a word under the pointer in the line over the video opens its entries
@@ -434,7 +442,15 @@ fun PlayerScreen(
     val panelHidden = settings.panelHidden
     var popupOpen by remember { mutableStateOf(false) }
     var resumeAfterPopup by remember { mutableStateOf(false) }
-    LaunchedEffect(lineIndex, panelHidden, simple) {
+    LaunchedEffect(lineIndex, panelHidden) {
+        popupOpen = false
+        resumeAfterPopup = false
+    }
+    // switching between simple lookup and the traditional one: over the video, the entries open stay
+    // open, now as the other has them; in the panel, the traditional lookup has none open over the
+    // video, so a click on it plays and pauses again
+    LaunchedEffect(simple) {
+        if (panelHidden) return@LaunchedEffect
         popupOpen = false
         resumeAfterPopup = false
     }
@@ -554,7 +570,7 @@ fun PlayerScreen(
                         cardButton = cardButton,
                         // simple lookup: the lines around the one playing, entries opening under theirs
                         transcript = if (simple) {
-                            { modifier ->
+                            { modifier, parting, spot ->
                                 Transcript(
                                     app, session, keys, subtitleStatus, lookup, ahead, open = popupOpen,
                                     onLookup = { line, text, start -> openPopup(); startLookup(line, text, start) },
@@ -563,6 +579,8 @@ fun PlayerScreen(
                                     onPlay = { line, text, start -> playFrom(line, text, start) },
                                     entry = { at, modifier -> simpleEntry(at, modifier.fillMaxWidth()) },
                                     modifier = modifier,
+                                    parting = parting,
+                                    spot = spot,
                                 )
                             }
                         } else null,
@@ -1089,8 +1107,11 @@ private fun StudyPanel(
     onLookup: (Int, String, Int) -> Unit,
     onSelect: (Int, String, Int, Int) -> Unit,
     cardButton: (@Composable (TermEntry) -> Unit)?,
-    /** In place of the line and its lookup, for simple lookup. */
-    transcript: (@Composable (Modifier) -> Unit)?,
+    /**
+     * In place of the line and its lookup, for simple lookup: told how far it's given way to them (see
+     * Transcript's parting), and where to say its card is.
+     */
+    transcript: (@Composable (Modifier, () -> Float, CardSpot) -> Unit)?,
     modifier: Modifier,
 ) {
     val primary by session.primary.collectAsState()
@@ -1103,48 +1124,62 @@ private fun StudyPanel(
     Surface(modifier, color = MaterialTheme.colorScheme.surface) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val maxLineHeight = maxHeight * 0.4f
+            // the simple lookup's transcript, or the traditional lookup: the line, and every entry under it.
+            // Switching (Full lookup, and Simple lookup back) grows the lookup out of the card, the
+            // transcript's lines parting for it, and shrinks it back in; the last transcript is kept for that
+            var lastTranscript by remember { mutableStateOf(transcript) }
+            if (transcript != null) lastTranscript = transcript
+            val grown = remember { Animatable(if (transcript != null) 0f else 1f) }
+            LaunchedEffect(transcript != null) {
+                grown.animateTo(if (transcript != null) 0f else 1f, tween(GROW_MS, easing = FastOutSlowInEasing))
+            }
+            val spot = remember { CardSpot() }
+            // each while it shows at all, from the moment the switch is made
+            val transcriptShows by remember { derivedStateOf { grown.value < 1f } }
+            val lookupShows by remember { derivedStateOf { grown.value > 0f } }
             Column(Modifier.fillMaxSize()) {
                 PanelHeader(app, session, note, onBack)
-                if (transcript != null) {
-                    transcript(Modifier.weight(1f).fillMaxWidth())
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    PanelFooter(app, session)
-                    return@Column
-                }
-                CurrentLine(
-                    track = primary,
-                    secondary = secondary,
-                    lineIndex = lineIndex,
-                    lineActive = lineActive,
-                    linesRead = linesRead,
-                    status = status,
-                    lookup = lookup,
-                    textSize = app.settings.subtitleSize,
-                    peeking = keys.peeking || mouseHold,
-                    peekOff = app.settings.peekLanguage == null,
-                    onHold = { mouseHold = it },
-                    onCharTap = onLookup,
-                    onSelect = onSelect,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = maxLineHeight),
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (lookup != null) {
-                        DictionaryPanel(
-                            lookup = lookup,
-                            hasDictionaries = hasDictionaries,
-                            setupStatus = setupStatus,
-                            noDictionariesMessage = "No dictionaries yet. Import a Yomitan dictionary under Settings.",
-                            nothingFoundMessage = "Nothing to look up here. Click or drag across a word to try another spot.",
-                            entryAction = cardButton,
-                        )
-                    } else if (setupStatus != null) {
-                        Text(
-                            setupStatus,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        )
+                    if (transcript != null || transcriptShows) lastTranscript?.invoke(Modifier.fillMaxSize(), { grown.value }, spot)
+                    if (transcript == null || lookupShows) GrownFromCard({ grown.value }, spot) {
+                        Column(Modifier.fillMaxSize()) {
+                            CurrentLine(
+                                track = primary,
+                                secondary = secondary,
+                                lineIndex = lineIndex,
+                                lineActive = lineActive,
+                                linesRead = linesRead,
+                                status = status,
+                                lookup = lookup,
+                                textSize = app.settings.subtitleSize,
+                                peeking = keys.peeking || mouseHold,
+                                peekOff = app.settings.peekLanguage == null,
+                                onHold = { mouseHold = it },
+                                onCharTap = onLookup,
+                                onSelect = onSelect,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = maxLineHeight),
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                if (lookup != null) {
+                                    DictionaryPanel(
+                                        lookup = lookup,
+                                        hasDictionaries = hasDictionaries,
+                                        setupStatus = setupStatus,
+                                        noDictionariesMessage = "No dictionaries yet. Import a Yomitan dictionary under Settings.",
+                                        nothingFoundMessage = "Nothing to look up here. Click or drag across a word to try another spot.",
+                                        entryAction = cardButton,
+                                    )
+                                } else if (setupStatus != null) {
+                                    Text(
+                                        setupStatus,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1450,14 +1485,50 @@ private fun lineStop(app: DesktopApp, session: PlayerSession): LineStop {
     }
 }
 
-/** Under the panel: the line buttons and the stop-at-end button. */
+/** Under the panel: the line buttons and the stop-at-end button, and at the end the switch to the full lookup. */
 @Composable
 private fun PanelFooter(app: DesktopApp, session: PlayerSession) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         LineButtons(app, session)
         LineStopButton(app, session)
+        Spacer(Modifier.weight(1f))
+        FullLookupButton(app)
     }
 }
+
+/**
+ * The switch between simple lookup and the traditional one, the full lookup. Its picture is the
+ * layout in view, a card between lines or the full entry, and grows from one to the other as the
+ * switch is made; on, in the theme's colour, while the full lookup is up. It sticks, as Settings'
+ * Simple lookup does.
+ */
+@Composable
+internal fun FullLookupButton(
+    app: DesktopApp,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    hoverColor: Color = MaterialTheme.colorScheme.onSurface,
+    accent: Color = MaterialTheme.colorScheme.primary,
+) {
+    val full = !app.settings.simpleLookup
+    val hint = if (full) "Back to simple lookup" else "Full lookup"
+    val layout by animateFloatAsState(if (full) 1f else 0f, tween(GROW_MS, easing = FastOutSlowInEasing), label = "lookupLayout")
+    Hint(hint, null) {
+        IconAction(
+            { app.settings.updateSimpleLookup(full) },
+            modifier = Modifier
+                .background(accent.copy(alpha = 0.16f * layout), RoundedCornerShape(6.dp))
+                .semantics { contentDescription = hint },
+            color = lerp(color, accent, layout),
+            hoverColor = lerp(hoverColor, accent, layout),
+        ) { LookupLayoutIcon(it, layout) }
+    }
+}
+
+/** Over the video, between simple lookup's entry and the traditional lookup's: the box's change of size. */
+private const val POPUP_SWITCH_MS = 300
+
+/** Between simple lookup and the traditional one: how long the lookup takes to grow out of the card, or back in. */
+private const val GROW_MS = 420
 
 /**
  * Back a line, replay it, on a line. Back and on keep to what the stop button says, so they never
@@ -1647,9 +1718,15 @@ private fun BoxScope.LineOverVideo(
             // only once there's something to show: a question mark or a name has no entry, and a box
             // over the video saying so, or an empty one while it looks, is just in the way
             val worth = lookup != null && (!hasDictionaries || lookup.result?.entries?.isNotEmpty() == true)
-            if (worth && simpleEntry != null) {
+            // the short entry kept, for fading it out
+            var lastSimpleEntry by remember { mutableStateOf(simpleEntry) }
+            if (simpleEntry != null) lastSimpleEntry = simpleEntry
+            // switching between simple lookup and the full one, the box keeps its width and goes to the
+            // other's height, from the bottom, its line, up, as one fades into the other; so the switch,
+            // in its corner, stays where it is
+            if (worth) {
                 Box(
-                    Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                    Modifier.widthIn(max = 460.dp).fillMaxWidth()
                         .onPointerEvent(PointerEventType.Enter) { overLookup = true }
                         .onPointerEvent(PointerEventType.Exit) { overLookup = false }
                         .padding(bottom = 12.dp),
@@ -1658,35 +1735,44 @@ private fun BoxScope.LineOverVideo(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 8.dp,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = lookupHeight)
-                            .pointerInput(Unit) { detectTapGestures {} },
-                    ) {
-                        simpleEntry(lookup, Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp))
-                    }
-                }
-            } else if (worth) {
-                Box(
-                    Modifier.widthIn(max = 460.dp).fillMaxWidth()
-                        .onPointerEvent(PointerEventType.Enter) { overLookup = true }
-                        .onPointerEvent(PointerEventType.Exit) { overLookup = false }
-                        .padding(bottom = 12.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 8.dp,
-                        modifier = Modifier.fillMaxWidth().height(lookupHeight)
+                        modifier = Modifier.fillMaxWidth()
                             // clicks inside stay inside, rather than reaching the video and closing it
                             .pointerInput(Unit) { detectTapGestures {} },
                     ) {
-                        DictionaryPanel(
-                            lookup = lookup,
-                            hasDictionaries = hasDictionaries,
-                            setupStatus = setupStatus,
-                            noDictionariesMessage = "No dictionaries yet. Import a Yomitan dictionary under Settings.",
-                            nothingFoundMessage = "Nothing to look up here. Point at another word to try another spot.",
-                            entryAction = cardButton,
-                        )
+                        Box(Modifier.fillMaxWidth()) {
+                            AnimatedContent(
+                                simpleEntry != null,
+                                transitionSpec = {
+                                    (fadeIn(tween(POPUP_SWITCH_MS / 2, delayMillis = POPUP_SWITCH_MS / 2)) togetherWith fadeOut(tween(POPUP_SWITCH_MS / 2)))
+                                        .using(SizeTransform(clip = true) { _, _ -> tween(POPUP_SWITCH_MS, easing = FastOutSlowInEasing) })
+                                },
+                                contentAlignment = Alignment.BottomCenter,
+                                label = "popupLookup",
+                            ) { simple ->
+                                val shown = lastSimpleEntry.takeIf { simple }
+                                if (shown != null) {
+                                    shown(lookup, Modifier.heightIn(max = lookupHeight).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp))
+                                } else {
+                                    Box(Modifier.fillMaxWidth().height(lookupHeight)) {
+                                        DictionaryPanel(
+                                            lookup = lookup,
+                                            hasDictionaries = hasDictionaries,
+                                            setupStatus = setupStatus,
+                                            noDictionariesMessage = "No dictionaries yet. Import a Yomitan dictionary under Settings.",
+                                            nothingFoundMessage = "Nothing to look up here. Point at another word to try another spot.",
+                                            entryAction = cardButton,
+                                        )
+                                    }
+                                }
+                            }
+                            // the switch, one for both, pinned to the corner, so it goes with it as the box
+                            // changes size: as far in from the bottom as the end, which puts it level with
+                            // Save word; backed with the box's colour, for entries going under it
+                            Box(
+                                Modifier.align(Alignment.BottomEnd).padding(20.dp)
+                                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp)),
+                            ) { FullLookupButton(app) }
+                        }
                     }
                 }
             }

@@ -1,5 +1,21 @@
 package app.mizune.desktop
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -27,6 +43,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,6 +88,15 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
@@ -88,7 +114,6 @@ import app.mizune.dictionary.SenseMatch
 import app.mizune.dictionary.TermEntry
 import app.mizune.subs.translationFor
 import app.mizune.ui.ActiveLookup
-import app.mizune.ui.DictionaryEntries
 import app.mizune.ui.Glossary
 import app.mizune.ui.TappableText
 import kotlin.math.abs
@@ -123,7 +148,7 @@ private const val GLOSSES = 3
 /** How many kinds of name a name's entry says it is, as "Surname or place name". */
 private const val NAME_KINDS = 2
 
-/** A note on a meaning, as "(usu. of unfavourable incidents)": the full entry under More has it. Short ones, as "(fire)", stay. */
+/** A note on a meaning, as "(usu. of unfavourable incidents)": the full lookup has it. Short ones, as "(fire)", stay. */
 private val NOTE = Regex("\\s*\\([^)]{13,}\\)")
 
 /** The ", ..." of a word that starts a sentence, as それでは's "well, ...": just "well" on the card. */
@@ -265,7 +290,7 @@ private fun senseRows(entry: TermEntry): List<Pair<Definition, List<String>>> {
 
 /**
  * A word as someone outside the deep end wants it: its reading, the word, the meaning its line uses,
- * Save word and More. More opens every entry in full, as the study panel has them.
+ * and Save word.
  */
 @Composable
 internal fun SimpleEntry(
@@ -277,14 +302,11 @@ internal fun SimpleEntry(
     setupStatus: String?,
     /** Save word for the entry shown, if Anki is set up. */
     saveButton: (@Composable (TermEntry) -> Unit)?,
-    /** At the end of each full entry's headword under More. */
-    entryAction: (@Composable (TermEntry) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val result = lookup.result
     val plain = remember(result, translation, words) { result?.let { plainEntry(it, translation, words) } }
-    var more by remember(lookup.text, lookup.start) { mutableStateOf(false) }
     // given more height than it needs, the room goes between the meanings and the buttons
     // in the transcript's card, the word and its meanings fade from line to line; the buttons,
     // in the same place on every line, stay
@@ -314,7 +336,7 @@ internal fun SimpleEntry(
                         if (marks.isNotEmpty()) WordMarks(marks, Modifier.padding(start = 12.dp))
                     }
                     Text(entry.expression, style = MaterialTheme.typography.headlineMedium, color = scheme.onSurface)
-                    // in the transcript's card, at most [MEANING_ROWS] rows, so the card keeps its size; More has the rest
+                    // in the transcript's card, at most [MEANING_ROWS] rows, so the card keeps its size; the full lookup has the rest
                     Text(
                         plain.meaning, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface,
                         maxLines = if (LocalShortMeaning.current) MEANING_ROWS else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
@@ -324,11 +346,6 @@ internal fun SimpleEntry(
                 Column(still().then(covering())) {
                     Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         saveButton?.invoke(entry)
-                        TextAction(if (more) "Less" else "More", onClick = { more = !more })
-                    }
-                    if (more) {
-                        HorizontalDivider(Modifier.padding(top = 14.dp), color = scheme.outlineVariant)
-                        DictionaryEntries(result.entries, entryAction)
                     }
                 }
             }
@@ -338,14 +355,13 @@ internal fun SimpleEntry(
 
 /**
  * Its children one under another, any height it's given beyond theirs put before the last, which
- * glides to its new place when that changes, as when More opens under the buttons.
+ * glides to its new place when that changes.
  */
 @Composable
 private fun BottomGlides(modifier: Modifier, content: @Composable () -> Unit) {
     // in the transcript's card, the line held's ride its bottom edge as the card eases to its height,
-    // so they go with it rather than jumping, until More opens or closes under them
+    // so they go with it rather than jumping
     val card = LocalCardPart.current?.takeIf { it.held }?.size
-    val riding = remember { object { var on = true; var lastHeight = -1 } }
     // where the last child goes, as laid out, and where it is on its way there
     var target by remember { mutableIntStateOf(-1) }
     val at = remember { Animatable(0f) }
@@ -371,14 +387,10 @@ private fun BottomGlides(modifier: Modifier, content: @Composable () -> Unit) {
             var y = 0
             placeables.dropLast(1).forEach { it.place(0, y); y += it.height }
             if (card != null && last != null && placeables.size > 1) {
-                if (riding.lastHeight >= 0 && last.height != riding.lastHeight) riding.on = false
-                riding.lastHeight = last.height
                 // over what's above them if they must, on their way down a taller line's card: covered, they
                 // are its bottom
-                if (riding.on) {
-                    last.place(0, lastAt + if (card.goal >= 0) (card.shown.value - card.goal).roundToInt() else 0)
-                    return@layout
-                }
+                last.place(0, lastAt + if (card.placed && card.goal >= 0) (card.shown.value - card.goal).roundToInt() else 0)
+                return@layout
             }
             // a first or only child goes straight where it belongs
             val glide = if (placeables.size > 1 && placed) at.value.roundToInt().coerceAtLeast(above) else lastAt
@@ -392,45 +404,189 @@ private fun Note(text: String) {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 }
 
-/** Save word: makes an Anki card of the word in its line, with [key] beside it; once saved, takes it out again. */
+/** How long Save word takes to become Saved, and back. */
+private const val SAVE_MS = 420
+
+/**
+ * How far Save word has gone to Saved, 0 to 1, as the card goes into Anki or comes out, and the
+ * little lift it gives once it's in. Remembered for the word, so another word's comes as it is.
+ */
+@Composable
+private fun savedMotion(added: Boolean): Pair<State<Float>, Animatable<Float, *>> {
+    val saved = animateFloatAsState(if (added) 1f else 0f, tween(SAVE_MS, easing = FastOutSlowInEasing), label = "saved")
+    val lift = remember { Animatable(1f) }
+    var was by remember { mutableStateOf(added) }
+    LaunchedEffect(added) {
+        if (added == was) return@LaunchedEffect
+        was = added
+        if (added) {
+            lift.animateTo(1.02f, tween(120, delayMillis = SAVE_MS * 2 / 3, easing = FastOutSlowInEasing))
+            lift.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+        }
+    }
+    return saved to lift
+}
+
+/**
+ * Save word's mark, a + that bends into a ✓ as [saved] goes from 0 to 1: its across stroke becomes
+ * the tick's short one, its upright the long one.
+ */
+private fun DrawScope.saveMark(saved: Float, color: Color, arm: Float, stroke: Float) {
+    fun at(x: Float, y: Float, tx: Float, ty: Float) =
+        Offset(center.x + arm * (x + (tx - x) * saved), center.y + arm * (y + (ty - y) * saved))
+    val path = Path().apply {
+        moveTo(at(-1f, 0f, -1f, 0.05f))
+        lineTo(at(1f, 0f, -0.3f, 0.7f))
+        moveTo(at(0f, -1f, 1f, -0.6f))
+        lineTo(at(0f, 1f, -0.3f, 0.7f))
+    }
+    drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+private fun Path.moveTo(at: Offset) = moveTo(at.x, at.y)
+private fun Path.lineTo(at: Offset) = lineTo(at.x, at.y)
+
+/**
+ * Save word: makes an Anki card of the word in its line, with [key] beside it; once saved, takes it
+ * out again. Saving, the + bends into a ✓, the tint spreads out from it over the pill, Save word
+ * rolls up into Saved as the key tucks away, and it gives a little lift; taking it out goes back.
+ * Pressed, it gives.
+ */
 @Composable
 internal fun SaveWordButton(added: Boolean, enabled: Boolean, key: String?, onAdd: () -> Unit, onRemove: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(50)
-    val ink = when {
-        !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
-        added -> scheme.primary
-        else -> scheme.onSurface
-    }
+    val (savedState, lift) = savedMotion(added)
+    val saved by savedState
+    val give by animateFloatAsState(if (pressed && enabled) 0.96f else 1f, spring(stiffness = Spring.StiffnessHigh), label = "give")
+    val ink = if (!enabled) scheme.onSurfaceVariant.copy(alpha = 0.5f) else lerp(scheme.onSurface, scheme.primary, saved)
+    val tint = scheme.primary.copy(alpha = 0.14f)
+    val hoverTint = scheme.onSurface.copy(alpha = 0.06f)
+    val outline = scheme.outlineVariant
+    val density = LocalDensity.current
+    val markAt = with(density) { (MARK_START + MARK_SIZE / 2).toPx() }
     Row(
-        Modifier.clip(shape)
-            .background(
-                when {
-                    added -> scheme.primary.copy(alpha = 0.14f)
-                    hovered && enabled -> scheme.onSurface.copy(alpha = 0.06f)
-                    else -> Color.Transparent
-                },
-            )
-            .border(1.dp, if (added) Color.Transparent else scheme.outlineVariant, shape)
+        Modifier
+            .graphicsLayer { scaleX = lift.value * give; scaleY = lift.value * give }
+            .height(IntrinsicSize.Min)
+            .clip(shape)
+            .drawBehind {
+                if (hovered && enabled) drawRect(hoverTint.copy(alpha = hoverTint.alpha * (1f - saved)))
+                // the tint, from the mark out to the pill's far end
+                if (saved > 0f) {
+                    val reach = kotlin.math.hypot(size.width - markAt, size.height / 2)
+                    drawCircle(tint, radius = reach * saved, center = Offset(markAt, size.height / 2))
+                }
+            }
+            .border(1.dp, outline.copy(alpha = outline.alpha * (1f - saved)), shape)
             .hoverable(interaction, enabled)
             .clickable(interaction, indication = null, enabled = enabled, onClick = if (added) onRemove else onAdd)
             .pointerHoverIcon(PointerIcon.Hand)
-            .padding(start = 12.dp, end = if (key != null && !added) 6.dp else 14.dp, top = 6.dp, bottom = 6.dp),
+            .semantics { contentDescription = if (added) "Saved; take it out of Anki" else "Save word" }
+            .padding(start = MARK_START, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(if (added) "✓  Saved" else "+  Save word", style = MaterialTheme.typography.labelLarge, color = ink)
-        if (key != null && !added) {
-            Text(
-                key,
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(scheme.onSurface.copy(alpha = 0.07f))
-                    .padding(horizontal = 6.dp, vertical = 1.dp),
-            )
+        Canvas(Modifier.size(MARK_SIZE)) {
+            saveMark(saved, ink, size.minDimension * 0.42f, 1.6.dp.toPx())
         }
+        Spacer(Modifier.width(8.dp))
+        // Save word, rolling up and away as Saved comes up from under it; as wide as the one more shown
+        val style = MaterialTheme.typography.labelLarge
+        val faded = if (!enabled) ink else scheme.onSurface
+        Layout(
+            content = {
+                Text("Save word", style = style, color = faded, maxLines = 1)
+                Text("Saved", style = style, color = if (!enabled) ink else scheme.primary, maxLines = 1)
+            },
+            // cut off above and below, as they roll, but never at the end, while it narrows or widens
+            modifier = Modifier.drawWithContent { clipRect(left = -size.width, right = size.width * 2) { this@drawWithContent.drawContent() } },
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0)
+            val save = measurables[0].measure(loose)
+            val done = measurables[1].measure(loose)
+            val width = (save.width + (done.width - save.width) * saved).roundToInt()
+            val height = maxOf(save.height, done.height)
+            layout(width, height) {
+                save.placeWithLayer(0, 0) {
+                    translationY = -height * 0.7f * saved
+                    alpha = (1f - saved / 0.6f).coerceIn(0f, 1f)
+                }
+                done.placeWithLayer(0, 0) {
+                    translationY = height * 0.7f * (1f - saved)
+                    alpha = ((saved - 0.4f) / 0.6f).coerceIn(0f, 1f)
+                }
+            }
+        }
+        // the key, tucking away as it's saved; without one, the room it would have left
+        val tucked = if (key == null) 0f else 1f - saved
+        if (key != null) {
+            Row(
+                Modifier.fillMaxHeight().clipToBounds().layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    layout((placeable.width * tucked).roundToInt(), placeable.height) {
+                        placeable.placeWithLayer(0, 0) { alpha = tucked }
+                    }
+                },
+            ) {
+                Spacer(Modifier.width(8.dp))
+                // a pill in the pill: as far from its top, bottom and end as they are from each other,
+                // and round by as much less; never narrower than it's tall, so a single key is a circle
+                Box(
+                    Modifier.fillMaxHeight()
+                        .layout { measurable, constraints ->
+                            val tall = if (constraints.hasBoundedHeight) constraints.maxHeight else 0
+                            val placeable = measurable.measure(constraints.copy(minWidth = tall.coerceIn(constraints.minWidth, constraints.maxWidth)))
+                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                        }
+                        .clip(RoundedCornerShape(50))
+                        .background(scheme.onSurface.copy(alpha = 0.07f))
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(key, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp * (1f - tucked)))
+    }
+}
+
+private val MARK_START = 12.dp
+private val MARK_SIZE = 12.dp
+
+/**
+ * Save word as the traditional lookup has it, one to an entry: [SaveWordButton] without its words, a
+ * round + in the same outline, bending into the same ✓ as the same tint fills it once saved.
+ */
+@Composable
+internal fun SaveWordDot(added: Boolean, enabled: Boolean, onAdd: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val (savedState, lift) = savedMotion(added)
+    val saved by savedState
+    val give by animateFloatAsState(if (pressed && enabled) 0.92f else 1f, spring(stiffness = Spring.StiffnessHigh), label = "give")
+    val ink = if (!enabled) scheme.onSurfaceVariant.copy(alpha = 0.5f) else lerp(scheme.onSurface, scheme.primary, saved)
+    val tint = scheme.primary.copy(alpha = 0.14f)
+    val hoverTint = scheme.onSurface.copy(alpha = 0.06f)
+    val outline = scheme.outlineVariant
+    Canvas(
+        modifier.size(22.dp)
+            .graphicsLayer { scaleX = lift.value * give; scaleY = lift.value * give }
+            .clip(CircleShape)
+            .border(1.dp, outline.copy(alpha = outline.alpha * (1f - saved)), CircleShape)
+            .hoverable(interaction, enabled)
+            .clickable(interaction, indication = null, enabled = enabled, onClick = if (added) onRemove else onAdd)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .semantics { contentDescription = if (added) "Saved; take it out of Anki" else "Save word" },
+    ) {
+        if (hovered && enabled) drawCircle(hoverTint.copy(alpha = hoverTint.alpha * (1f - saved)))
+        if (saved > 0f) drawCircle(tint, radius = size.minDimension / 2 * saved)
+        saveMark(saved, ink, size.minDimension * 0.2f, 1.4.dp.toPx())
     }
 }
 
@@ -461,6 +617,13 @@ internal fun Transcript(
     onPlay: (Int, String, Int?) -> Unit,
     entry: @Composable (ActiveLookup, Modifier) -> Unit,
     modifier: Modifier,
+    /**
+     * How far it's given way to the traditional lookup, from 0 to 1: the lines part from the card,
+     * up and down out of the panel, and fade, while the lookup grows out of the card ([GrownFromCard]).
+     */
+    parting: () -> Float = { 0f },
+    /** Told where the card is, for the traditional lookup to grow out of. */
+    spot: CardSpot? = null,
 ) {
     val primary by session.primary.collectAsState()
     val lineIndex by session.lineIndex.collectAsState()
@@ -637,11 +800,11 @@ internal fun Transcript(
         val panel = constraints.maxHeight
         val margin = with(density) { 16.dp.roundToPx() }
         // the card at its least height in the middle, the lines balanced above and below it. Its top
-        // stays there whatever it holds: a longer entry, or More, grows it down into the lines below
+        // stays there whatever it holds: a longer entry grows it down into the lines below
         val leastHeight = with(density) { (cardLine(app) + CARD_ENTRY_HEIGHT).roundToPx() }
         val top = ((panel - leastHeight) / 2).coerceAtLeast(margin)
         val gap = with(density) { 6.dp.roundToPx() }
-        // where the card's top goes: where it usually is, unless what it holds, as with More open, is
+        // where the card's top goes: where it usually is, unless what it holds, as a long line, is
         // too tall for the room below; then up as far as it needs, pushing the lines above it out of
         // the way. Worked out from the height it's going to, so it rises as it grows, not after
         var natural by remember { mutableIntStateOf(0) }
@@ -749,13 +912,27 @@ internal fun Transcript(
                     cardTop + by >= constraints.maxHeight -> 1
                     else -> 0
                 }
+                val parted = parting()
+                spot?.let { it.top = cardTop + by; it.height = cardHeight.toFloat() }
                 lines.forEachIndexed { k, line ->
                     val unscrolled = unscrolledTop(k)
                     if (first + k == 0) ends.most = margin - unscrolled
                     if (first + k == cues.lastIndex) ends.least = constraints.maxHeight - margin - (unscrolled + line.height)
                     ends.tops[first + k] = unscrolled
                     ends.heights[first + k] = line.height.toFloat()
-                    line.place(0, (unscrolled + by).roundToInt())
+                    if (parted == 0f) {
+                        line.place(0, (unscrolled + by).roundToInt())
+                    } else {
+                        // those above the card go up by as far as it is from the top, those below down by as
+                        // far as it is from the bottom, so the nearest go out of the panel as it fills it; the
+                        // card's own, under it, stays there
+                        val away = when {
+                            first + k == at.value.roundToInt() -> 0f
+                            first + k < at.value -> -(cardTop + by)
+                            else -> constraints.maxHeight - (cardBottom + by)
+                        }
+                        line.placeWithLayer(0, (unscrolled + by + away * parted).roundToInt()) { alpha = 1f - parted }
+                    }
                 }
                 cardFrame.place(0, cardTop - gap + by.roundToInt(), zIndex = 1f)
             }
@@ -797,7 +974,7 @@ private fun CardFrame(
     content: @Composable (Int) -> Unit,
 ) {
     // at least as tall as a one-row line and a word's three meanings, so the card keeps its size
-    // from line to line, and only a longer line, or More, grows it
+    // from line to line, and only a longer line grows it
     val leastHeight = cardLine(app) + CARD_ENTRY_HEIGHT
     // its height, eased to the line held's; the buttons ride its bottom edge (see BottomGlides). Not
     // animateContentSize: the scroll inside would cut off what's below the height it's going to
@@ -827,7 +1004,7 @@ private fun CardFrame(
         },
         modifier = Modifier.fillMaxWidth().heightIn(min = leastHeight)
             .clip(RoundedCornerShape(CARD_CORNER)).background(color)
-            // with More open, more than fits the panel: the wheel scrolls it, from the top for each line
+            // with a line too long for the panel, the wheel scrolls it, from the top for each line
             .verticalScroll(remember(held) { ScrollState(0) })
             .padding(CARD_PADDING),
     ) { measurables, constraints ->
@@ -1026,6 +1203,55 @@ private fun FillLast(modifier: Modifier, content: @Composable () -> Unit) {
         }
     }
 }
+
+/** Where the transcript's card is in the panel: its top and height, as laid out. */
+internal class CardSpot {
+    var top by mutableFloatStateOf(Float.NaN)
+    var height by mutableFloatStateOf(0f)
+}
+
+/**
+ * The traditional lookup, [content], grown out of the transcript's card at [spot] as [grown] goes
+ * from 0 to 1, and shrunk back into it as it goes back: the card's frame widens to the panel's
+ * edges and squares its corners, its shade going to the panel's, with the lookup, its line at the
+ * frame's top where the card's line was, fading in over the card's.
+ */
+@Composable
+internal fun GrownFromCard(grown: () -> Float, spot: CardSpot, content: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val card = lerpOver(scheme.surface, scheme.onSurface, CARD_SHADE)
+    val panel = scheme.surface
+    val density = LocalDensity.current
+    val side = with(density) { CARD_SIDE.toPx() }
+    val corner = with(density) { CARD_CORNER.toPx() }
+    fun frame(size: Size): Rect {
+        val whole = Rect(Offset.Zero, size)
+        if (spot.top.isNaN()) return whole
+        return lerp(Rect(side, spot.top, size.width - side, spot.top + spot.height), whole, grown())
+    }
+    Box(
+        Modifier.fillMaxSize().drawWithContent {
+            val g = grown()
+            val frame = frame(size)
+            clipPath(Path().apply { addRoundRect(RoundRect(frame, CornerRadius(corner * (1f - g)))) }) {
+                // opaque quickly, over the card, which it then is
+                drawRect(androidx.compose.ui.graphics.lerp(card, panel, g).copy(alpha = (g / GROW_COVERED).coerceIn(0f, 1f)))
+                this@drawWithContent.drawContent()
+            }
+        },
+    ) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                val g = grown()
+                translationY = frame(size).top
+                alpha = ((g - GROW_COVERED) / (1f - 2 * GROW_COVERED)).coerceIn(0f, 1f)
+            },
+        ) { content() }
+    }
+}
+
+/** Of growing out of the card, the part over which its frame covers the card, and the lookup's yet to fade in. */
+private const val GROW_COVERED = 0.2f
 
 /** [over] laid over [under] at [amount], as one solid colour, so nothing shows through the card. */
 private fun lerpOver(under: Color, over: Color, amount: Float) = over.copy(alpha = amount).compositeOver(under)
