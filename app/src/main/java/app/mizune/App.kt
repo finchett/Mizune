@@ -82,7 +82,7 @@ class App : Application() {
             dictionaryDatabase.deleteIncomplete()
             synchronized(CatalogDictionaries.imports) {
                 // (it downloads while the bundled JMdict goes in, and goes in after it)
-                CatalogDictionaries.fetchFrequencyList(this, dictionaryDatabase)
+                CatalogDictionaries.fetchDefaults(this, dictionaryDatabase)
                 BundledDictionaries.installMissing(this, dictionaryDatabase)
             }
         }.start()

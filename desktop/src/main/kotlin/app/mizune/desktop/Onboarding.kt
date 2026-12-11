@@ -304,7 +304,7 @@ private fun ColumnScope.DictionariesStep(app: DesktopApp) {
     Spacer(Modifier.height(10.dp))
     Body(
         "Words are looked up in dictionaries kept on this computer. JMdict comes built in, and a " +
-            "frequency list is downloaded from its maker to show how common each word is.",
+            "frequency list and a dictionary of names are downloaded from their makers.",
     )
     Spacer(Modifier.height(24.dp))
     Column(
@@ -316,31 +316,32 @@ private fun ColumnScope.DictionariesStep(app: DesktopApp) {
             badge = "Built in",
             trailing = { Status(setup ?: "Installed", done = setup == null) },
         )
-        Divider()
-        // nothing to choose: it's sent for as the app first starts
-        val entry = DictionaryCatalog.JPDB
-        val state = installs[entry.id]
-        val fetch = { app.installFromCatalog(listOf(entry)) }
-        DictionaryRow(
-            name = entry.name,
-            detail = entry.description,
-            badge = null,
-            trailing = {
-                when {
-                    state is DesktopApp.CatalogInstall.Failed -> Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        InstallStatus(state)
-                        TextAction("Try again", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, onClick = fetch)
+        // nothing to choose: they're sent for as the app first starts
+        for (entry in DictionaryCatalog.DEFAULTS) {
+            Divider()
+            val state = installs[entry.id]
+            val fetch = { app.installFromCatalog(listOf(entry)) }
+            DictionaryRow(
+                name = entry.name,
+                detail = entry.description,
+                badge = null,
+                trailing = {
+                    when {
+                        state is DesktopApp.CatalogInstall.Failed -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            InstallStatus(state)
+                            TextAction("Try again", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, onClick = fetch)
+                        }
+                        state != null && state != DesktopApp.CatalogInstall.Done -> InstallStatus(state)
+                        DictionaryCatalog.installed(entry, installed) != null -> Status("Installed", done = true)
+                        // (the setup's being gone through again on an install that never sent for it, or it was removed)
+                        else -> TextAction("Download", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, onClick = fetch)
                     }
-                    state != null && state != DesktopApp.CatalogInstall.Done -> InstallStatus(state)
-                    DictionaryCatalog.installed(entry, installed) != null -> Status("Installed", done = true)
-                    // (the setup's being gone through again on an install that never sent for it, or it was removed)
-                    else -> TextAction("Download", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, onClick = fetch)
-                }
-            },
-        )
+                },
+            )
+        }
     }
     Spacer(Modifier.height(14.dp))
     Text(
