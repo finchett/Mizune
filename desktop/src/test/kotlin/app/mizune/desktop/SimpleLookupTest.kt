@@ -1,9 +1,11 @@
 package app.mizune.desktop
 
+import app.mizune.dictionary.LineWords
+import app.mizune.dictionary.MarkKind
+import app.mizune.dictionary.PlainWords
 import app.mizune.dictionary.Definition
 import app.mizune.dictionary.LookupResult
 import app.mizune.dictionary.TermEntry
-import app.mizune.ui.Glossary
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,10 +27,10 @@ class SimpleLookupTest {
 
     @Test
     fun sensesFromEachKindOfGlossary() {
-        assertEquals(listOf(listOf("to get up", "to rise"), listOf("to wake up")), Glossary.senses(numbered))
-        assertEquals(listOf(listOf("to happen", "to occur")), Glossary.senses(glossary("to happen", "to occur")))
-        assertEquals(listOf(listOf("to get up", "to rise")), Glossary.senses("""["to get up", "to rise"]"""))
-        assertEquals(listOf(listOf("not json")), Glossary.senses("not json"))
+        assertEquals(listOf(listOf("to get up", "to rise"), listOf("to wake up")), PlainWords.senses(numbered))
+        assertEquals(listOf(listOf("to happen", "to occur")), PlainWords.senses(glossary("to happen", "to occur")))
+        assertEquals(listOf(listOf("to get up", "to rise")), PlainWords.senses("""["to get up", "to rise"]"""))
+        assertEquals(listOf(listOf("not json")), PlainWords.senses("not json"))
     }
 
     private fun entry(expression: String, reading: String, vararg senses: List<String>) = TermEntry(
@@ -46,14 +48,14 @@ class SimpleLookupTest {
 
     @Test
     fun theMeaningTheLineUses() {
-        val plain = plainEntry(LookupResult("起きて", 0, 2, listOf(okiru)), "Something happened.")!!
+        val plain = PlainWords.plainEntry(LookupResult("起きて", 0, 2, listOf(okiru)), "Something happened.")!!
         assertTrue(plain.inContext)
         assertEquals("to happen, to occur", plain.meaning)
     }
 
     @Test
     fun withoutATranslationTheDictionarysFirst() {
-        val plain = plainEntry(LookupResult("起きて", 0, 2, listOf(okiru)), null)!!
+        val plain = PlainWords.plainEntry(LookupResult("起きて", 0, 2, listOf(okiru)), null)!!
         assertFalse(plain.inContext)
         assertEquals("to get up, to rise", plain.meaning)
     }
@@ -65,21 +67,21 @@ class SimpleLookupTest {
             listOf("to associate with", "to keep company with", "to go out with", "to go steady with", "to get on with"),
             listOf("to go along with", "to follow someone's lead", "to accompany someone", "to compromise"),
         )
-        val plain = plainEntry(LookupResult("付き合ってる", 0, 4, listOf(tsukiau)), "Are they going out?")!!
+        val plain = PlainWords.plainEntry(LookupResult("付き合ってる", 0, 4, listOf(tsukiau)), "Are they going out?")!!
         assertEquals("to go out with, to go steady with, to associate with", plain.meaning)
     }
 
     @Test
     fun aCommaInAPhraseSplitsThemWithSemicolons() {
         val kekkou = entry("結構", "けっこう", listOf("not needing", "no, thank you", "fine"))
-        assertEquals("fine; no, thank you; not needing", plainEntry(LookupResult("結構", 0, 2, listOf(kekkou)), "I'm fine, thanks.")!!.meaning)
+        assertEquals("fine; no, thank you; not needing", PlainWords.plainEntry(LookupResult("結構", 0, 2, listOf(kekkou)), "I'm fine, thanks.")!!.meaning)
     }
 
     @Test
     fun aWordThatLeadsOnIsJustTheWord() {
         val soredewa = entry("それでは", "それでは", listOf("well, ...", "right, ...", "now, ..."), listOf("so", "then"), listOf("bye then"))
-        assertEquals("well, right, now", plainEntry(LookupResult("それでは", 0, 4, listOf(soredewa)), null)!!.meaning)
-        assertEquals("bye then", plainEntry(LookupResult("それでは", 0, 4, listOf(soredewa)), "Bye, see you.")!!.meaning)
+        assertEquals("well, right, now", PlainWords.plainEntry(LookupResult("それでは", 0, 4, listOf(soredewa)), null)!!.meaning)
+        assertEquals("bye then", PlainWords.plainEntry(LookupResult("それでは", 0, 4, listOf(soredewa)), "Bye, see you.")!!.meaning)
     }
 
     @Test
@@ -97,24 +99,24 @@ class SimpleLookupTest {
         val twice = LineWords("見て見て", listOf(LineWords.Word(0, 2, "見る", setOf("see", "look")), LineWords.Word(2, 4, "見る", setOf("see", "look"))))
         assertEquals(emptySet<String>(), twice.around(0, 2, "見る"))
         val mou = entry("もう", "もう", listOf("already", "(not) any more"), listOf("jeez", "come on"))
-        assertEquals("(not) any more, already", plainEntry(LookupResult("あの人はもう来ない", 4, 2, listOf(mou)), "He won't come anymore.", words)!!.meaning)
+        assertEquals("(not) any more, already", PlainWords.plainEntry(LookupResult("あの人はもう来ない", 4, 2, listOf(mou)), "He won't come anymore.", words)!!.meaning)
     }
 
     @Test
     fun aWordReadTwoWaysGoesToTheOneTheLineMeans() {
         val kata = entry("方", "かた", listOf("person", "lady", "gentleman"))
         val hou = entry("方", "ほう", listOf("direction", "way", "side"))
-        assertEquals("ほう", plainEntry(LookupResult("方", 0, 2, listOf(kata, hou)), "Go that way.")!!.entry.reading)
-        assertEquals("かた", plainEntry(LookupResult("方", 0, 2, listOf(kata, hou)), "Who is that?")!!.entry.reading)
+        assertEquals("ほう", PlainWords.plainEntry(LookupResult("方", 0, 2, listOf(kata, hou)), "Go that way.")!!.entry.reading)
+        assertEquals("かた", PlainWords.plainEntry(LookupResult("方", 0, 2, listOf(kata, hou)), "Who is that?")!!.entry.reading)
     }
 
     @Test
     fun aCommonWordAsWrittenAndRead() {
         fun tagged(tags: String) = okiru.copy(definitions = okiru.definitions.map { it.copy(termTags = tags) })
-        assertTrue(isCommon(tagged("⭐ ichi news16k")))
-        assertTrue(isCommon(tagged("P")))
-        assertFalse(isCommon(tagged("")))
-        assertFalse(isCommon(tagged("ichi news16k")))
+        assertTrue(PlainWords.isCommon(tagged("⭐ ichi news16k")))
+        assertTrue(PlainWords.isCommon(tagged("P")))
+        assertFalse(PlainWords.isCommon(tagged("")))
+        assertFalse(PlainWords.isCommon(tagged("ichi news16k")))
     }
 
     @Test
@@ -127,9 +129,9 @@ class SimpleLookupTest {
             ),
             frequencies = emptyList(), pitchPositions = emptyList(),
         )
-        val marks = marksOf(plainEntry(LookupResult("奴", 0, 1, listOf(yatsu)), "What a strange thing.")!!)
+        val marks = PlainWords.marksOf(PlainWords.plainEntry(LookupResult("奴", 0, 1, listOf(yatsu)), "What a strange thing.")!!)
         assertEquals(listOf(MarkKind.Common, MarkKind.Kana, MarkKind.Casual), marks.map { it.kind })
-        assertEquals(listOf(MarkKind.Common, MarkKind.Kana), marksOf(plainEntry(LookupResult("奴", 0, 1, listOf(yatsu)), null)!!).map { it.kind })
+        assertEquals(listOf(MarkKind.Common, MarkKind.Kana), PlainWords.marksOf(PlainWords.plainEntry(LookupResult("奴", 0, 1, listOf(yatsu)), null)!!).map { it.kind })
     }
 
     private fun name(expression: String, reading: String, vararg rows: Pair<String, String>) = TermEntry(
@@ -141,20 +143,20 @@ class SimpleLookupTest {
     @Test
     fun aNameSaysWhatKindItIs() {
         // JMnedict has a name's readings where a word's meanings go
-        val surname = plainEntry(LookupResult("高橋さん", 0, 2, listOf(name("高橋", "高橋", "surname" to """["たかはし"]"""))), null)!!
+        val surname = PlainWords.plainEntry(LookupResult("高橋さん", 0, 2, listOf(name("高橋", "高橋", "surname" to """["たかはし"]"""))), null)!!
         assertEquals("Surname", surname.meaning)
         assertEquals("たかはし", surname.reading)
         // several kinds, each once, the first first; "unclass" only when it's all there is
         val both = name("森川", "森川", "place" to """["もりかわ"]""", "surname" to """["もりかわ","もりがわ"]""", "unclass" to """["しんせん"]""")
-        val plain = plainEntry(LookupResult("森川", 0, 2, listOf(both)), null)!!
+        val plain = PlainWords.plainEntry(LookupResult("森川", 0, 2, listOf(both)), null)!!
         assertEquals("Place name or surname", plain.meaning)
         assertEquals("もりかわ・もりがわ・しんせん", plain.reading)
-        assertEquals("Name", plainEntry(LookupResult("灯里", 0, 2, listOf(name("灯里", "灯里", "unclass" to """["あかり"]"""))), null)!!.meaning)
+        assertEquals("Name", PlainWords.plainEntry(LookupResult("灯里", 0, 2, listOf(name("灯里", "灯里", "unclass" to """["あかり"]"""))), null)!!.meaning)
         // with the English it has
         val abroad = name("東京", "トンキン", "place" to """["Tonkin (Indo-China)","(Gulf of) Tonkin"]""")
-        val far = plainEntry(LookupResult("東京", 0, 2, listOf(abroad)), null)!!
+        val far = PlainWords.plainEntry(LookupResult("東京", 0, 2, listOf(abroad)), null)!!
         assertEquals("Place name: Tonkin (Indo-China), (Gulf of) Tonkin", far.meaning)
         assertEquals("トンキン", far.reading)
-        assertEquals("Man's full name", plainEntry(LookupResult("山田一郎", 0, 4, listOf(name("山田一郎", "山田一郎", "masc person" to """["やまだいちろう"]"""))), null)!!.meaning)
+        assertEquals("Man's full name", PlainWords.plainEntry(LookupResult("山田一郎", 0, 4, listOf(name("山田一郎", "山田一郎", "masc person" to """["やまだいちろう"]"""))), null)!!.meaning)
     }
 }

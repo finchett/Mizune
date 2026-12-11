@@ -484,8 +484,6 @@ export class Controls {
     this.speaker.dataset.hint = state.muted ? 'Unmute' : 'Mute';
     this.sliderFill.style.width = `${state.muted ? 0 : Math.round(state.volume * 100)}%`;
 
-    // the panel has its own while it's out, at the end of its bottom row
-    this.cog.hidden = state.panel;
     if (this.drawn.panel !== String(state.panel)) {
       this.drawn.panel = String(state.panel);
       this.panel.innerHTML = ICONS.panel(state.panel);

@@ -130,6 +130,8 @@ import app.mizune.desktop.mpv.MpvPlayer
 import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.LookupResult
+import app.mizune.dictionary.LineWords
+import app.mizune.dictionary.PlainWords
 import app.mizune.dictionary.TermEntry
 import app.mizune.library.formatTime
 import app.mizune.subs.SubtitleTrack
@@ -1332,39 +1334,12 @@ internal fun <T> ColumnScope.FoldedChoices(
  * like ♪～ have nothing to look up and the panel mustn't wait on them.
  */
 internal fun autoLookup(app: DesktopApp, lineIndex: Int, text: String): ActiveLookup {
-    var fallback: ActiveLookup? = null
-    fun lookup(position: Int) = runCatching { app.lookup.lookup(text, position) }
-        .onFailure { app.logError("auto lookup '$text' @$position", it) }
-        .getOrNull()
-    // a name, as 永束, says nothing worth learning: with a names dictionary to tell, it's passed
-    // over, and the rest of it too, so 束 isn't picked alone, and the くん or さん after it, so
-    // 石田くん isn't 訓. Kept in case there's nothing else
-    var name: ActiveLookup? = null
-    val inNames = BooleanArray(text.length)
-    fun passOver(from: Int, length: Int): Int {
-        val end = (from + length).coerceAtMost(text.length)
-        for (i in from until end) inNames[i] = true
-        return end
+    val pick = PlainWords.pick(text) { position ->
+        runCatching { app.lookup.lookup(text, position) }
+            .onFailure { app.logError("auto lookup '$text' @$position", it) }
+            .getOrNull()
     }
-    for (position in DictionaryLookup.defaultLookupPositions(text).take(16)) {
-        if (inNames[position]) continue
-        val result = lookup(position) ?: continue
-        val first = result.entries.firstOrNull()
-        if (first != null && DictionaryCatalog.isOnlyAName(result)) {
-            var end = passOver(position, first.sourceLength)
-            // 石田さんたち: a call, then another
-            for (call in 1..2) {
-                val after = (if (end < text.length && !inNames[end]) lookup(end) else null)
-                    ?.takeIf(DictionaryCatalog::followsAName) ?: break
-                end = passOver(end, after.entries.first().sourceLength)
-            }
-            if (name == null) name = ActiveLookup(lineIndex, text, position, result)
-            continue
-        }
-        if (first != null) return ActiveLookup(lineIndex, text, position, result)
-        if (fallback == null) fallback = ActiveLookup(lineIndex, text, position, result)
-    }
-    return name ?: fallback ?: ActiveLookup(lineIndex, text, 0, LookupResult(text, 0, 0, emptyList()))
+    return ActiveLookup(lineIndex, text, pick.start, pick.result ?: LookupResult(text, 0, 0, emptyList()))
 }
 
 /** How many split lines are kept before starting again: an episode's worth. */

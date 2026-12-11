@@ -108,10 +108,9 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import app.mizune.dictionary.Definition
-import app.mizune.dictionary.DictionaryCatalog
+import app.mizune.dictionary.LineWords
 import app.mizune.dictionary.LookupResult
-import app.mizune.dictionary.SenseMatch
+import app.mizune.dictionary.PlainWords
 import app.mizune.dictionary.TermEntry
 import app.mizune.subs.translationFor
 import app.mizune.ui.ActiveLookup
@@ -128,166 +127,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * The word a simple entry shows, and one of its meanings: the one its line uses, when the line's
- * translation gives it away ([inContext]), else the dictionary's first. Its English, as "to go out
- * with, to go steady with, to associate with", has the words the translation uses first.
- */
-internal data class PlainEntry(
-    val entry: TermEntry,
-    val meaning: String,
-    val inContext: Boolean,
-    /** The dictionary's tags on the meaning shown, as uk (usually kana) or col (colloquial). */
-    val tags: List<String> = emptyList(),
-    /** Over the word, in place of the entry's reading: a name's readings, which its dictionary has as its meanings. */
-    val reading: String? = null,
-)
-
-/** How many ways of saying its meaning a simple entry shows. */
-private const val GLOSSES = 3
-
-/** How many kinds of name a name's entry says it is, as "Surname or place name". */
-private const val NAME_KINDS = 2
-
-/** A note on a meaning, as "(usu. of unfavourable incidents)": the full lookup has it. Short ones, as "(fire)", stay. */
-private val NOTE = Regex("\\s*\\([^)]{13,}\\)")
-
-/** The ", ..." of a word that starts a sentence, as それでは's "well, ...": just "well" on the card. */
-private val LEADS_ON = Regex(",\\s*(\\.\\.\\.|…)$")
-
-/**
- * A line's words as the dictionary splits it, each with the English of its first meaning, so a
- * word looked up in it isn't matched against what the others say (in "もう来ないから", "He won't
- * come anymore", "come" is 来る's).
- */
-internal class LineWords(val text: String, private val words: List<Word>) {
-    class Word(val start: Int, val end: Int, val expression: String, val english: Set<String>)
-
-    /**
-     * What the words outside [start] to [start] + [length] say, in [SenseMatch.words]' forms,
-     * leaving out [expression] said again: in "見て見て", "Look at this! Look at this!", both are 見る.
-     */
-    fun around(start: Int, length: Int, expression: String): Set<String> =
-        words.filter { (it.end <= start || it.start >= start + length) && it.expression != expression }.flatMap { it.english }.toSet()
-
-    /** The word holding the character at [index], if one does. */
-    fun wordAt(index: Int): IntRange? = words.firstOrNull { index >= it.start && index < it.end }?.let { it.start until it.end }
-}
-
-/** [text] split into words, each the longest the dictionary has from where the last ended. */
-internal fun lineWords(app: DesktopApp, text: String): LineWords {
-    val words = mutableListOf<LineWords.Word>()
-    var at = 0
-    while (at < text.length) {
-        val entry = runCatching { app.lookup.lookup(text, at) }.getOrNull()?.entries?.firstOrNull()
-        if (entry == null) {
-            at++
-            continue
-        }
-        val english = senseRows(entry).firstOrNull()?.second.orEmpty().flatMap { SenseMatch.words(it.replace(NOTE, "")) }.toSet()
-        words += LineWords.Word(at, at + entry.sourceLength, entry.expression, english)
-        at += entry.sourceLength.coerceAtLeast(1)
-    }
-    return LineWords(text, words)
-}
-
-/**
- * The first of [result]'s entries, or another that reads the same text (方, かた or ほう) and
- * whose meanings [translation] uses more, cut down to its first dictionary's meanings. [words] is
- * the line split up, if it has been, so the English its other words say doesn't count.
- */
-internal fun plainEntry(result: LookupResult, translation: String?, words: LineWords? = null): PlainEntry? {
-    val first = result.entries.firstOrNull() ?: return null
-    val others = words?.takeIf { it.text == result.text }?.around(result.start, first.sourceLength, first.expression).orEmpty()
-    val options = result.entries.takeWhile { it.sourceLength == first.sourceLength }.map { entry ->
-        val rows = senseRows(entry)
-        val senses = rows.map { it.second }
-        Triple(entry, rows, SenseMatch.best(senses, translation, others))
-    }
-    // the first of the best, so a tie goes to the dictionary's own order
-    val (entry, rows, best) = options.maxBy { (_, rows, best) ->
-        best?.let { SenseMatch.score(rows[it].second, translation.orEmpty(), others) } ?: 0.0
-    }
-    if (rows.isNotEmpty() && rows.all { it.first.dictionaryTitle.startsWith(DictionaryCatalog.JMNEDICT.titlePrefix) }) return nameEntry(entry, rows)
-    val (definition, glosses) = rows.getOrNull(best ?: 0) ?: (null to emptyList())
-    // the ones the translation says first; the rest as the dictionary has them
-    val scores = SenseMatch.scores(glosses, translation, others)
-    val shown = glosses.indices.sortedByDescending { scores[it] }.take(GLOSSES)
-        .map { glosses[it].replace(NOTE, "").replace(LEADS_ON, "").trim() }
-    // "fine; no, thank you", not "fine, no, thank you"
-    val meaning = shown.joinToString(if (shown.any { ',' in it }) "; " else ", ")
-    val tags = definition?.definitionTags?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
-    return PlainEntry(entry, meaning, inContext = best != null, tags = tags)
-}
-
-/**
- * A name, as 永束 is in JMnedict, said as one: its readings over it, which that dictionary has as its
- * meanings, and for its meaning what kind of name it is, "Surname" or "Place name", with any English
- * the dictionary has besides, as for トンキン, "Place name: Tonkin (Indo-China)". A name of several
- * kinds, as 林 is, has each once, the first first.
- */
-private fun nameEntry(entry: TermEntry, rows: List<Pair<Definition, List<String>>>): PlainEntry {
-    val glosses = rows.flatMap { it.second }.distinct()
-    val (readings, english) = glosses.partition { gloss -> gloss.all { it.isKana() } }
-    val kinds = rows.flatMap { (definition, _) -> nameKinds(definition.definitionTags.split(' ')) }.distinct()
-        .let { all -> all.filter { it != "Name" }.ifEmpty { all } }
-    val kind = kinds.take(NAME_KINDS).joinToString(" or ").ifEmpty { "Name" }.let { k -> k.take(1) + k.drop(1).lowercase() }
-    val meaning = if (english.isEmpty()) kind else "$kind: ${english.take(GLOSSES).joinToString(", ")}"
-    val reading = readings.takeIf { it.isNotEmpty() }?.joinToString("・")
-        ?: entry.reading.takeIf { it != entry.expression }
-    return PlainEntry(entry, meaning, inContext = false, reading = reading.orEmpty())
-}
-
-/** What kind of name JMnedict's tags on a row say it is: masc is "Male given name". */
-private fun nameKinds(tags: List<String>): List<String> {
-    val person = "person" in tags
-    return tags.mapNotNull { tag ->
-        when (tag) {
-            "surname" -> "Surname"
-            "given" -> "Given name"
-            "fem" -> if (person) null else "Female given name"
-            "masc" -> if (person) null else "Male given name"
-            "person" -> when {
-                "fem" in tags -> "Woman's full name"
-                "masc" in tags -> "Man's full name"
-                else -> "Full name"
-            }
-            "place" -> "Place name"
-            "station" -> "Station"
-            "organization" -> "Organization"
-            "company" -> "Company"
-            "product" -> "Product name"
-            "work" -> "Title of a work"
-            "group" -> "Group"
-            "char" -> "Character"
-            "fict" -> "Fictional name"
-            "dei" -> "Deity"
-            "myth" -> "Name from mythology"
-            "ev" -> "Event"
-            "serv" -> "Service"
-            "obj" -> "Object"
-            "doc" -> "Document"
-            "creat" -> "Creature"
-            "leg" -> "Legend"
-            "ship" -> "Ship"
-            "unclass" -> "Name"
-            else -> null
-        }
-    }
-}
-
-private fun Char.isKana() = this in '\u3041'..'\u309F' || this in '\u30A0'..'\u30FF' || this == '・' || this == '　' || this == ' '
-
-/**
- * [entry]'s meanings in the first of its dictionaries, each with the definition it's from, without
- * the rows that only list other forms.
- */
-private fun senseRows(entry: TermEntry): List<Pair<Definition, List<String>>> {
-    val title = entry.definitions.firstOrNull()?.dictionaryTitle ?: return emptyList()
-    return entry.definitions
-        .filter { it.dictionaryTitle == title && "forms" !in it.definitionTags.split(' ') }
-        .flatMap { definition -> Glossary.senses(definition.glossaryJson).map { definition to it } }
-}
+/** [text] split into words by the dictionary, so a word looked up in it isn't matched against what the others say. */
+internal fun lineWords(app: DesktopApp, text: String): LineWords =
+    PlainWords.lineWords(text) { at -> runCatching { app.lookup.lookup(text, at) }.getOrNull() }
 
 /**
  * A word as someone outside the deep end wants it: its reading, the word, the meaning its line uses,
@@ -307,7 +149,7 @@ internal fun SimpleEntry(
 ) {
     val scheme = MaterialTheme.colorScheme
     val result = lookup.result
-    val plain = remember(result, translation, words) { result?.let { plainEntry(it, translation, words) } }
+    val plain = remember(result, translation, words) { result?.let { PlainWords.plainEntry(it, translation, words) } }
     // given more height than it needs, the room goes between the meanings and the buttons
     // in the transcript's card, the word and its meanings fade from line to line; the buttons,
     // in the same place on every line, stay
@@ -327,7 +169,7 @@ internal fun SimpleEntry(
                     // the word's marks at the row's end, in the top corner, as far from the divider above as
                     // from the card's side
                     val reading = MaterialTheme.typography.labelLarge
-                    val marks = remember(plain) { marksOf(plain) }
+                    val marks = remember(plain) { PlainWords.marksOf(plain) }
                     Row(Modifier.fillMaxWidth().height(with(LocalDensity.current) { reading.lineHeight.toDp() })) {
                         Text(
                             plain.reading ?: if (entry.reading != entry.expression) entry.reading else "",

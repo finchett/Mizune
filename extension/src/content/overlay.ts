@@ -7,6 +7,8 @@ import { CONTROL_STYLES } from './controls';
 import { EPISODE_STYLES } from './episodes';
 import { renderLookup, Shown } from './lookup-view';
 import { MOTION } from './motion';
+import { LayoutSwitch, plainOf, SaveButtons, SaveWord, SaveWordState, simpleWords, SIMPLE_STYLES } from './simple-view';
+import { TRANSCRIPT_STYLES } from './transcript';
 import { Making, MakingCard, MAKING_STYLES } from './making';
 import { MENU_STYLES } from './menu';
 import { PANEL_STYLES } from './panel';
@@ -31,7 +33,17 @@ export interface OverlayEvents {
   add(entry: Entry): void;
   remove(entry: Entry): void;
   file(file: File): void;
+  /** Simple lookup's switch: to the full lookup, or back. */
+  toggleSimple(): void;
 }
+
+/** With simple lookup on: Save word for an entry, with cards on. */
+export interface SimpleLookup {
+  save(entry: Entry): SaveWordState | null;
+}
+
+/** Over the video, between simple lookup's entry and the full lookup's: the box's change of size. */
+const POPUP_SWITCH_MS = 300;
 
 export interface PromptButton {
   label: string;
@@ -69,7 +81,13 @@ export class Overlay {
   private root = h('div', 'root');
   private stack = h('div', 'stack');
   private lookupBox = h('div', 'lookup-box');
+  private lookupCard = h('div', 'lookup-card');
   private lookup = h('div', 'lookup');
+  private layoutSwitch: LayoutSwitch;
+  private saveWords = new SaveButtons((state) => new SaveWord(state));
+  /** Which the popup has up: simple lookup's entry or the full lookup; null while it's closed. */
+  private popupSimple: boolean | null = null;
+  private switchTimer = 0;
   private line = h('div', 'line');
   private noticeEl = h('div', 'notice');
   private promptEl = h('div', 'prompt');
@@ -84,8 +102,11 @@ export class Overlay {
 
   constructor(private events: OverlayEvents) {
     const style = document.createElement('style');
-    style.textContent = STYLES + CONTROL_STYLES + PANEL_STYLES + MENU_STYLES + TUTORIAL_STYLES + EPISODE_STYLES + MAKING_STYLES;
-    this.lookupBox.append(this.lookup);
+    style.textContent = STYLES + CONTROL_STYLES + PANEL_STYLES + TRANSCRIPT_STYLES + SIMPLE_STYLES + MENU_STYLES + TUTORIAL_STYLES + EPISODE_STYLES + MAKING_STYLES;
+    // the switch, one for both, pinned to the corner, so it goes with it as the box changes size
+    this.layoutSwitch = new LayoutSwitch(() => this.events.toggleSimple());
+    this.lookupCard.append(this.lookup, this.layoutSwitch.element);
+    this.lookupBox.append(this.lookupCard);
     this.stack.append(this.lookupBox, this.line);
     this.root.append(this.stack, this.noticeEl, this.promptEl, this.drop);
     this.shadow.append(style, this.frame, this.root);
@@ -260,6 +281,8 @@ export class Overlay {
     // what the panel's card sits on: black on a dark theme, as the app's gutter (PlayerScreen.kt)
     this.host.style.setProperty('--gutter', dark ? '#000' : colors.surfaceVariant);
     this.host.style.setProperty('--raised', `color-mix(in srgb, ${colors.surface} ${dark ? 95 : 40}%, #fff)`);
+    // simple lookup's card, a step off the panel: the more for a panel at or near black (SimpleLookup.kt's cardShade)
+    this.host.style.setProperty('--card-shade', luminance(colors.surface) < 0.01 ? '9%' : '5%');
   }
 
   /**
@@ -356,13 +379,68 @@ export class Overlay {
 
   // ---- the lookup ---------------------------------------------------------------------------
 
-  showLookup(result: Shown, isAdded: (entry: Entry) => boolean, cardsOn: boolean, busy: boolean) {
+  /**
+   * The lookup over the video: with [simple], simple lookup's entry, else the full lookup.
+   * Switching between them, the box keeps its width and goes to the other's height, from the
+   * bottom, its line, up, as one fades into the other; so the switch, in its corner, stays put.
+   */
+  showLookup(result: Shown, isAdded: (entry: Entry) => boolean, cardsOn: boolean, busy: boolean, simple: SimpleLookup | null = null) {
+    // simple lookup's only once there's something to show: a question mark or a name has no entry,
+    // and a box over the video saying so is just in the way
+    const found = simple && typeof result === 'object' ? plainOf(result) : null;
+    if (simple && typeof result === 'object' && !found) {
+      if (this.popupSimple !== null) this.closeLookup();
+      return;
+    }
+    const switching = this.popupSimple !== null && this.popupSimple !== !!simple;
+    const before = switching ? this.lookup.offsetHeight : 0;
+    if (switching) {
+      // the one going, fading out over the one coming, which fades in after it
+      const leaving = h('div', 'lookup-leaving');
+      leaving.append(...this.lookup.childNodes);
+      this.lookupCard.prepend(leaving);
+      void leaving.offsetHeight;
+      leaving.classList.add('gone');
+      setTimeout(() => leaving.remove(), POPUP_SWITCH_MS / 2);
+    }
     this.lookupBox.hidden = false;
-    renderLookup(this.lookup, result, POPUP_MESSAGES, isAdded, cardsOn, busy, this.events);
+    this.popupSimple = !!simple;
+    this.layoutSwitch.draw(simple ? 0 : 1);
+    this.lookup.classList.toggle('simple-pop', !!simple);
+    if (simple && found) {
+      const box = h('div', 'pop-entry');
+      const state = simple.save(found.entry);
+      const button = state ? this.saveWords.for(found.entry, state) : null;
+      this.saveWords.keepOnly(new Set(button ? [button] : []));
+      const buttons = h('div', 's-buttons');
+      if (button) buttons.append(button.element);
+      box.append(simpleWords(found, false), buttons);
+      this.lookup.replaceChildren(box);
+    } else {
+      renderLookup(this.lookup, result, POPUP_MESSAGES, isAdded, cardsOn, busy, this.events);
+    }
+    if (switching) this.switchSize(before);
+  }
+
+  /** The box from [before]'s height to its own, as the entry coming fades in. */
+  private switchSize(before: number) {
+    clearTimeout(this.switchTimer);
+    const s = this.lookup.style;
+    s.height = '';
+    s.transition = 'none';
+    const after = this.lookup.offsetHeight;
+    s.height = `${before}px`;
+    this.lookup.classList.add('coming');
+    void this.lookup.offsetHeight;
+    s.transition = '';
+    s.height = `${after}px`;
+    this.lookup.classList.remove('coming');
+    this.switchTimer = window.setTimeout(() => (s.height = ''), POPUP_SWITCH_MS);
   }
 
   closeLookup() {
     this.lookupBox.hidden = true;
+    this.popupSimple = null;
     this.lookup.replaceChildren();
     this.lookup.scrollTop = 0;
   }

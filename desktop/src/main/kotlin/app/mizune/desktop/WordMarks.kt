@@ -52,53 +52,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.mizune.dictionary.TermEntry
+import app.mizune.dictionary.MarkKind
+import app.mizune.dictionary.WordMark
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-
-/** What a mark on a word says: a common word, one usually written in kana, or how the meaning shown is used. */
-internal enum class MarkKind { Common, Kana, Polite, Casual, Rude, Old, Dialect }
-
-/** A mark on a word, and what it means, as the hint under the pointer says it. */
-internal data class WordMark(val kind: MarkKind, val says: String)
-
-/**
- * Whether a dictionary marks [entry] as a common word, as written and read: JMdict's ⭐ (P in older
- * builds), from its lists of the words most used in newspapers and elsewhere.
- */
-internal fun isCommon(entry: TermEntry) =
-    entry.definitions.any { definition -> definition.termTags.split(' ').any { it in COMMON_TAGS } }
-
-private val COMMON_TAGS = setOf("⭐", "★", "P")
-
-/** The marks for [plain]: on the word itself, then on the meaning shown, in [MarkKind]'s order. */
-internal fun marksOf(plain: PlainEntry): List<WordMark> {
-    val entry = plain.entry
-    val marks = mutableListOf<WordMark>()
-    if (isCommon(entry)) marks += WordMark(MarkKind.Common, "Common word")
-    if ("uk" in plain.tags && entry.reading.isNotEmpty() && entry.reading != entry.expression) {
-        marks += WordMark(MarkKind.Kana, "Usually in kana")
-    }
-    for ((kind, said) in SENSE_TAGS) {
-        // "Colloquial, slang"
-        val names = plain.tags.mapNotNull { said[it] }.distinct()
-        if (names.isNotEmpty()) marks += WordMark(kind, names.first() + names.drop(1).joinToString("") { ", " + it.lowercase() })
-    }
-    return marks
-}
-
-private val SENSE_TAGS = listOf(
-    MarkKind.Polite to mapOf("hon" to "Honorific", "hum" to "Humble", "pol" to "Polite", "form" to "Formal"),
-    MarkKind.Casual to mapOf("col" to "Colloquial", "fam" to "Familiar", "sl" to "Slang"),
-    MarkKind.Rude to mapOf("vulg" to "Vulgar", "derog" to "Derogatory"),
-    MarkKind.Old to mapOf("arch" to "Archaic", "dated" to "Dated", "obs" to "Obsolete", "rare" to "Rare"),
-    MarkKind.Dialect to mapOf(
-        "ksb" to "Kansai", "osb" to "Osaka", "kyb" to "Kyoto", "ktb" to "Kantou", "thb" to "Touhoku",
-        "tsug" to "Tsugaru", "hob" to "Hokkaido", "nab" to "Nagano", "tsb" to "Tosa", "kyu" to "Kyuushuu",
-        "rkb" to "Ryuukyuu", "bra" to "Brazilian",
-    ).mapValues { (_, place) -> "$place dialect" },
-)
 
 /**
  * [marks] in a row, each with a faint rounded shade behind it under the pointer (drawn past its

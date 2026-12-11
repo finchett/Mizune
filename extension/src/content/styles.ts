@@ -5,7 +5,12 @@ import { CARD_RADIUS } from './panel';
 const FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif';
 
 export const STYLES = `
-:host { all: initial; }
+:host {
+  all: initial;
+  /* the app's labels and body text (Material's type scale), and its outlines */
+  --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --outline: color-mix(in srgb, var(--onSurface) 16%, transparent);
+}
 * { box-sizing: border-box; }
 .root {
   position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147483646;
@@ -50,8 +55,8 @@ export const STYLES = `
    to make up for it) they can push a word onto the next row as it lights */
 .line .c.first { border-top-left-radius: 8px; border-bottom-left-radius: 8px; box-shadow: -5px 0 0 var(--lit); }
 .line .c.last { border-top-right-radius: 8px; border-bottom-right-radius: 8px; box-shadow: 5px 0 0 var(--lit); }
-/* the word under the pointer, fainter: a click looks it up */
-.line .c.hv:not(.hl, .sel) { --lit: rgba(255, 255, 255, 0.17); background: var(--lit); cursor: pointer; }
+/* while a word's pinned, the word under the pointer, faintly: a click looks it up */
+.line .c.hv:not(.hl, .sel) { --lit: rgba(255, 255, 255, 0.14); background: var(--lit); cursor: pointer; }
 .line .c.hv-first:not(.hl, .sel) { border-top-left-radius: 8px; border-bottom-left-radius: 8px; box-shadow: -5px 0 0 var(--lit); }
 .line .c.hv-last:not(.hl, .sel) { border-top-right-radius: 8px; border-bottom-right-radius: 8px; box-shadow: 5px 0 0 var(--lit); }
 .line .c.hv-first.hv-last:not(.hl, .sel) { box-shadow: -5px 0 0 var(--lit), 5px 0 0 var(--lit); }
@@ -62,7 +67,25 @@ export const STYLES = `
 /* the lookup above it */
 .lookup-box { width: min(460px, 100%); padding-bottom: 12px; }
 .lookup-box[hidden] { display: none; }
+.lookup-card { position: relative; }
+/* the switch, in the corner as far in from the bottom as the end, level with Save word; backed with the box's colour */
+.lookup-card > .layout-switch {
+  position: absolute; right: 20px; bottom: 20px; z-index: 1; border: none; cursor: pointer; padding: 5px; border-radius: 6px;
+  display: flex; background: color-mix(in srgb, var(--primary) calc(var(--full, 0%) * 0.16), var(--surface));
+}
+.lookup-card > .layout-switch:hover { background: color-mix(in srgb, var(--primary) calc(var(--full, 0%) * 0.16), color-mix(in srgb, var(--onSurface) 8%, var(--surface))); }
+/* switching: the one going fades out at the bottom, over the one coming */
+.lookup-leaving {
+  position: absolute; inset: 0; overflow: hidden; border-radius: 12px; z-index: 1; pointer-events: none;
+  display: flex; flex-direction: column; justify-content: flex-end; transition: opacity 150ms ${EASE};
+}
+.lookup-leaving.gone { opacity: 0; }
+.lookup.coming > * { opacity: 0; transition: none; }
+.lookup > * { transition: opacity 150ms ${EASE} 150ms; }
+.lookup.simple-pop { height: auto; max-height: var(--lookup-height, 360px); }
+.pop-entry { padding: 18px 20px; }
 .lookup {
+  transition: height 300ms ${EASE};
   height: var(--lookup-height, 360px); overflow-y: auto; border-radius: 12px; background: var(--surface);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); overscroll-behavior: contain;
   /* no scrollbar, as in the app: one would square off the right corners */
@@ -93,16 +116,6 @@ export const STYLES = `
 .glossary .g-example { color: var(--onSurfaceVariant); font-style: italic; }
 .glossary .g-quiet { font-size: 0.85em; color: var(--onSurfaceVariant); }
 .forms { font-size: 12px; color: var(--onSurfaceVariant); }
-
-/* the card button: a round + that becomes a − once the card is in Anki */
-.card {
-  flex: none; width: 24px; height: 24px; border-radius: 50%; border: none; padding: 0; cursor: pointer;
-  background: color-mix(in srgb, var(--onSurface) 8%, transparent); color: var(--onSurfaceVariant);
-  display: flex; align-items: center; justify-content: center; font: 500 17px/1 system-ui, sans-serif;
-}
-.card:hover { background: color-mix(in srgb, var(--primary) 26%, transparent); color: var(--primary); }
-.card.added { background: var(--primary); color: var(--onPrimary); }
-.card:disabled { opacity: 0.35; cursor: default; }
 
 /* what a key or a card just did */
 .notice {

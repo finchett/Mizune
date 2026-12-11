@@ -4,6 +4,7 @@
 import { Entry, LookupResult } from '../shared';
 import { glossaryText, renderGlossary } from './glossary';
 import { h } from '../dom';
+import { SaveButtons, SaveDot } from './simple-view';
 
 export interface EntryActions {
   add(entry: Entry): void;
@@ -37,24 +38,34 @@ export function renderLookup(
     box.replaceChildren(h('div', 'message', messages.nothingFound));
     return;
   }
-  box.replaceChildren(...result.entries.map((entry) => term(entry, isAdded(entry), cardsOn, busy, actions)));
+  // each entry's Save word kept from one drawing to the next, so one going into Anki moves
+  let saves = kept.get(box);
+  if (!saves) kept.set(box, (saves = new SaveButtons((state) => new SaveDot(state))));
+  const drawn = new Set<SaveDot>();
+  box.replaceChildren(...result.entries.map((entry) => {
+    const dot = cardsOn ? saves.for(entry, {
+      added: isAdded(entry),
+      enabled: !busy,
+      add: () => actions.add(entry),
+      remove: () => actions.remove(entry),
+    }) : null;
+    if (dot) drawn.add(dot);
+    return term(entry, dot);
+  }));
+  saves.keepOnly(drawn);
   box.scrollTop = scroll;
 }
 
-function term(entry: Entry, added: boolean, cardsOn: boolean, busy: boolean, actions: EntryActions): HTMLElement {
+const kept = new WeakMap<HTMLElement, SaveButtons<SaveDot>>();
+
+function term(entry: Entry, dot: SaveDot | null): HTMLElement {
   const term = h('div', 'term');
   const head = h('div', 'head');
   const words = h('div', 'words');
   if (entry.reading !== entry.expression) words.append(h('div', 'reading', entry.reading));
   words.append(h('div', 'expression', entry.expression));
   head.append(words);
-  if (cardsOn) {
-    const button = h('button', added ? 'card added' : 'card', added ? '−' : '+');
-    button.title = added ? 'Remove from Anki' : 'Add to Anki';
-    button.disabled = busy;
-    button.addEventListener('click', () => (added ? actions.remove(entry) : actions.add(entry)));
-    head.append(button);
-  }
+  if (dot) head.append(dot.element);
   term.append(head);
 
   if (entry.reasons.length || entry.frequencies.length || entry.pitch.length) {

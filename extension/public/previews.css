@@ -74,6 +74,35 @@
 .pv-seg { position: absolute; top: 4px; width: 26%; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--primary) 35%, transparent); }
 .pv-head-dot { position: absolute; top: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent); transition: left 50ms linear; }
 
+/* the player beside its study panel: a card opening in the transcript, or the full lookup grown out of it */
+.pv-pb { display: flex; gap: 5px; aspect-ratio: 1.8; padding: 5px; border-radius: 12px; background: #000; }
+.pv-pb-video { position: relative; flex: 62 1 0; min-width: 0; border-radius: 7px; overflow: hidden; }
+.pv-pb-video .pv-sub { bottom: 14px; font-size: 12px; line-height: 16px; }
+.pv-pb-video .pv-badge { scale: 0.75; }
+.pv-pb-panel { --card: color-mix(in srgb, var(--onSurface) var(--shade, 5%), var(--background)); position: relative; flex: 38 1 0; min-width: 0; border-radius: 7px; overflow: hidden; background: var(--background); }
+.pv-pb-row { position: absolute; left: 0; right: 0; top: 0; height: 19px; display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 8px; color: var(--onSurfaceVariant); }
+.pv-pb-row.now { color: var(--onSurface); font-weight: 600; }
+.pv-pb-card { position: absolute; left: 0; top: 0; border-radius: 7px; overflow: hidden; background: var(--card); display: flex; align-items: center; }
+.pv-pb-card-in { flex: none; width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; }
+.pv-pb-line { font-size: 8.5px; line-height: 11px; font-weight: 600; text-align: center; white-space: nowrap; }
+.pv-pb-rule { height: 1px; margin: 2px 0; background: var(--hairline); }
+.pv-pb-reading { font-size: 6px; line-height: 7px; color: var(--onSurfaceVariant); }
+.pv-pb-word { font-size: 13px; line-height: 15px; font-weight: 600; }
+.pv-pb-meaning { font-size: 8px; line-height: 10px; }
+.pv-pb-gap { flex: 1; min-height: 3px; }
+.pv-pb-save { align-self: flex-start; font-size: 6.5px; line-height: 8px; font-weight: 500; padding: 2px 6px; border-radius: 99px; border: 0.5px solid var(--hairline); white-space: pre; }
+.pv-pb-full { position: absolute; left: 0; top: 0; overflow: hidden; background: color-mix(in srgb, color-mix(in srgb, var(--background) var(--grown), var(--card)) var(--covered), transparent); }
+.pv-pb-full[hidden] { display: none; }
+.pv-pb-full-in { display: flex; flex-direction: column; }
+.pv-pb-full-line { height: 20%; flex: none; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 600; white-space: nowrap; }
+.pv-pb-full-rule { height: 1px; flex: none; background: var(--hairline); }
+.pv-pb-entry { display: flex; flex-direction: column; gap: 3px; padding: 8px; }
+.pv-pb-head { display: flex; align-items: flex-end; gap: 4px; }
+.pv-pb-head b { font-size: 13px; line-height: 15px; font-weight: 600; }
+.pv-pb-head span { font-size: 7px; line-height: 10px; color: var(--onSurfaceVariant); }
+.pv-pb-sense { display: flex; gap: 4px; font-size: 6.5px; line-height: 8px; color: color-mix(in srgb, var(--onSurface) 85%, transparent); }
+.pv-pb-sense span { color: var(--primary); }
+
 /* ---- the player ------------------------------------------------------------------------------- */
 .pv-player {
   display: grid; grid-template-columns: 63fr 37fr; grid-template-rows: 1fr 22px; aspect-ratio: 16 / 10;

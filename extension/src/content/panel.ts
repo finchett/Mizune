@@ -8,8 +8,10 @@ import { LookupMessages, renderLookup, Shown } from './lookup-view';
 import { ease, EASE, MOTION } from './motion';
 import { h } from '../dom';
 import { origin } from './origin';
+import { LayoutSwitch } from './simple-view';
+import { Transcript, TranscriptEvents } from './transcript';
 
-export interface PanelEvents {
+export interface PanelEvents extends TranscriptEvents {
   /** A character of the line was clicked. */
   point(index: number): void;
   select(start: number, end: number): void;
@@ -21,8 +23,8 @@ export interface PanelEvents {
   toggleStop(): void;
   add(entry: Entry): void;
   remove(entry: Entry): void;
-  /** The track menu, from [anchor]. */
-  trackMenu(anchor: HTMLElement): void;
+  /** Simple lookup's switch: to the full lookup, or back. */
+  toggleSimple(): void;
   /** Its edge was dragged and let go: how much of the window it takes now. */
   resized(fraction: number): void;
 }
@@ -52,6 +54,10 @@ const px = (n: number) => Math.round(n * 100) / 100;
  */
 export const CARD_GAP = 6;
 export const CARD_RADIUS = 12;
+/** Between simple lookup and the full one: how long the lookup takes to grow out of the card, or back in. */
+const GROW_MS = 420;
+/** Of growing out of the card, the part over which its frame covers the card, and the lookup's yet to fade in. */
+const GROW_COVERED = 0.2;
 const MIN_FRACTION = 0.2;
 const MAX_FRACTION = 0.6;
 /** As Compose's long press. */
@@ -69,7 +75,12 @@ export class Panel {
   readonly element = h('div', 'panel');
   private grip = h('div', 'grip');
   private offset = h('span', 'offset');
-  private cog = h('button', 'icon cog');
+  /** Simple lookup's transcript, and the full lookup, which grows out of its card. */
+  readonly transcript: Transcript;
+  private body = h('div', 'body');
+  private full = h('div', 'full');
+  private fullIn = h('div', 'full-in');
+  private layoutSwitch: LayoutSwitch;
   private current = h('div', 'current');
   private stack = h('div', 'lines');
   private ja = h('div', 'ja');
@@ -91,9 +102,8 @@ export class Panel {
   private holdTimer = 0;
 
   constructor(private events: PanelEvents) {
-    this.cog.innerHTML = ICONS.cog();
-    this.cog.dataset.hint = 'Audio, subtitles and picture';
-    this.cog.addEventListener('click', () => this.events.trackMenu(this.cog));
+    this.transcript = new Transcript(events);
+    this.layoutSwitch = new LayoutSwitch(() => this.events.toggleSimple());
     this.stack.append(this.ja, this.en);
     this.current.append(this.stack, this.status);
     const footer = h('div', 'footer');
@@ -101,17 +111,20 @@ export class Panel {
     this.replay.innerHTML = ICONS.replay();
     this.next.innerHTML = ICONS.lineSkip(true);
     this.stop.innerHTML = ICONS.lineStop();
-    // then how adding a card went and the subtitle offset, if it isn't nothing; and the track menu at
-    // the far end, in line with the video's own controls
+    // then the subtitle offset, if it isn't nothing; and at the far end the switch to the full lookup
     const notes = h('div', 'notes');
     notes.append(this.offset);
-    footer.append(this.previous, this.replay, this.next, this.stop, notes, this.cog, this.hint);
+    footer.append(this.previous, this.replay, this.next, this.stop, notes, this.layoutSwitch.element, this.hint);
     // a card inset from the window's edge, as the app's; the grip is the gap beside it
     const card = h('div', 'sheet');
-    card.append(this.current, h('div', 'divider'), this.dict, h('div', 'divider'), footer);
+    this.fullIn.append(this.current, h('div', 'divider'), this.dict);
+    this.full.append(this.fullIn);
+    this.body.append(this.transcript.element, this.full);
+    card.append(this.body, h('div', 'divider'), footer);
     this.element.append(this.grip, card);
     this.element.hidden = true;
-    addHints([this.previous, this.replay, this.next, this.stop, this.cog], this.hint, footer);
+    addHints([this.previous, this.replay, this.next, this.stop, this.layoutSwitch.element], this.hint, footer);
+    this.drawGrown(1);
 
     this.previous.addEventListener('click', () => this.events.previousLine());
     this.replay.addEventListener('click', () => this.events.replayLine());
@@ -357,6 +370,60 @@ export class Panel {
     this.dict.replaceChildren();
     this.dict.scrollTop = 0;
   }
+
+  // ---- simple lookup, and the full one grown out of its card ----------------------------------
+
+  /** How far the full lookup's grown out of the card, 0 (simple lookup) to 1. */
+  private grown = 1;
+  private growFrom = 1;
+  private growTo = 1;
+  private growStart = 0;
+  private growFrame = 0;
+
+  /** Simple lookup's transcript, or the full lookup: grown out of its card, or at once. */
+  setSimple(simple: boolean, animate: boolean) {
+    const to = simple ? 0 : 1;
+    if (to === this.growTo) return;
+    this.growFrom = this.grown;
+    this.growTo = to;
+    this.growStart = animate && this.open ? performance.now() : -Infinity;
+    if (!this.growFrame) this.growFrame = requestAnimationFrame(this.growStep);
+  }
+
+  private growStep = (now: number) => {
+    const t = Math.min(1, (now - this.growStart) / GROW_MS);
+    this.drawGrown(this.growFrom + (this.growTo - this.growFrom) * ease(t));
+    this.growFrame = t < 1 ? requestAnimationFrame(this.growStep) : 0;
+  };
+
+  /**
+   * The full lookup [g] of the way out of the card: the card's frame widening to the panel's edges
+   * and squaring its corners, its shade going to the panel's, with the lookup, its line at the
+   * frame's top where the card's line was, fading in over the card's. The lines part for it.
+   */
+  private drawGrown(g: number) {
+    this.grown = g;
+    this.layoutSwitch.draw(g);
+    this.transcript.setParting(g);
+    this.transcript.element.style.visibility = g >= 1 ? 'hidden' : '';
+    this.full.hidden = g <= 0;
+    const s = this.full.style, inner = this.fullIn.style;
+    const spot = this.transcript.spot;
+    if (g >= 1 || g <= 0 || Number.isNaN(spot.top)) {
+      s.clipPath = s.background = inner.opacity = inner.transform = '';
+      return;
+    }
+    const width = this.body.clientWidth, height = this.body.clientHeight;
+    const mix = (a: number, b: number) => a + (b - a) * g;
+    const top = mix(spot.top, 0), bottom = mix(spot.top + spot.height, height);
+    const side = mix(12, 0);
+    s.clipPath = `inset(${top.toFixed(1)}px ${side.toFixed(1)}px ${(height - bottom).toFixed(1)}px ${side.toFixed(1)}px round ${(12 * (1 - g)).toFixed(1)}px)`;
+    // opaque quickly, over the card, which it then is
+    const covered = Math.min(1, g / GROW_COVERED);
+    s.background = `color-mix(in srgb, color-mix(in srgb, var(--surface) ${(g * 100).toFixed(1)}%, var(--card-color)) ${(covered * 100).toFixed(1)}%, transparent)`;
+    inner.opacity = String(Math.min(1, Math.max(0, (g - GROW_COVERED) / (1 - 2 * GROW_COVERED))));
+    inner.transform = `translateY(${top.toFixed(1)}px)`;
+  }
 }
 
 export const PANEL_STYLES = `
@@ -381,6 +448,15 @@ export const PANEL_STYLES = `
   font: inherit; display: flex; align-items: center; justify-content: center; flex: none; padding: 5px;
 }
 .panel button:hover { color: var(--onSurface); background: color-mix(in srgb, var(--onSurface) 8%, transparent); }
+
+/* simple lookup's transcript, and the full lookup over it, grown out of its card */
+/* (its layers kept to itself, so the footer's hints, rising over it, stay on top) */
+.panel .body { position: relative; flex: 1; min-height: 0; overflow: hidden; isolation: isolate;
+  --card-color: color-mix(in srgb, var(--onSurface) var(--card-shade, 5%), var(--surface)); }
+.panel .full { position: absolute; inset: 0; background: var(--surface); z-index: 1; }
+.panel .full[hidden] { display: none; }
+.panel .full-in { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.panel.flat .full { background: var(--surface); }
 
 /* the line, big; the one before the next shows fainter */
 .panel .current {
