@@ -24,6 +24,13 @@ object MacTrafficLights {
     var cornerRadius by mutableStateOf(16.0)
         private set
 
+    /**
+     * Whether the window's in macOS's own full screen, the green button's, where the lights are
+     * gone from the header. AWT's placement doesn't always hear of it, so it's read from AppKit.
+     */
+    var fullScreen by mutableStateOf(false)
+        private set
+
     /** Radius of one light, and the distance between neighbouring lights' centres. */
     const val LIGHT_RADIUS = 7.0
     const val LIGHT_SPACING = 20.0
@@ -75,6 +82,12 @@ object MacTrafficLights {
 
     // AppKit calls this the moment it has moved the title bar or a light, or resized the window
     private val relayout = Relayout { _, _, _ ->
+        runCatching {
+            watched?.let { window ->
+                val full = sendLong(window, "styleMask") and NS_WINDOW_STYLE_MASK_FULL_SCREEN != 0L
+                if (full != fullScreen) Snapshot.withMutableSnapshot { fullScreen = full }
+            }
+        }
         if (!placing && lightCenter >= 0) runCatching { watched?.let(::place) }
     }
 
@@ -163,6 +176,9 @@ object MacTrafficLights {
         val resized = nsString("NSWindowDidResizeNotification")
         val moved = nsString("NSViewFrameDidChangeNotification")
         sendVoid(center, "addObserver:selector:name:object:", observer, sel("relayout:"), resized, window)
+        for (name in listOf("NSWindowDidEnterFullScreenNotification", "NSWindowDidExitFullScreenNotification")) {
+            sendVoid(center, "addObserver:selector:name:object:", observer, sel("relayout:"), nsString(name), window)
+        }
         for (view in buttons + container) {
             sendVoid(center, "addObserver:selector:name:object:", observer, sel("relayout:"), moved, view)
         }

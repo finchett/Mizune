@@ -283,12 +283,14 @@ fun main(args: Array<String>) {
                     }
             }
             if (isWindows) LaunchedEffect(windowsFullscreen) { WindowsFullscreen.set(window, windowsFullscreen) }
+            // macOS's own full screen (the green button) too: no lights, corners or window to move
+            val edgeToEdge = fullscreen || (isMac && MacTrafficLights.fullScreen)
             DesktopTheme(app.settings.themeFamily, app.settings.themeMode) {
                 CompositionLocalProvider(
                     LocalWindowFrame provides frame?.takeIf { !fullscreen },
-                    LocalMovableWindow provides ownWindow.takeIf { !fullscreen },
-                    LocalTrafficLights provides (isMac && !fullscreen),
-                    LocalCorners provides Corners(if (fullscreen) 0.0 else MacTrafficLights.cornerRadius),
+                    LocalMovableWindow provides ownWindow.takeIf { !edgeToEdge },
+                    LocalTrafficLights provides (isMac && !edgeToEdge),
+                    LocalCorners provides Corners(if (edgeToEdge) 0.0 else MacTrafficLights.cornerRadius),
                 ) {
                     // keep the session of each player screen, so a closing player still shows its last frame
                     val sessions = remember { HashMap<Screen.Player, PlayerSession>() }
