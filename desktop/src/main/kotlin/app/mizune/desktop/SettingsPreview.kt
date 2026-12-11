@@ -511,7 +511,7 @@ private fun PlaybackPreview(settings: Settings) {
                     // the card's height now, from its line's to its whole
                     val open = rowHeight + (cardHeight - rowHeight) * card
                     val cardTop = middle - open / 2
-                    val cardShade = scheme.onSurface.copy(alpha = 0.06f).compositeOver(scheme.background)
+                    val cardShade = scheme.onSurface.copy(alpha = cardShade(scheme.background)).compositeOver(scheme.background)
                     if (full < 1f) {
                         // the transcript, the line playing in the middle; the lines either side part for the card
                         TRANSCRIPT.forEachIndexed { k, text ->

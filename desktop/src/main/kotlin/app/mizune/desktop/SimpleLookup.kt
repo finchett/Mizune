@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -788,7 +789,7 @@ internal fun Transcript(
     val hovered by cardHover.collectIsHoveredAsState()
     val offCenter by remember(track) { derivedStateOf { abs(scrolled) > 0.5f } }
     val card by animateColorAsState(
-        lerpOver(scheme.surface, scheme.onSurface, if (hovered && offCenter) CARD_HOVERED else CARD_SHADE),
+        lerpOver(scheme.surface, scheme.onSurface, cardShade(scheme.surface) + if (hovered && offCenter) CARD_HOVER else 0f),
         tween(FADE_MS),
         label = "cardHover",
     )
@@ -1219,7 +1220,7 @@ internal class CardSpot {
 @Composable
 internal fun GrownFromCard(grown: () -> Float, spot: CardSpot, content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val card = lerpOver(scheme.surface, scheme.onSurface, CARD_SHADE)
+    val card = lerpOver(scheme.surface, scheme.onSurface, cardShade(scheme.surface))
     val panel = scheme.surface
     val density = LocalDensity.current
     val side = with(density) { CARD_SIDE.toPx() }
@@ -1314,9 +1315,13 @@ private val CARD_ENTRY_HEIGHT = ENTRY_HEIGHT + 57.dp
 /** The pill behind a word: hovered in a line passing the card, and looked up in the card's line. */
 private const val HOVER_PILL = 0.05f
 
-/** The card's shade of the text colour over the panel, and a touch more under the pointer when a click brings it back. */
-private const val CARD_SHADE = 0.05f
-private const val CARD_HOVERED = 0.075f
+/**
+ * The card's shade of the text colour over the [panel]: a step off it, the more for a panel at or
+ * near black (OLED Black), where the same step barely shows.
+ */
+internal fun cardShade(panel: Color) = if (panel.luminance() < 0.01f) 0.09f else 0.05f
+/** A touch more under the pointer, when a click on the card brings it back. */
+private const val CARD_HOVER = 0.025f
 private const val WORD_PILL = 0.1f
 
 /** The longest the card waits for a line's entry before taking the line without it. */
