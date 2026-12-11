@@ -122,6 +122,19 @@ export class Panel {
     this.body.append(this.transcript.element, this.full);
     card.append(this.body, h('div', 'divider'), footer);
     this.element.append(this.grip, card);
+    // while a card's being made, the panel stays as it is: nothing in it moves the lines on
+    this.stillCover.hidden = true;
+    card.append(this.stillCover);
+    for (const type of ['pointerdown', 'click', 'dblclick', 'contextmenu']) {
+      this.stillCover.addEventListener(type, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    }
+    this.stillCover.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    }, { passive: false });
     this.element.hidden = true;
     addHints([this.previous, this.replay, this.next, this.stop, this.layoutSwitch.element], this.hint, footer);
     this.drawGrown(1);
@@ -380,6 +393,14 @@ export class Panel {
   private growStart = 0;
   private growFrame = 0;
 
+  /** Over the panel while a card's being made, so the lines stay where they are under it. */
+  private stillCover = h('div', 'still-cover');
+
+  /** Whether a card's being made: the panel's lines and buttons are let alone meanwhile. */
+  setStill(still: boolean) {
+    this.stillCover.hidden = !still;
+  }
+
   /** Simple lookup's transcript, or the full lookup: grown out of its card, or at once. */
   setSimple(simple: boolean, animate: boolean) {
     const to = simple ? 0 : 1;
@@ -435,7 +456,7 @@ export const PANEL_STYLES = `
   -webkit-font-smoothing: antialiased;
 }
 /* the app's card beside the video's (PlayerScreen.kt): the theme's surface, rounded, on the gutter */
-.panel > .sheet { flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: ${CARD_RADIUS}px; overflow: hidden; background: var(--surface); }
+.panel > .sheet { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: ${CARD_RADIUS}px; overflow: hidden; background: var(--surface); }
 /* without rounded corners, as the app's: against the video, a hairline between */
 .panel.flat { padding: 0; background: var(--surface); box-shadow: inset 1px 0 0 color-mix(in srgb, var(--onSurface) 14%, transparent); }
 .panel.flat > .sheet { border-radius: 0; background: transparent; }
@@ -455,6 +476,8 @@ export const PANEL_STYLES = `
   --card-color: color-mix(in srgb, var(--onSurface) var(--card-shade, 5%), var(--surface)); }
 .panel .full { position: absolute; inset: 0; background: var(--surface); z-index: 1; }
 .panel .full[hidden] { display: none; }
+.panel .still-cover { position: absolute; inset: 0; z-index: 3; cursor: default; }
+.panel .still-cover[hidden] { display: none; }
 .panel .full-in { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .panel.flat .full { background: var(--surface); }
 

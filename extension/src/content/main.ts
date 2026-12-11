@@ -1742,9 +1742,13 @@ class Session {
     making.onClose = () => this.letGo();
     void this.overlay.taking(true);
     this.shownCard = making;
+    this.panel?.setStill(true);
     making.whenGone(() => {
       void this.overlay.taking(false);
-      if (this.shownCard === making) this.shownCard = null;
+      if (this.shownCard === making) {
+        this.shownCard = null;
+        this.panel?.setStill(false);
+      }
     });
     // the video into its picture first (or, where it can't be moved, drawn there), and the card
     // round it; the card's taken meanwhile, not after
@@ -1759,7 +1763,10 @@ class Session {
   /** What a card says, from what was looked up in which line. */
   private face(entry: Entry, cue: Cue, from: Lookup): CardFace {
     const length = from.length ?? from.result?.matchLength ?? entry.length;
-    const gloss = entry.definitions[0] ? glossaryText(entry.definitions[0].glossary).replace(/\s+/g, ' ').trim() : '';
+    // with simple lookup, the meaning it showed for the word; else the dictionary's first, flattened
+    const plain = this.simple && from.result ? plainOf(from.result) : null;
+    const gloss = plain?.entry === entry && plain.plain.meaning ? plain.plain.meaning
+      : entry.definitions[0] ? glossaryText(entry.definitions[0].glossary).replace(/\s+/g, ' ').trim() : '';
     return {
       sentence: cue.text,
       word: length > 0 ? [from.start, from.start + length] : null,
