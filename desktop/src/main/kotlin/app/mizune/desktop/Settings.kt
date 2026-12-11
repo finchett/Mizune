@@ -10,6 +10,7 @@ import app.mizune.anki.CardFormat
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardTarget
 import app.mizune.anki.MizuneNoteType
+import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.library.RecentVideos
 import app.mizune.library.Titles
 import app.mizune.library.isVideoName
@@ -343,15 +344,18 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     fun setBundledInstalled(name: String) = prefs.putBoolean("bundled:$name", true)
 
     /**
-     * The frequency list comes by itself on a new install: wanted from the first launch until it's
-     * in, and after that left alone, so one removed stays removed. Never wanted on an install from
-     * before this, which has no value here.
+     * The default dictionaries ([DictionaryCatalog.DEFAULTS]) come by themselves on a new install:
+     * each wanted from the first launch until it's in, and after that left alone, so one removed
+     * stays removed. Never wanted on an install from before it was a default, which has no value
+     * for it here. (The frequency list keeps the key it had when it was the only one.)
      */
-    val frequencyListWanted get() = prefs.get("frequency_list", null) == "wanted"
-    fun wantFrequencyList() {
-        if (prefs.get("frequency_list", null) == null) prefs.put("frequency_list", "wanted")
+    fun defaultWanted(entry: DictionaryCatalog.Entry) = prefs.get(defaultKey(entry), null) == "wanted"
+    fun wantDefault(entry: DictionaryCatalog.Entry) {
+        if (prefs.get(defaultKey(entry), null) == null) prefs.put(defaultKey(entry), "wanted")
     }
-    fun frequencyListLanded() = prefs.put("frequency_list", "done")
+    fun defaultLanded(entry: DictionaryCatalog.Entry) = prefs.put(defaultKey(entry), "done")
+    private fun defaultKey(entry: DictionaryCatalog.Entry) =
+        if (entry == DictionaryCatalog.JPDB) "frequency_list" else "default_dictionary:${entry.id}"
 
     // per video, keyed by a hash of the path (Preferences keys are limited to 80 characters)
 

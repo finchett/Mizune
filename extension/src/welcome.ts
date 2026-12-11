@@ -237,7 +237,7 @@ function peek(): Child[] {
 
 // Dictionaries ----------------------------------------------------------------------------------
 
-/** What's fetched without being asked for: the catalog's recommended entries (the frequency list). The rest are in the settings. */
+/** What's fetched without being asked for: the catalog's recommended entries (the frequency list and the names). The rest are in the settings. */
 let catalog: CatalogEntry[] = [];
 /**
  * How each dictionary asked for is getting on, as the installer says (installs.ts): it runs
@@ -263,7 +263,7 @@ const toFetch = () => catalog.filter((e) => e.installed == null && (!installs.ha
 let askedBrowser = false;
 
 /**
- * The frequency list isn't a choice: it's fetched as the dictionaries' step comes. The browser
+ * The recommended dictionaries aren't a choice: they're fetched as the dictionaries' step comes. The browser
  * still asks whether Mizune may reach GitHub, which it only does in a click, so this is called
  * in the click that brings the step, and by the row's own Download if that was refused.
  */
@@ -364,12 +364,12 @@ function dictionariesStep(): Child[] {
   return [
     stepOf(),
     headline('Your dictionaries'),
-    body('Words are looked up in dictionaries kept in this browser. JMdict comes built in, and a frequency list is downloaded from its maker to show how common each word is.'),
+    body('Words are looked up in dictionaries kept in this browser. JMdict comes built in, and a frequency list and a dictionary of names are downloaded from their makers.'),
     gap(),
     box(row([BUILT_IN.name, h('span', 'badge', 'Built in')], BUILT_IN.description, installStatus(BUILT_IN.name, builtInThere)),
       ...(catalog.length ? rows : [row('Getting the list…', null)])),
     h('div', 'small-note', downloadsRefused
-      ? 'Mizune needs to reach GitHub to download the frequency list. Allow it here, or add it later in the settings.'
+      ? 'Mizune needs to reach GitHub to download these. Allow it here, or add them later in the settings.'
       : 'Jitendex and any other Yomitan dictionary can be added in the settings.'),
   ];
 }

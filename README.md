@@ -25,8 +25,8 @@ Immersion Player.
 
 - **Lookups.** Click a word or drag across a phrase. Mizune finds the longest word at that
   point and undoes the conjugation, so 食べさせられなかった finds 食べる and shows the steps.
-  JMdict is built in. Jitendex, JPDB frequencies, pitch accent and any other Yomitan
-  dictionary can be added.
+  JMdict is built in, and JPDB frequencies and JMnedict, for names, download on first start.
+  Jitendex, pitch accent and any other Yomitan dictionary can be added.
 - **Line by line.** Go back or forward a line, or replay the current one. The video can also
   pause at the end of every line.
 - **Peek.** Hold **i**, or hold the line on Android, to see the line in a language you know:

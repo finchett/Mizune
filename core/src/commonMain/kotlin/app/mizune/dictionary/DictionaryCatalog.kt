@@ -2,7 +2,9 @@ package app.mizune.dictionary
 
 /**
  * Yomitan dictionaries worth having beside the bundled JMdict, downloaded from where their makers
- * publish them. Once installed, each is known by the start of its title.
+ * publish them. Once installed, each is known by the start of its title. The recommended ones, the
+ * frequency list and the names, come by themselves on a new install ([DEFAULTS]); the rest are
+ * there to add.
  */
 object DictionaryCatalog {
     data class Entry(
@@ -13,6 +15,7 @@ object DictionaryCatalog {
         /** About how big the download is, to say before it starts. */
         val megabytes: Int,
         val titlePrefix: String,
+        /** Downloaded by itself on a new install. */
         val recommended: Boolean,
     )
 
@@ -23,7 +26,7 @@ object DictionaryCatalog {
         url = "https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip",
         megabytes = 39,
         titlePrefix = "Jitendex",
-        // (the bundled JMdict is the one to start with: this is for those who'd rather have it)
+        // (never by itself: the bundled JMdict is the one to start with, and this is for those who'd rather have it)
         recommended = false,
     )
     val JPDB = Entry(
@@ -42,9 +45,13 @@ object DictionaryCatalog {
         url = "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMnedict.zip",
         megabytes = 11,
         titlePrefix = "JMnedict",
-        recommended = false,
+        // (and a lookup that finds only a name is seen for one, so the word picked for a line can pass it over)
+        recommended = true,
     )
-    val ENTRIES = listOf(JITENDEX, JPDB, JMNEDICT)
+    val ENTRIES = listOf(JPDB, JMNEDICT, JITENDEX)
+
+    /** What a new install downloads by itself, beside the bundled JMdict. */
+    val DEFAULTS = ENTRIES.filter { it.recommended }
 
     /** The bundled JMdict's title starts so; Jitendex turns it off. */
     const val JMDICT_PREFIX = "JMdict"

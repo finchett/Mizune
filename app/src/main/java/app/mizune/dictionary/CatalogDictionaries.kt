@@ -10,8 +10,8 @@ import java.io.File
 
 /**
  * The dictionaries worth having beside the bundled JMdict ([DictionaryCatalog]), downloaded from
- * where their makers publish them: any of them from Settings, and the frequency list by itself on
- * a new install, as nothing lets it be bundled.
+ * where their makers publish them: any of them from Settings, and the default ones, the frequency
+ * list and the names, by themselves on a new install, as nothing lets them be bundled.
  */
 object CatalogDictionaries {
     /** Where a dictionary that was asked for has got to. */
@@ -36,23 +36,23 @@ object CatalogDictionaries {
     private fun prefs(context: Context) = context.getSharedPreferences("catalog_dictionaries", Context.MODE_PRIVATE)
 
     /**
-     * On a new install, sends for the frequency list, at each start until it's in. After that it's
-     * left alone, so one removed stays removed; an install from before this is never sent one.
+     * On a new install, sends for the default dictionaries ([DictionaryCatalog.DEFAULTS]: the
+     * frequency list and the names), at each start until each is in. After that it's left alone,
+     * so one removed stays removed; an install from before one was a default is never sent it.
      * Call it before the bundled dictionaries are set up, which is how a new install is told.
      */
-    fun fetchFrequencyList(context: Context, database: DictionaryDatabase) {
+    fun fetchDefaults(context: Context, database: DictionaryDatabase) {
         val prefs = prefs(context)
-        if (!prefs.contains(FREQUENCY_LIST)) {
-            val new = context.getSharedPreferences("bundled_dictionaries", Context.MODE_PRIVATE).all.isEmpty()
-            if (!new) return
-            prefs.edit { putString(FREQUENCY_LIST, "wanted") }
+        val new = context.getSharedPreferences("bundled_dictionaries", Context.MODE_PRIVATE).all.isEmpty()
+        val installed = database.dictionaries()
+        val wanted = DictionaryCatalog.DEFAULTS.filter { entry ->
+            val key = defaultKey(entry)
+            if (!prefs.contains(key) && new) prefs.edit { putString(key, "wanted") }
+            val stillWanted = prefs.getString(key, null) == "wanted"
+            if (stillWanted && DictionaryCatalog.installed(entry, installed) != null) prefs.edit { putString(key, "done") }
+            prefs.getString(key, null) == "wanted"
         }
-        if (prefs.getString(FREQUENCY_LIST, null) != "wanted") return
-        if (DictionaryCatalog.installed(DictionaryCatalog.JPDB, database.dictionaries()) != null) {
-            prefs.edit { putString(FREQUENCY_LIST, "done") }
-        } else {
-            install(context, database, listOf(DictionaryCatalog.JPDB))
-        }
+        if (wanted.isNotEmpty()) install(context, database, wanted)
     }
 
     /** Downloads and imports [entries] one after another in the background, skipping any already under way. */
@@ -82,7 +82,7 @@ object CatalogDictionaries {
                         .forEach { database.setEnabled(it.id, false) }
                 }
             }
-            if (entry == DictionaryCatalog.JPDB) prefs(context).edit { putString(FREQUENCY_LIST, "done") }
+            if (entry.recommended) prefs(context).edit { putString(defaultKey(entry), "done") }
             status(Install.Done)
         } catch (e: Exception) {
             status(Install.Failed(e.message ?: e.toString()))
@@ -91,5 +91,7 @@ object CatalogDictionaries {
         }
     }
 
-    private const val FREQUENCY_LIST = "frequency_list"
+    /** Whether a default's wanted or done; the frequency list keeps the key it had when it was the only one. */
+    private fun defaultKey(entry: DictionaryCatalog.Entry) =
+        if (entry == DictionaryCatalog.JPDB) "frequency_list" else "default_dictionary:${entry.id}"
 }
