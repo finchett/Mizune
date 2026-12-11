@@ -107,4 +107,54 @@ class SimpleLookupTest {
         assertEquals("ほう", plainEntry(LookupResult("方", 0, 2, listOf(kata, hou)), "Go that way.")!!.entry.reading)
         assertEquals("かた", plainEntry(LookupResult("方", 0, 2, listOf(kata, hou)), "Who is that?")!!.entry.reading)
     }
+
+    @Test
+    fun aCommonWordAsWrittenAndRead() {
+        fun tagged(tags: String) = okiru.copy(definitions = okiru.definitions.map { it.copy(termTags = tags) })
+        assertTrue(isCommon(tagged("⭐ ichi news16k")))
+        assertTrue(isCommon(tagged("P")))
+        assertFalse(isCommon(tagged("")))
+        assertFalse(isCommon(tagged("ichi news16k")))
+    }
+
+    @Test
+    fun theMeaningShownsMarks() {
+        val yatsu = TermEntry(
+            "奴", "やつ", sourceLength = 1, reasons = emptyList(),
+            definitions = listOf(
+                Definition("JMdict", glossary("fellow", "guy"), "1 n uk", "⭐ ichi"),
+                Definition("JMdict", glossary("thing", "object"), "2 n col uk", "⭐ ichi"),
+            ),
+            frequencies = emptyList(), pitchPositions = emptyList(),
+        )
+        val marks = marksOf(plainEntry(LookupResult("奴", 0, 1, listOf(yatsu)), "What a strange thing.")!!)
+        assertEquals(listOf(MarkKind.Common, MarkKind.Kana, MarkKind.Casual), marks.map { it.kind })
+        assertEquals(listOf(MarkKind.Common, MarkKind.Kana), marksOf(plainEntry(LookupResult("奴", 0, 1, listOf(yatsu)), null)!!).map { it.kind })
+    }
+
+    private fun name(expression: String, reading: String, vararg rows: Pair<String, String>) = TermEntry(
+        expression, reading, sourceLength = expression.length, reasons = emptyList(),
+        definitions = rows.map { (tags, glossary) -> Definition("JMnedict [2026-12-09]", glossary, tags, "") },
+        frequencies = emptyList(), pitchPositions = emptyList(),
+    )
+
+    @Test
+    fun aNameSaysWhatKindItIs() {
+        // JMnedict has a name's readings where a word's meanings go
+        val surname = plainEntry(LookupResult("高橋さん", 0, 2, listOf(name("高橋", "高橋", "surname" to """["たかはし"]"""))), null)!!
+        assertEquals("Surname", surname.meaning)
+        assertEquals("たかはし", surname.reading)
+        // several kinds, each once, the first first; "unclass" only when it's all there is
+        val both = name("森川", "森川", "place" to """["もりかわ"]""", "surname" to """["もりかわ","もりがわ"]""", "unclass" to """["しんせん"]""")
+        val plain = plainEntry(LookupResult("森川", 0, 2, listOf(both)), null)!!
+        assertEquals("Place name or surname", plain.meaning)
+        assertEquals("もりかわ・もりがわ・しんせん", plain.reading)
+        assertEquals("Name", plainEntry(LookupResult("灯里", 0, 2, listOf(name("灯里", "灯里", "unclass" to """["あかり"]"""))), null)!!.meaning)
+        // with the English it has
+        val abroad = name("東京", "トンキン", "place" to """["Tonkin (Indo-China)","(Gulf of) Tonkin"]""")
+        val far = plainEntry(LookupResult("東京", 0, 2, listOf(abroad)), null)!!
+        assertEquals("Place name: Tonkin (Indo-China), (Gulf of) Tonkin", far.meaning)
+        assertEquals("トンキン", far.reading)
+        assertEquals("Man's full name", plainEntry(LookupResult("山田一郎", 0, 4, listOf(name("山田一郎", "山田一郎", "masc person" to """["やまだいちろう"]"""))), null)!!.meaning)
+    }
 }

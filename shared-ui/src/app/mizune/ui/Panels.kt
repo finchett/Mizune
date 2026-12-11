@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -69,8 +70,18 @@ fun TappableText(
     onHover: ((Int?) -> Unit)? = null,
     /** The pill behind [highlight], if not the usual. */
     highlightColor: Color? = null,
+    /**
+     * Where the word holding a character starts, if it's known: the half of a space nearer the word
+     * before it looks that word up from its start, not from its last character.
+     */
+    wordStart: ((Int) -> Int?)? = null,
+    /** A fainter pill, under [highlight]'s, as behind the word under the pointer; [hintAlpha] fades it. */
+    hint: IntRange? = null,
+    hintColor: Color = Color.Transparent,
+    hintAlpha: Float = 1f,
 ) {
     val hover by rememberUpdatedState(onHover)
+    val startOf by rememberUpdatedState(wordStart)
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var selection by remember(text) { mutableStateOf<IntRange?>(null) }
     var holding by remember { mutableStateOf(false) }
@@ -96,7 +107,12 @@ fun TappableText(
         modifier = modifier
             .drawBehind {
                 val l = layout ?: return@drawBehind
-                if (validRange != null) drawHighlight(l, validRange, pillColor)
+                val hinted = hint?.takeIf { !it.isEmpty() && it.first >= 0 && it.last < text.length && hintAlpha > 0f }
+                val main = validRange?.let { pills(l, it) }.orEmpty()
+                // the two side by side meet halfway between their words rather than overlapping
+                val (faint, kept) = apart(hinted?.let { pills(l, it) }.orEmpty(), main, 2.dp.toPx())
+                faint.forEach { drawPill(it, hintColor.copy(alpha = hintColor.alpha * hintAlpha)) }
+                kept.forEach { drawPill(it, pillColor) }
             }
             .pointerInput(text, onHold) {
                 detectTapGestures(
@@ -109,7 +125,7 @@ fun TappableText(
                     },
                     onLongPress = onHold?.let { hold -> { holding = true; hold(true) } },
                     onTap = { position ->
-                        val index = layout?.let { characterAt(it, position, text.length) }
+                        val index = layout?.let { characterAt(it, position, text.length, startOf) }
                         if (index != null) onTap(index) else onTapOutside?.invoke()
                     },
                 )
@@ -123,7 +139,7 @@ fun TappableText(
                         val index = when (event.type) {
                             PointerEventType.Exit -> null
                             PointerEventType.Enter, PointerEventType.Move ->
-                                layout?.let { characterAt(it, event.changes.first().position, text.length) }
+                                layout?.let { characterAt(it, event.changes.first().position, text.length, startOf) }
                             else -> continue
                         }
                         if (index != last) {
@@ -139,7 +155,7 @@ fun TappableText(
                 var anchor = -1
                 detectHorizontalDragGestures(
                     onDragStart = { position ->
-                        anchor = if (holding) -1 else layout?.let { characterAt(it, position, text.length) } ?: -1
+                        anchor = if (holding) -1 else layout?.let { characterAt(it, position, text.length, startOf) } ?: -1
                         if (anchor >= 0) selection = anchor..anchor
                     },
                     onHorizontalDrag = { change, _ ->
@@ -160,31 +176,77 @@ fun TappableText(
     )
 }
 
-/** Rounded pill behind [range], one per visual line it spans. */
-private fun DrawScope.drawHighlight(layout: TextLayoutResult, range: IntRange, color: Color) {
+/** Where the rounded pills behind [range] go, one per visual line it spans. */
+private fun DrawScope.pills(layout: TextLayoutResult, range: IntRange): List<Rect> {
     val padX = 5.dp.toPx()
     val padY = 1.dp.toPx()
-    val radius = CornerRadius(8.dp.toPx())
-    range.groupBy { layout.getLineForOffset(it) }.forEach { (line, offsets) ->
+    return range.groupBy { layout.getLineForOffset(it) }.map { (line, offsets) ->
         val boxes = offsets.map { layout.getBoundingBox(it) }
-        val left = boxes.minOf { it.left } - padX
-        val right = boxes.maxOf { it.right } + padX
-        val top = layout.getLineTop(line) + padY
-        val bottom = layout.getLineBottom(line) - padY
-        drawRoundRect(color, topLeft = Offset(left, top), size = Size(right - left, bottom - top), cornerRadius = radius)
+        Rect(boxes.minOf { it.left } - padX, layout.getLineTop(line) + padY, boxes.maxOf { it.right } + padX, layout.getLineBottom(line) - padY)
     }
 }
 
-internal fun characterAt(layout: TextLayoutResult, position: Offset, length: Int): Int? {
+/**
+ * [a] and [b] kept from overlapping: where pills of each share a row and run into each other,
+ * both end halfway between, [gap] apart.
+ */
+private fun apart(a: List<Rect>, b: List<Rect>, gap: Float): Pair<List<Rect>, List<Rect>> {
+    val left = a.toMutableList()
+    val right = b.toMutableList()
+    for (i in left.indices) for (j in right.indices) {
+        val p = left[i]
+        val q = right[j]
+        if (p.top != q.top || p.left >= q.right || q.left >= p.right) continue
+        if (p.center.x <= q.center.x) {
+            val mid = (p.right + q.left) / 2
+            left[i] = p.copy(right = mid - gap / 2)
+            right[j] = q.copy(left = mid + gap / 2)
+        } else {
+            val mid = (q.right + p.left) / 2
+            right[j] = q.copy(right = mid - gap / 2)
+            left[i] = p.copy(left = mid + gap / 2)
+        }
+    }
+    return left to right
+}
+
+private fun DrawScope.drawPill(pill: Rect, color: Color) {
+    drawRoundRect(color, topLeft = pill.topLeft, size = pill.size, cornerRadius = CornerRadius(8.dp.toPx()))
+}
+
+internal fun characterAt(layout: TextLayoutResult, position: Offset, length: Int, wordStart: ((Int) -> Int?)? = null): Int? {
     if (length == 0) return null
     val line = layout.getLineForVerticalPosition(position.y)
     if (position.x < layout.getLineLeft(line) - 8 || position.x > layout.getLineRight(line) + 8) return null
     val offset = layout.getOffsetForPosition(position).coerceIn(0, length - 1)
     // getOffsetForPosition returns the nearest caret, and the character tapped may be on either side
     // of it: the previous one is to the left in Japanese but to the right in Arabic or Hebrew
-    return listOf(offset, offset - 1, offset + 1).firstOrNull { index ->
+    val index = listOf(offset, offset - 1, offset + 1).firstOrNull { index ->
         index in 0 until length && layout.getBoundingBox(index).let { position.x >= it.left && position.x <= it.right }
     } ?: offset
+    return besideSpace(layout, position, index, wordStart)
+}
+
+/**
+ * A space between words belongs half to each: on one, the word on the nearer side of it in the same
+ * row (the one before from its start, where [wordStart] knows it), so the pointer never falls
+ * between two words onto nothing.
+ */
+private fun besideSpace(layout: TextLayoutResult, position: Offset, index: Int, wordStart: ((Int) -> Int?)?): Int {
+    val text = layout.layoutInput.text
+    if (!text[index].isWhitespace()) return index
+    val row = layout.getLineForOffset(index)
+    fun nearest(step: Int): Int? {
+        var k = index + step
+        while (k in text.indices && text[k].isWhitespace()) k += step
+        return k.takeIf { it in text.indices && layout.getLineForOffset(it) == row }
+    }
+    val before = nearest(-1)
+    val after = nearest(1)
+    if (before == null || after == null) return before ?: after ?: index
+    // either way round, for right-to-left text too
+    fun away(k: Int) = layout.getBoundingBox(k).let { maxOf(it.left - position.x, position.x - it.right, 0f) }
+    return if (away(before) <= away(after)) wordStart?.invoke(before) ?: before else after
 }
 
 @Composable

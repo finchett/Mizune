@@ -287,7 +287,8 @@ fun PlayerScreen(
                     .getOrNull() to split(text)
             }
             keep(words)
-            if (mine == generation) lookup = ActiveLookup(line, text, start, result)
+            // nothing there, as on punctuation, is a finished lookup that found nothing, not one still running
+            if (mine == generation) lookup = ActiveLookup(line, text, start, result ?: LookupResult(text, start, 0, emptyList()))
         }
     }
 
@@ -304,7 +305,8 @@ fun PlayerScreen(
     LaunchedEffect(lineIndex, lineText, hasDictionaries, relook, jumpingTo) {
         if (jumpingTo >= 0 && lineIndex != jumpingTo) return@LaunchedEffect
         val cue = primary?.cues?.getOrNull(lineIndex)?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
-        if (lookup?.lineIndex != lineIndex || lookup?.text != cue.text) {
+        val nothing = lookup?.result?.entries?.isEmpty() == true
+        if (lookup?.lineIndex != lineIndex || lookup?.text != cue.text || nothing) {
             val mine = ++generation
             val text = cue.text
             val early = ahead?.takeIf { it.lineIndex == lineIndex && it.text == text }
@@ -442,7 +444,8 @@ fun PlayerScreen(
     }
     val closePopup = {
         popupOpen = false
-        if (lookup?.lineIndex != lineIndex) relook++
+        // a word in another line, or nothing (a pointer on punctuation): the line playing looked up again
+        if (lookup?.lineIndex != lineIndex || lookup?.result?.entries?.isEmpty() == true) relook++
         if (resumeAfterPopup) session.play()
         resumeAfterPopup = false
     }.takeIf { popupOpen }
@@ -491,6 +494,7 @@ fun PlayerScreen(
                             onSelect = { line, text, start, end -> openPopup(); startLookup(line, text, start, end - start) },
                             cardButton = cardButton,
                             simpleEntry = simpleEntry.takeIf { simple },
+                            wordAt = { text, index -> splitLines[text]?.wordAt(index) },
                         )
                     }
                 } else null,
@@ -1599,6 +1603,8 @@ private fun BoxScope.LineOverVideo(
     cardButton: (@Composable (TermEntry) -> Unit)?,
     /** For simple lookup, the short entry in place of the full ones; it's as tall as it needs. */
     simpleEntry: (@Composable (ActiveLookup, Modifier) -> Unit)? = null,
+    /** The word holding a line's character, if the line's been split into words. */
+    wordAt: (String, Int) -> IntRange? = { _, _ -> null },
 ) {
     val primary by session.primary.collectAsState()
     val secondary by session.secondary.collectAsState()
@@ -1610,9 +1616,15 @@ private fun BoxScope.LineOverVideo(
     var overLine by remember { mutableStateOf(false) }
     var overLookup by remember { mutableStateOf(false) }
     val pointedAt = overLine || overLookup
+    // a word clicked stays up while the pointer crosses other words, as on its way to a second row,
+    // until it leaves the line and the entries
+    var pinned by remember(lineIndex) { mutableStateOf(false) }
+    // meanwhile, a faint pill behind the word under the pointer, so it's clear what a click would pick
+    var underPointer by remember(lineIndex) { mutableStateOf<Int?>(null) }
     // gone as soon as the pointer is: the gap up to the entries counts as theirs, so crossing it
     // never leaves both
     LaunchedEffect(lookup != null, pointedAt) {
+        if (!pointedAt) pinned = false
         if (lookup != null && !pointedAt) onClose()
     }
     // it rises above the bar while that's up, but never moves out from under the pointer or its
@@ -1694,6 +1706,11 @@ private fun BoxScope.LineOverVideo(
                     val highlight = lookup?.takeIf { it.lineIndex == lineIndex && it.result != null && it.result.matchLength > 0 }
                         ?.let { it.start until it.start + it.result!!.matchLength }
                     val japaneseAlpha by animateFloatAsState(if (peeking) 0f else 1f, label = "japaneseAlpha")
+                    val hovered = underPointer?.takeIf { pinned && !peeking }?.let { wordAt(cue.text, it) ?: it..it }
+                        ?.takeIf { highlight == null || it.first !in highlight }
+                    var lastHovered by remember(lineIndex) { mutableStateOf<IntRange?>(null) }
+                    if (hovered != null) lastHovered = hovered
+                    val hoverAlpha by animateFloatAsState(if (hovered != null) 1f else 0f, tween(HOVER_FADE_MS), label = "pinnedHover")
                     TappableText(
                         text = cue.text,
                         highlight = highlight,
@@ -1704,10 +1721,23 @@ private fun BoxScope.LineOverVideo(
                             color = Color.White,
                             shadow = shadow,
                         ),
-                        onTap = { onLookup(lineIndex, cue.text, it) },
+                        onTap = {
+                            pinned = true
+                            onLookup(lineIndex, cue.text, it)
+                        },
                         onHold = { mouseHold = it },
-                        onSelect = { start, end -> onSelect(lineIndex, cue.text, start, end) },
-                        onHover = { index -> if (index != null && !peeking) onLookup(lineIndex, cue.text, index) },
+                        onSelect = { start, end ->
+                            pinned = true
+                            onSelect(lineIndex, cue.text, start, end)
+                        },
+                        onHover = { index ->
+                            underPointer = index
+                            if (index != null && !peeking && !pinned) onLookup(lineIndex, cue.text, index)
+                        },
+                        wordStart = { index -> wordAt(cue.text, index)?.first },
+                        hint = hovered ?: lastHovered,
+                        hintColor = Color.White.copy(alpha = PINNED_HOVER_ALPHA),
+                        hintAlpha = hoverAlpha,
                         modifier = Modifier.graphicsLayer { alpha = japaneseAlpha },
                     )
                     // while peeking, the Japanese stays laid out (invisible) under the English, and the
@@ -1732,6 +1762,10 @@ private fun BoxScope.LineOverVideo(
         }
     }
 }
+
+/** While a word's pinned over the video, how strong the pill behind another under the pointer is, and its fade. */
+private const val PINNED_HOVER_ALPHA = 0.14f
+private const val HOVER_FADE_MS = 120
 
 /** -Dmizune.stats: prints frames drawn per second, to check nothing is dropped between mpv and Compose. */
 private object FrameStats {

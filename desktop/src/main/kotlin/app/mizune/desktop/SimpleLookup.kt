@@ -2,7 +2,6 @@ package app.mizune.desktop
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.Animatable
@@ -82,6 +81,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.mizune.dictionary.Definition
+import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.LookupResult
 import app.mizune.dictionary.SenseMatch
 import app.mizune.dictionary.TermEntry
@@ -106,10 +107,21 @@ import kotlinx.coroutines.withContext
  * translation gives it away ([inContext]), else the dictionary's first. Its English, as "to go out
  * with, to go steady with, to associate with", has the words the translation uses first.
  */
-internal data class PlainEntry(val entry: TermEntry, val meaning: String, val inContext: Boolean)
+internal data class PlainEntry(
+    val entry: TermEntry,
+    val meaning: String,
+    val inContext: Boolean,
+    /** The dictionary's tags on the meaning shown, as uk (usually kana) or col (colloquial). */
+    val tags: List<String> = emptyList(),
+    /** Over the word, in place of the entry's reading: a name's readings, which its dictionary has as its meanings. */
+    val reading: String? = null,
+)
 
 /** How many ways of saying its meaning a simple entry shows. */
 private const val GLOSSES = 3
+
+/** How many kinds of name a name's entry says it is, as "Surname or place name". */
+private const val NAME_KINDS = 2
 
 /** A note on a meaning, as "(usu. of unfavourable incidents)": the full entry under More has it. Short ones, as "(fire)", stay. */
 private val NOTE = Regex("\\s*\\([^)]{13,}\\)")
@@ -131,6 +143,9 @@ internal class LineWords(val text: String, private val words: List<Word>) {
      */
     fun around(start: Int, length: Int, expression: String): Set<String> =
         words.filter { (it.end <= start || it.start >= start + length) && it.expression != expression }.flatMap { it.english }.toSet()
+
+    /** The word holding the character at [index], if one does. */
+    fun wordAt(index: Int): IntRange? = words.firstOrNull { index >= it.start && index < it.end }?.let { it.start until it.end }
 }
 
 /** [text] split into words, each the longest the dictionary has from where the last ended. */
@@ -143,7 +158,7 @@ internal fun lineWords(app: DesktopApp, text: String): LineWords {
             at++
             continue
         }
-        val english = sensesOf(entry).firstOrNull().orEmpty().flatMap { SenseMatch.words(it.replace(NOTE, "")) }.toSet()
+        val english = senseRows(entry).firstOrNull()?.second.orEmpty().flatMap { SenseMatch.words(it.replace(NOTE, "")) }.toSet()
         words += LineWords.Word(at, at + entry.sourceLength, entry.expression, english)
         at += entry.sourceLength.coerceAtLeast(1)
     }
@@ -159,30 +174,93 @@ internal fun plainEntry(result: LookupResult, translation: String?, words: LineW
     val first = result.entries.firstOrNull() ?: return null
     val others = words?.takeIf { it.text == result.text }?.around(result.start, first.sourceLength, first.expression).orEmpty()
     val options = result.entries.takeWhile { it.sourceLength == first.sourceLength }.map { entry ->
-        val senses = sensesOf(entry)
-        val best = SenseMatch.best(senses, translation, others)
-        Triple(entry, senses, best)
+        val rows = senseRows(entry)
+        val senses = rows.map { it.second }
+        Triple(entry, rows, SenseMatch.best(senses, translation, others))
     }
     // the first of the best, so a tie goes to the dictionary's own order
-    val (entry, senses, best) = options.maxBy { (_, senses, best) ->
-        best?.let { SenseMatch.score(senses[it], translation.orEmpty(), others) } ?: 0.0
+    val (entry, rows, best) = options.maxBy { (_, rows, best) ->
+        best?.let { SenseMatch.score(rows[it].second, translation.orEmpty(), others) } ?: 0.0
     }
-    val glosses = senses.getOrNull(best ?: 0).orEmpty()
+    if (rows.isNotEmpty() && rows.all { it.first.dictionaryTitle.startsWith(DictionaryCatalog.JMNEDICT.titlePrefix) }) return nameEntry(entry, rows)
+    val (definition, glosses) = rows.getOrNull(best ?: 0) ?: (null to emptyList())
     // the ones the translation says first; the rest as the dictionary has them
     val scores = SenseMatch.scores(glosses, translation, others)
     val shown = glosses.indices.sortedByDescending { scores[it] }.take(GLOSSES)
         .map { glosses[it].replace(NOTE, "").replace(LEADS_ON, "").trim() }
     // "fine; no, thank you", not "fine, no, thank you"
     val meaning = shown.joinToString(if (shown.any { ',' in it }) "; " else ", ")
-    return PlainEntry(entry, meaning, inContext = best != null)
+    val tags = definition?.definitionTags?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
+    return PlainEntry(entry, meaning, inContext = best != null, tags = tags)
 }
 
-/** [entry]'s meanings in the first of its dictionaries, without the rows that only list other forms. */
-private fun sensesOf(entry: TermEntry): List<List<String>> {
+/**
+ * A name, as 永束 is in JMnedict, said as one: its readings over it, which that dictionary has as its
+ * meanings, and for its meaning what kind of name it is, "Surname" or "Place name", with any English
+ * the dictionary has besides, as for トンキン, "Place name: Tonkin (Indo-China)". A name of several
+ * kinds, as 林 is, has each once, the first first.
+ */
+private fun nameEntry(entry: TermEntry, rows: List<Pair<Definition, List<String>>>): PlainEntry {
+    val glosses = rows.flatMap { it.second }.distinct()
+    val (readings, english) = glosses.partition { gloss -> gloss.all { it.isKana() } }
+    val kinds = rows.flatMap { (definition, _) -> nameKinds(definition.definitionTags.split(' ')) }.distinct()
+        .let { all -> all.filter { it != "Name" }.ifEmpty { all } }
+    val kind = kinds.take(NAME_KINDS).joinToString(" or ").ifEmpty { "Name" }.let { k -> k.take(1) + k.drop(1).lowercase() }
+    val meaning = if (english.isEmpty()) kind else "$kind: ${english.take(GLOSSES).joinToString(", ")}"
+    val reading = readings.takeIf { it.isNotEmpty() }?.joinToString("・")
+        ?: entry.reading.takeIf { it != entry.expression }
+    return PlainEntry(entry, meaning, inContext = false, reading = reading.orEmpty())
+}
+
+/** What kind of name JMnedict's tags on a row say it is: masc is "Male given name". */
+private fun nameKinds(tags: List<String>): List<String> {
+    val person = "person" in tags
+    return tags.mapNotNull { tag ->
+        when (tag) {
+            "surname" -> "Surname"
+            "given" -> "Given name"
+            "fem" -> if (person) null else "Female given name"
+            "masc" -> if (person) null else "Male given name"
+            "person" -> when {
+                "fem" in tags -> "Woman's full name"
+                "masc" in tags -> "Man's full name"
+                else -> "Full name"
+            }
+            "place" -> "Place name"
+            "station" -> "Station"
+            "organization" -> "Organization"
+            "company" -> "Company"
+            "product" -> "Product name"
+            "work" -> "Title of a work"
+            "group" -> "Group"
+            "char" -> "Character"
+            "fict" -> "Fictional name"
+            "dei" -> "Deity"
+            "myth" -> "Name from mythology"
+            "ev" -> "Event"
+            "serv" -> "Service"
+            "obj" -> "Object"
+            "doc" -> "Document"
+            "creat" -> "Creature"
+            "leg" -> "Legend"
+            "ship" -> "Ship"
+            "unclass" -> "Name"
+            else -> null
+        }
+    }
+}
+
+private fun Char.isKana() = this in '\u3041'..'\u309F' || this in '\u30A0'..'\u30FF' || this == '・' || this == '　' || this == ' '
+
+/**
+ * [entry]'s meanings in the first of its dictionaries, each with the definition it's from, without
+ * the rows that only list other forms.
+ */
+private fun senseRows(entry: TermEntry): List<Pair<Definition, List<String>>> {
     val title = entry.definitions.firstOrNull()?.dictionaryTitle ?: return emptyList()
     return entry.definitions
         .filter { it.dictionaryTitle == title && "forms" !in it.definitionTags.split(' ') }
-        .flatMap { Glossary.senses(it.glossaryJson) }
+        .flatMap { definition -> Glossary.senses(definition.glossaryJson).map { definition to it } }
 }
 
 /**
@@ -223,12 +301,18 @@ internal fun SimpleEntry(
                     // the row's there for a word without a reading too, as カメラ, so every word's entry is the
                     // same height and the buttons stay put from one to the next. One row high whatever the
                     // font: kana can make it a pixel taller than an empty one
+                    // the word's marks at the row's end, in the top corner, as far from the divider above as
+                    // from the card's side
                     val reading = MaterialTheme.typography.labelLarge
-                    Text(
-                        if (entry.reading != entry.expression) entry.reading else "",
-                        style = reading, color = scheme.onSurfaceVariant,
-                        modifier = Modifier.height(with(LocalDensity.current) { reading.lineHeight.toDp() }),
-                    )
+                    val marks = remember(plain) { marksOf(plain) }
+                    Row(Modifier.fillMaxWidth().height(with(LocalDensity.current) { reading.lineHeight.toDp() })) {
+                        Text(
+                            plain.reading ?: if (entry.reading != entry.expression) entry.reading else "",
+                            style = reading, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (marks.isNotEmpty()) WordMarks(marks, Modifier.padding(start = 12.dp))
+                    }
                     Text(entry.expression, style = MaterialTheme.typography.headlineMedium, color = scheme.onSurface)
                     // in the transcript's card, at most [MEANING_ROWS] rows, so the card keeps its size; More has the rest
                     Text(
@@ -237,7 +321,7 @@ internal fun SimpleEntry(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                Column(still()) {
+                Column(still().then(covering())) {
                     Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         saveButton?.invoke(entry)
                         TextAction(if (more) "Less" else "More", onClick = { more = !more })
@@ -258,6 +342,10 @@ internal fun SimpleEntry(
  */
 @Composable
 private fun BottomGlides(modifier: Modifier, content: @Composable () -> Unit) {
+    // in the transcript's card, the line held's ride its bottom edge as the card eases to its height,
+    // so they go with it rather than jumping, until More opens or closes under them
+    val card = LocalCardPart.current?.takeIf { it.held }?.size
+    val riding = remember { object { var on = true; var lastHeight = -1 } }
     // where the last child goes, as laid out, and where it is on its way there
     var target by remember { mutableIntStateOf(-1) }
     val at = remember { Animatable(0f) }
@@ -282,6 +370,16 @@ private fun BottomGlides(modifier: Modifier, content: @Composable () -> Unit) {
         layout(constraints.maxWidth, height) {
             var y = 0
             placeables.dropLast(1).forEach { it.place(0, y); y += it.height }
+            if (card != null && last != null && placeables.size > 1) {
+                if (riding.lastHeight >= 0 && last.height != riding.lastHeight) riding.on = false
+                riding.lastHeight = last.height
+                // over what's above them if they must, on their way down a taller line's card: covered, they
+                // are its bottom
+                if (riding.on) {
+                    last.place(0, lastAt + if (card.goal >= 0) (card.shown.value - card.goal).roundToInt() else 0)
+                    return@layout
+                }
+            }
             // a first or only child goes straight where it belongs
             val glide = if (placeables.size > 1 && placed) at.value.roundToInt().coerceAtLeast(above) else lastAt
             last?.place(0, if (placeables.size > 1) glide else 0)
@@ -701,6 +799,18 @@ private fun CardFrame(
     // at least as tall as a one-row line and a word's three meanings, so the card keeps its size
     // from line to line, and only a longer line, or More, grows it
     val leastHeight = cardLine(app) + CARD_ENTRY_HEIGHT
+    // its height, eased to the line held's; the buttons ride its bottom edge (see BottomGlides). Not
+    // animateContentSize: the scroll inside would cut off what's below the height it's going to
+    val size = remember { CardSize() }
+    LaunchedEffect(size.goal) {
+        if (size.goal < 0) return@LaunchedEffect
+        if (!size.placed) {
+            size.shown.snapTo(size.goal.toFloat())
+            size.placed = true
+        } else {
+            size.shown.animateTo(size.goal.toFloat(), tween(FLOW_MS, easing = FastOutSlowInEasing))
+        }
+    }
     Layout(
         content = {
             for (index in contents) key(index) {
@@ -711,13 +821,12 @@ private fun CardFrame(
                 )
                 // passing the card's least height on, so the content's entry can fill it
                 Box(Modifier.layoutId(index), propagateMinConstraints = true) {
-                    CompositionLocalProvider(LocalCardPart provides CardPart(index == held, fade)) { content(index) }
+                    CompositionLocalProvider(LocalCardPart provides CardPart(index == held, fade, size, color)) { content(index) }
                 }
             }
         },
         modifier = Modifier.fillMaxWidth().heightIn(min = leastHeight)
             .clip(RoundedCornerShape(CARD_CORNER)).background(color)
-            .animateContentSize(tween(FLOW_MS, easing = FastOutSlowInEasing))
             // with More open, more than fits the panel: the wheel scrolls it, from the top for each line
             .verticalScroll(remember(held) { ScrollState(0) })
             .padding(CARD_PADDING),
@@ -726,7 +835,9 @@ private fun CardFrame(
         val measured = measurables.associate { it.layoutId as Int to it.measure(constraints) }
         val height = (measured[held]?.height ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
         onHeight(height + 2 * CARD_PADDING.roundToPx())
-        layout(constraints.maxWidth, height) {
+        size.goal = height
+        val shown = if (size.placed) size.shown.value.roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight) else height
+        layout(constraints.maxWidth, shown) {
             // the one before under the one held; the next only measured, which lays out its text
             measured[before]?.takeIf { before != held }?.place(0, 0)
             measured[held]?.place(0, 0)
@@ -823,13 +934,14 @@ private fun CardContent(
     var mouseHold by remember { mutableStateOf(false) }
     var current by remember(index) { mutableStateOf(index == lineIndex) }
     val shown = lookup?.takeIf { it.lineIndex == index && it.text == cue.text && (index == lineIndex || open || ready) }
-    // a word's entry stays while the next in the line is looked up, rather than blinking out
+    // a word's entry stays while the next in the line is looked up, rather than blinking out, and
+    // when there's nothing there to look up, as a pointer on punctuation over the video
     var last by remember(index) { mutableStateOf<ActiveLookup?>(null) }
     var kept by remember(index) { mutableStateOf<ActiveLookup?>(null) }
     if (!frozen) {
         current = index == lineIndex
-        if (shown?.result != null) last = shown
-        kept = last?.takeIf { shown != null && (it.result!!.entries.isNotEmpty() || open) }
+        if (shown?.result != null && (shown.result.entries.isNotEmpty() || open)) last = shown
+        kept = last?.takeIf { shown != null }
     }
     val showing = kept
     val highlight = showing?.result?.takeIf { it.matchLength > 0 }?.let { showing.start until showing.start + it.matchLength }
@@ -919,7 +1031,14 @@ private fun FillLast(modifier: Modifier, content: @Composable () -> Unit) {
 private fun lerpOver(under: Color, over: Color, amount: Float) = over.copy(alpha = amount).compositeOver(under)
 
 /** In the transcript's card, a content's place: whether it's the line held, and how far faded in. */
-private class CardPart(val held: Boolean, val fade: State<Float>)
+private class CardPart(val held: Boolean, val fade: State<Float>, val size: CardSize, val color: Color)
+
+/** The card's height: the line held's, [goal], and [shown], on its way there. */
+private class CardSize {
+    var goal by mutableIntStateOf(-1)
+    val shown = Animatable(0f)
+    var placed = false
+}
 
 private val LocalCardPart = compositionLocalOf<CardPart?> { null }
 
@@ -935,6 +1054,13 @@ private fun fading(): Modifier {
 private fun still(): Modifier {
     val part = LocalCardPart.current ?: return Modifier
     return if (part.held) Modifier else Modifier.graphicsLayer { alpha = 0f }
+}
+
+/** For the buttons in the card: its colour behind them, so what they pass over on their way doesn't show through. */
+@Composable
+private fun covering(): Modifier {
+    val part = LocalCardPart.current ?: return Modifier
+    return Modifier.background(part.color)
 }
 
 /** Whether a word's meaning keeps to [MEANING_ROWS], as in the transcript's card. */
