@@ -1,5 +1,5 @@
 // What differs between sites: where the video is, what it's called, and how to move it.
-import { CONTENT, isGecko, PAGE, SiteKind } from '../shared';
+import { CONTENT, PAGE, SiteKind } from '../shared';
 
 export interface Site {
   kind: SiteKind | 'other';
@@ -149,11 +149,11 @@ function waitForSeek(video: HTMLVideoElement, target: number): Promise<void> {
 // of the window (or the site's player). On its own, object-fit cuts it. And on its own in a window,
 // Firefox still draws a cut picture a pixel over as other things in the window are drawn again,
 // whichever way it's cut or sized: it puts the video on a layer of its own, or draws it in with the
-// rest, by turns, and the two land a pixel apart. A filter keeps it drawn in with the rest, always;
-// this one changes nothing that can be seen.
+// rest, by turns, and the two land a pixel apart. Chrome does the same. A filter keeps it drawn in
+// with the rest, always, in either; this one changes nothing that can be seen.
 function framing(card: DOMRect, filling: boolean, besidePanel: boolean, video: HTMLVideoElement) {
   let target = card, objectFit: string | null = null;
-  const filter = isGecko && filling ? 'brightness(1.0001)' : null;
+  const filter = filling ? 'brightness(1.0001)' : null;
   if (filling && besidePanel && video.videoWidth && video.videoHeight) {
     const scale = Math.max(card.width / video.videoWidth, card.height / video.videoHeight);
     const width = Math.round(video.videoWidth * scale), height = Math.round(video.videoHeight * scale);
