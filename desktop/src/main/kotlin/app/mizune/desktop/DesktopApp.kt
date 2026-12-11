@@ -123,7 +123,7 @@ class DesktopApp(
                         .forEach { database.setEnabled(it.id, false) }
                 }
             }
-            if (entry == DictionaryCatalog.JPDB) settings.frequencyListLanded()
+            if (entry.recommended) settings.defaultLanded(entry)
             status(CatalogInstall.Done)
         } catch (e: Exception) {
             logError("install ${entry.id}", e)
@@ -134,20 +134,25 @@ class DesktopApp(
     }
 
     /**
-     * On a new install the frequency list is downloaded by itself, as nothing lets it be bundled:
-     * asked for at each start until it's in. It downloads while the bundled JMdict goes in, and goes in after it.
+     * On a new install the default dictionaries, the frequency list and the names, are downloaded
+     * by themselves, as nothing lets them be bundled: asked for at each start until they're in.
+     * They download while the bundled JMdict goes in, and go in after it.
      */
-    private fun fetchFrequencyList() {
-        if (!settings.onboarded) settings.wantFrequencyList()
-        if (!settings.frequencyListWanted) return
-        if (DictionaryCatalog.installed(DictionaryCatalog.JPDB, database.dictionaries()) != null) settings.frequencyListLanded()
-        else installFromCatalog(listOf(DictionaryCatalog.JPDB))
+    private fun fetchDefaults() {
+        val installed = database.dictionaries()
+        val wanted = DictionaryCatalog.DEFAULTS.filter { entry ->
+            if (!settings.onboarded) settings.wantDefault(entry)
+            val there = settings.defaultWanted(entry) && DictionaryCatalog.installed(entry, installed) != null
+            if (there) settings.defaultLanded(entry)
+            settings.defaultWanted(entry)
+        }
+        if (wanted.isNotEmpty()) installFromCatalog(wanted)
     }
 
-    /** Removes interrupted imports, installs bundled dictionaries not yet installed, and sends for the frequency list on a new install. Slow; call off the UI thread. */
+    /** Removes interrupted imports, installs bundled dictionaries not yet installed, and sends for the default ones on a new install. Slow; call off the UI thread. */
     fun prepareDictionaries() = synchronized(imports) {
         database.deleteIncomplete()
-        fetchFrequencyList()
+        fetchDefaults()
         for (name in BUNDLED) {
             if (settings.isBundledInstalled(name)) continue
             val label = name.removeSuffix(".zip").replace('_', ' ')
