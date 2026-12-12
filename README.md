@@ -4,7 +4,7 @@
 
 # Mizune
 
-A video player for learning Japanese, with a dictionary in the subtitles.
+A video player and browser extension for learning Japanese, with a dictionary in the subtitles.
 
 [![Download](https://img.shields.io/badge/Download-macOS%20·%20Windows%20·%20Linux%20·%20Android-245D4E?style=for-the-badge)](https://github.com/finchett/Mizune/releases/latest)
 
@@ -17,25 +17,29 @@ A video player for learning Japanese, with a dictionary in the subtitles.
 
 Mizune shows the subtitle line being spoken next to the video. Click a word in it to look it
 up, go back a line to hear it again, and send words to Anki with the sentence and its audio.
+The [browser extension](#browser-extension) does the same on Netflix and YouTube. There's a
+live demo of both on [mizune.app](https://mizune.app).
 
-Mizune (水音, "the sound of water") is the girl in the icon. Before 1.0 the app was called
-Immersion Player.
+Mizune (水音, "the sound of water") is the girl in the icon.
 
 ## What it does
 
 - **Lookups.** Click a word or drag across a phrase. Mizune finds the longest word at that
   point and undoes the conjugation, so 食べさせられなかった finds 食べる and shows the steps.
   JMdict is built in, and JPDB frequencies and JMnedict, for names, download on first start.
-  Jitendex, pitch accent and any other Yomitan dictionary can be added.
+  Jitendex, pitch accent and any other Yomitan dictionary can be added. On a computer, Simple
+  lookup (Settings › Playback) shows a shorter entry with the meaning that fits the line, and
+  the lines around the one playing.
 - **Line by line.** Go back or forward a line, or replay the current one. The video can also
   pause at the end of every line.
 - **Peek.** Hold **i**, or hold the line on Android, to see the line in a language you know:
   English or any of eighteen others. It can also be turned off.
 - **Anki cards.** Press **a**, or tap **+** on Android, to add the word with its sentence, the
-  line's audio, a short clip or a still, the reading as furigana and its pitch accent. Works
-  with any note type.
-- **Subtitles.** Files next to the video or tracks inside it: SRT, ASS and WebVTT, plus Blu-ray
-  picture subtitles, which are read with OCR.
+  line's audio, a short clip or a still, the reading as furigana and its pitch accent. The first
+  card makes a deck and a note type called Mizune in Anki, so there's nothing to set up; any
+  other note type works too, with its fields matched by name.
+- **Subtitles.** Files next to the video or tracks inside it: SRT, ASS and WebVTT, plus picture
+  subtitles (PGS), which are read with OCR: Tesseract on a computer, Google's ML Kit on Android.
 - **Library.** Choose the folder your shows are in. Each folder becomes a series, episodes sort
   in order, and Mizune remembers where you stopped and offers the next episode.
 - **Themes.** Jade, Sakura, Nord, Paper, Adwaita, Breeze and OLED Black, in light and dark,
@@ -53,6 +57,20 @@ Anki.
 | ![The welcome's dictionary step, with Jitendex and JPDB frequency ticked](docs/screenshots/welcome.png) | ![Settings › Appearance in the dark Jade theme](docs/screenshots/themes.png) |
 | Choosing dictionaries during setup | The dark Jade theme |
 
+## Browser extension
+
+Mizune for Chrome and Firefox shows the Japanese subtitles on Netflix and YouTube as text, with
+the same lookups, line-by-line keys and Anki cards as the app. It's on the
+[Chrome Web Store](https://chromewebstore.google.com/detail/dednplgialnnobndcihfogimkophlogc)
+and [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/mizune/). Edge, Brave and Arc take
+the Chrome one; Zen and LibreWolf, the Firefox one (Firefox 128 or newer).
+
+Its toolbar button, or **Alt+Shift+M**, turns it on in the tab you're watching in. Cards go to
+Anki through the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on, so Anki has to
+be open. With the app installed on the same computer, the extension uses the app's dictionaries,
+Anki settings and keys instead of keeping its own. More on
+[mizune.app/browser-extension](https://mizune.app/browser-extension/).
+
 ## Install
 
 Download from the [latest release](https://github.com/finchett/Mizune/releases/latest).
@@ -68,6 +86,9 @@ Download from the [latest release](https://github.com/finchett/Mizune/releases/l
   use the `.deb` instead, which uses the system's libmpv:
   `sudo apt install ./Mizune-*-linux-x64.deb`.
 - **Android** (arm64, Android 11 or newer): install the `.apk`.
+- **Browser extension**: from the
+  [Chrome Web Store](https://chromewebstore.google.com/detail/dednplgialnnobndcihfogimkophlogc)
+  or [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/mizune/).
 
 macOS and Android install updates themselves. Windows and Linux say when there's a new version
 and link to it.
@@ -81,6 +102,10 @@ its version, and the app's version. Nothing about what you watch, look up or add
 no account. It uses the Measurement Protocol, not Google's SDK, and on desktop it only starts
 after setup. Turn it off during setup or under Settings › General › Privacy (Settings › Privacy
 on Android). The code is in [`UsageStats`](core/src/jvmMain/kotlin/app/mizune/stats/UsageStats.kt).
+
+The browser extension sends the same once a day, with your browser in place of the platform.
+In Firefox it only does once you've allowed it; in Chrome it's on unless you turn it off in the
+extension's settings. The code is in [`usage.ts`](extension/src/usage.ts).
 
 ## Keys (desktop)
 
@@ -143,6 +168,8 @@ The app shows these once, on first run.
   subtitles.
 - Subtitle files next to a video aren't found when the video is opened from another app.
 - Lookups only undo Japanese conjugation.
+- The browser extension reads subtitles itself only on Netflix and YouTube, and is for desktop
+  browsers. In Firefox, Netflix cards have no audio, as Firefox can't record protected video.
 - Android: arm64 and phone layouts only.
 - Desktop: Apple Silicon Macs, and x64 Windows and Linux. OpenGL on Windows and Linux has only
   been tested without a real GPU, where the app uses software rendering, and Anime4K needs
