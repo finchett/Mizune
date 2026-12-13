@@ -2,8 +2,8 @@
 """frame-screenshots.py <shots> <docs/screenshots> [name ...]
 
 Puts the README's screenshots (ReadmeScreenshots, in <shots>) in a window: rounded corners, the
-traffic lights where the app has a header, and a soft shadow, 1800 px wide. The video ones become
-WebP, the rest PNG. With names, only those; otherwise all five. Needs ImageMagick and cwebp
+traffic lights where the app has a header, and a soft shadow, 1800 px wide, as WebP. With names,
+only those; otherwise all four. Needs ImageMagick and cwebp
 (brew install imagemagick webp).
 """
 import os
@@ -13,11 +13,10 @@ import tempfile
 
 # name: (traffic lights, format)
 SHOTS = {
-    "player": (True, "webp"),
+    "simple-lookup": (True, "webp"),
+    "full-entry": (True, "webp"),
     "over-video": (False, "webp"),
-    "library": (True, "png"),
-    "welcome": (True, "png"),
-    "themes": (True, "png"),
+    "library": (True, "webp"),
 }
 
 

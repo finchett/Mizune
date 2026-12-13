@@ -13,49 +13,74 @@ A video player and browser extension for learning Japanese, with a dictionary in
 
 </div>
 
-![Sintel playing, with the current line beside it and 物心 looked up from it](docs/screenshots/player.webp)
+![Mizune on Netflix: the subtitles beside the video, 見る looked up and saved, and the card it makes](docs/screenshots/demo.webp)
 
-Mizune shows the subtitle line being spoken next to the video. Click a word in it to look it
-up, go back a line to hear it again, and send words to Anki with the sentence and its audio.
-The [browser extension](#browser-extension) does the same on Netflix and YouTube. There's a
-live demo of both on [mizune.app](https://mizune.app).
+Mizune puts the Japanese subtitles beside what you're watching, as text you can look up. Click a
+word to see what it means, go back a line to hear it again, and save the word to Anki with its
+sentence, its audio and a picture.
+
+It's an app for your own videos, on macOS, Windows, Linux and Android, and a
+[browser extension](#browser-extension) for Netflix and YouTube. There's a live demo of both on
+[mizune.app](https://mizune.app).
 
 Mizune (水音, "the sound of water") is the girl in the icon.
 
 ## What it does
 
-- **Lookups.** Click a word or drag across a phrase. Mizune finds the longest word at that
-  point and undoes the conjugation, so 食べさせられなかった finds 食べる and shows the steps.
-  JMdict is built in, and JPDB frequencies and JMnedict, for names, download on first start.
-  Jitendex, pitch accent and any other Yomitan dictionary can be added. On a computer, Simple
-  lookup (Settings › Playback) shows a shorter entry with the meaning that fits the line, and
-  the lines around the one playing.
-- **Line by line.** Go back or forward a line, or replay the current one. The video can also
-  pause at the end of every line.
-- **Peek.** Hold **i**, or hold the line on Android, to see the line in a language you know:
-  English or any of eighteen others. It can also be turned off.
-- **Anki cards.** Press **a**, or tap **+** on Android, to add the word with its sentence, the
-  line's audio, a short clip or a still, the reading as furigana and its pitch accent. The first
-  card makes a deck and a note type called Mizune in Anki, so there's nothing to set up; any
-  other note type works too, with its fields matched by name.
-- **Subtitles.** Files next to the video or tracks inside it: SRT, ASS and WebVTT, plus picture
-  subtitles (PGS), which are read with OCR: Tesseract on a computer, Google's ML Kit on Android.
-- **Library.** Choose the folder your shows are in. Each folder becomes a series, episodes sort
-  in order, and Mizune remembers where you stopped and offers the next episode.
+### Look up words
+
+![The full entry for 疲れる, looked up from 疲れたね, with the conjugation undone](docs/screenshots/full-entry.webp)
+
+Click a word or drag across a phrase. Mizune finds the longest word at that point and undoes the
+conjugation, so 食べさせられなかった finds 食べる and shows the steps. JMdict is built in, and JPDB
+frequencies and JMnedict, for names, download on first start. Jitendex, pitch accent and any
+other Yomitan dictionary can be added.
+
+On a computer, Simple lookup (Settings › Playback) shows a shorter entry instead: the meaning
+that fits the line, with the lines around it.
+
+| | |
+|---|---|
+| ![宿題 looked up with Simple lookup, among the lines around it](docs/screenshots/simple-lookup.webp) | ![無理 looked up from the line over the video](docs/screenshots/over-video.webp) |
+| Simple lookup | The line over the video, with the panel put away (**s**) |
+
+### Go line by line
+
+Go back or forward a line, or replay the current one. The video can also pause at the end of
+every line. Hold **i**, or hold the line on Android, to see it in a language you know: English
+or any of eighteen others.
+
+### Make Anki cards
+
+<img src="docs/screenshots/card.webp" width="360" align="right" alt="The Anki card for 見る: the sentence with its furigana, the meaning, the audio and a still">
+
+Press **a**, or tap **+** on Android, to add the word with its sentence, the line's audio, a
+short clip or a still, the reading as furigana and its pitch accent. The first card makes a deck
+and a note type called Mizune in Anki, so there's nothing to set up. Any other note type works
+too, with its fields matched by name.
+
+<br clear="right">
+
+### Watch your own videos
+
+![The library: the second episode of ネオンの帰り道, stopped partway, at the top, with two more shows to go on with and the folders below](docs/screenshots/library.webp)
+
+Choose the folder your shows are in. Each folder becomes a series, episodes sort in order, and
+Mizune remembers where you stopped and offers the next episode.
+
+Subtitles can be files next to the video or tracks inside it: SRT, ASS and WebVTT, plus picture
+subtitles (PGS), which are read with OCR (Tesseract on a computer, Google's ML Kit on Android).
+
+### And the rest
+
 - **Themes.** Jade, Sakura, Nord, Paper, Adwaita, Breeze and OLED Black, in light and dark,
-  following the system or not. Desktop has Anime4K upscaling built in.
+  following the system or not.
+- **Anime4K.** Upscaling built into the desktop app.
 - **Updates.** New versions download in the background and are checked against a signature
   before they install.
 
 The first launch takes you through setup: theme, peek language, video folder, dictionaries and
 Anki.
-
-| | |
-|---|---|
-| ![The line over the video, with 探す looked up from 探しているんです](docs/screenshots/over-video.webp) | ![The library: Big Buck Bunny, Caminandes, Elephants Dream, Sintel and Tears of Steel](docs/screenshots/library.png) |
-| The line over the video, with the panel put away (**s**) | The library |
-| ![The welcome's dictionary step, with Jitendex and JPDB frequency ticked](docs/screenshots/welcome.png) | ![Settings › Appearance in the dark Jade theme](docs/screenshots/themes.png) |
-| Choosing dictionaries during setup | The dark Jade theme |
 
 ## Browser extension
 
@@ -141,8 +166,6 @@ you next press **j**, **k** or **;**.
 
 The app shows these once, on first run.
 
-![Stepping through lines while the video plays, on Android](docs/loop.gif)
-
 | Where | Gesture | Does |
 |---|---|---|
 | Video | tap | play / pause |
@@ -201,14 +224,12 @@ The mpv and FFmpeg in every build are LGPL builds without their GPL parts. The b
 libraries, dictionaries and shaders, and their licences, are listed in
 [THIRD-PARTY.md](THIRD-PARTY.md).
 
-The desktop screenshots show Blender Foundation open movies under Creative Commons Attribution:
-[Sintel](https://durian.blender.org/) (CC BY 3.0, with its official Japanese subtitles),
-[Big Buck Bunny](https://peach.blender.org/) (CC BY 3.0),
-[Elephants Dream](https://orange.blender.org/) (CC BY 2.5),
-[Tears of Steel](https://mango.blender.org/) (CC BY 3.0) and
-[Caminandes: Gran Dillama](https://commons.wikimedia.org/wiki/File:Caminandes_-_Gran_Dillama_-_Blender_Foundation%27s_new_Open_Movie.webm)
-(CC BY), all © Blender Foundation. The dictionary entries in them are from
-[Jitendex](https://jitendex.org/) (CC BY-SA 4.0) and JMdict, with [JPDB](https://jpdb.io/)
-frequencies. The Android recording shows
-[Build your first WebAuthn app](https://www.youtube.com/watch?v=8ren54IMSf4) by Eiji Kitamura
-for Chrome for Developers (CC BY 3.0), with its own Japanese and English subtitles.
+The demo at the top is the browser extension on Netflix, with a few seconds of
+*Frieren: Beyond Journey's End* (© Kanehito Yamada, Tsukasa Abe / Shogakukan / "Frieren"
+Project). The desktop screenshots are of made-up shows over still backgrounds: the
+[night street](https://gakaisozai.seesaa.net/article/201008article_1.html) and the
+[evening road](https://gakaisozai.seesaa.net/article/201101article_1.html) by 彩 雅介 /
+Kimagure After, whose [terms](https://gakaisozai.seesaa.net/article/202102article_1.html) allow
+this, and the corridor and the office from [Urban Backgrounds](https://wrothsloth.itch.io/urbanbgs) by
+wrothsloth (CC BY 4.0). The dictionary entries in them are from JMdict, with
+[JPDB](https://jpdb.io/) frequencies.
