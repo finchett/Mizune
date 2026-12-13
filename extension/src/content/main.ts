@@ -109,6 +109,8 @@ class Session {
   private lookupSerial = 0;
   private pausedForLookup = false;
   private busy = false;
+  /** While a card's line is played for it, how many such plays have the video: the line shown stays as it was. */
+  private replaying = 0;
   /** The card being made, while it's up. */
   private shownCard: Making | null = null;
   private notes = new Map<string, number>();
@@ -955,8 +957,11 @@ class Session {
     }
 
     const time = video.currentTime - this.offset;
-    const index = indexAt(cues, time);
-    const active = index >= 0 && time < cues[index].end;
+    // (a card's line starts a little early and runs a little over: played for the card, it isn't
+    // a move to the lines either side)
+    const keep = this.replaying > 0 && this.lineIndex >= 0 && this.lineIndex < cues.length;
+    const index = keep ? this.lineIndex : indexAt(cues, time);
+    const active = keep ? this.lineActive : index >= 0 && time < cues[index].end;
     if (index !== this.lineIndex) this.pinned = false;
     this.lineIndex = index;
     this.lineActive = active;
@@ -1823,11 +1828,12 @@ class Session {
     const from = Math.max(0, cue.start + this.offset - padding);
     const to = cue.end + this.offset + padding;
     const was = { time: video.currentTime, paused: video.paused };
-    this.site.pause();
-    await this.site.seek(from);
-    await making.ready;
     let ticking = 0;
+    this.replaying++;
     try {
+      this.site.pause();
+      await this.site.seek(from);
+      await making.ready;
       if (making.isClosed) return true;
       if (again) making.again(true);
       else making.setState('recording');
@@ -1841,7 +1847,7 @@ class Session {
       else if (!making.isClosed) making.setState('adding');
       // back to where it was, playing on once the card's gone
       void (async () => {
-        await this.site.seek(was.time);
+        await this.site.seek(was.time).finally(() => this.replaying--);
         if (was.paused) return;
         await new Promise<void>((gone) => making.whenGone(gone));
         await this.site.play();
@@ -2160,6 +2166,7 @@ class Session {
     let moving = false, fromTake = false, ticking = 0;
     // the card being made says so itself
     if (!making) this.overlay.notice(`Recording ${say.word}’s line`, { recording: true, stay: true });
+    this.replaying++;
     try {
       this.site.pause();
       // (Mizune's subtitles fade out of the way, unless the card being made's over them already)
@@ -2233,7 +2240,7 @@ class Session {
       // back to where it was, while the card goes on into Anki; playing on once the video's back
       // in its place, so nothing's missed under the card
       const back = (async () => {
-        await this.site.seek(was.time);
+        await this.site.seek(was.time).finally(() => this.replaying--);
         if (was.paused) return;
         if (making) await new Promise<void>((gone) => making.whenGone(gone));
         await this.site.play();
