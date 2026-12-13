@@ -1,7 +1,10 @@
 package app.mizune.desktop
 
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.mizune.anki.CardTemplate
+import app.mizune.anki.MizuneNoteType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -128,5 +131,35 @@ class CardHtmlTest {
         assertEquals(Color.Red, parseColor("currentColor", Color.Red))
         assertEquals(Color(0xFFFFA500), parseColor("Orange", Color.Black))
         assertNull(parseColor("url(x.png)", Color.Black))
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun zeroFontSizeUnderAUnitlessLineHeightDraws() {
+        // Mizune's own note type hides the translation pill's text this way; a 0 line height on a
+        // 0 font size made Skia refuse the paragraph and took the whole Anki pane down
+        val page = page(
+            "<div class=\"card\"><a class=\"hint\">Show</a> text</div>",
+            ".card { font-size: 18px; line-height: 1.6; } .hint { display: block; font-size: 0; }",
+        )
+        runDesktopComposeUiTest(width = 400, height = 300) {
+            setContent { CardPageView(page, animated = false) }
+            waitForIdle()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun mizunesOwnCardWithATranslationDraws() {
+        val fields = mapOf(
+            "Sentence" to "今日は<b>天気</b>がいい", "Word" to "天気", "Reading" to "てんき",
+            "Definition" to "weather", "Translation" to "The weather is nice today", "Source" to "Show 01 1:23",
+        )
+        val look = CardLook(MizuneNoteType.templates, MizuneNoteType.css, fields)
+        val pages = CardTemplates.sides(look, emptyMap()).flatMap { side -> listOf(false, true).map { CardPage(side.html, look.css, it) } }
+        runDesktopComposeUiTest(width = 500, height = 900) {
+            setContent { pages.forEach { CardPageView(it, animated = false) } }
+            waitForIdle()
+        }
     }
 }

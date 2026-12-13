@@ -392,7 +392,10 @@ private fun textStyle(s: CardStyle) = TextStyle(
     fontStyle = if (s.italic) FontStyle.Italic else FontStyle.Normal,
     fontFamily = fontFamily(s.fontFamily),
     letterSpacing = s.letterSpacing.sp,
-    lineHeight = s.lineHeight?.sp ?: androidx.compose.ui.unit.TextUnit.Unspecified,
+    // Skia takes the line height as a multiple of the font size, so text of size 0 (hidden that way
+    // in Mizune's own note type) can't have one, and neither can a negative one
+    lineHeight = s.lineHeight?.takeIf { s.fontSize > 0f && it.isFinite() && it >= 0f }?.sp
+        ?: androidx.compose.ui.unit.TextUnit.Unspecified,
     textAlign = when (s.textAlign) {
         "center" -> TextAlign.Center
         "right", "end" -> TextAlign.End
