@@ -12,7 +12,10 @@
 # from the version installed in /Applications first.
 #
 # Needs the release keys in ~/.keystores: mizune.properties (Android, see
-# app/build.gradle.kts) and mizune-update.pem (the feed; its public half is in core's Updates).
+# app/build.gradle.kts) and mizune-update.pem (the feed; its public half is in core's Updates);
+# and, for the Mac, the Developer ID Application certificate in the keychain and a notarytool
+# profile named mizune-notary (desktop/scripts/package-dmg-macos.sh). --try signs and notarises
+# too when they're there, and signs ad hoc when they aren't.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -32,6 +35,14 @@ die() { echo "release: $*" >&2; exit 1; }
 [ -f "$notes" ] || die "no release notes at $notes"
 [ -f "$feed_key" ] || die "no feed signing key at $feed_key"
 [ -f "$android_key" ] || die "no Android signing key at $android_key"
+mac_identity="Developer ID Application"
+mac_notary="mizune-notary"
+mac_signing=(-PmacSigningIdentity="$mac_identity" -PmacNotaryProfile="$mac_notary")
+if ! security find-identity -v -p codesigning | grep -q "$mac_identity" ||
+    ! xcrun notarytool history --keychain-profile "$mac_notary" >/dev/null 2>&1; then
+    [ "$try" = 1 ] || die "no $mac_identity certificate in the keychain, or no notarytool profile $mac_notary"
+    mac_signing=()
+fi
 if [ "$try" = 0 ]; then
     git diff --quiet HEAD || die "uncommitted changes; a release is built from a commit"
     [ -n "$(git branch -r --contains HEAD)" ] || die "$(git rev-parse --short HEAD) isn't on GitHub yet"
@@ -65,7 +76,7 @@ else
     echo "--try: the Mac app bundles Homebrew's libmpv, a GPL build; releases take CI's LGPL one"
 fi
 
-./gradlew -PappVersion="$version" -PmizuneKeystore="$android_key" :app:assembleRelease :desktop:packageMacRelease
+./gradlew -PappVersion="$version" -PmizuneKeystore="$android_key" ${mac_signing[@]+"${mac_signing[@]}"} :app:assembleRelease :desktop:packageMacRelease
 rm -rf "$out/libmpv"
 
 apk="$out/mizune-$version-arm64.apk"
