@@ -23,8 +23,6 @@ It's an app for your own videos, on macOS, Windows, Linux and Android, and a
 [browser extension](#browser-extension) for Netflix and YouTube. There's a live demo of both on
 [mizune.app](https://mizune.app).
 
-Mizune (水音, "the sound of water") is the girl in the icon.
-
 ## What it does
 
 ### Look up words
