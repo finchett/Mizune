@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.widget.Toast
@@ -191,7 +192,10 @@ private fun deviceCardRadius(): Dp {
     val view = LocalView.current
     val density = LocalDensity.current
     return remember(view, density) {
-        val corner = view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
+        // Android 12 and later say what their corners are; before that, use the fallback
+        val corner = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
+        } else null
         val radius = corner?.radius?.takeIf { it > 0 }?.let { with(density) { it.toDp() } }
         // some phones report a much smaller radius than they actually look, so keep a floor
         radius?.coerceAtLeast(MIN_CARD_RADIUS) ?: FALLBACK_CARD_RADIUS

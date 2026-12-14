@@ -17,9 +17,9 @@ class UsageStats(private val measurementId: String, private val apiSecret: Strin
     /** Sends the app-open event; false if it couldn't. Blocks, so call it off the UI thread. */
     fun appOpen(installId: String, platform: String, osVersion: String, appVersion: String): Boolean {
         if (!configured) return false
-        val url = "https://www.google-analytics.com/mp/collect" +
-            "?measurement_id=${encode(measurementId)}&api_secret=${encode(apiSecret)}"
         return runCatching {
+            val url = "https://www.google-analytics.com/mp/collect" +
+                "?measurement_id=${encode(measurementId)}&api_secret=${encode(apiSecret)}"
             val connection = URI(url).toURL().openConnection() as HttpURLConnection
             connection.requestMethod = "POST"
             connection.doOutput = true
@@ -61,6 +61,7 @@ class UsageStats(private val measurementId: String, private val apiSecret: Strin
             append('"')
         }
 
-        private fun encode(text: String) = URLEncoder.encode(text, Charsets.UTF_8)
+        // the (String, String) form: the Charset one is only on Android 13 and later
+        private fun encode(text: String) = URLEncoder.encode(text, "UTF-8")
     }
 }
