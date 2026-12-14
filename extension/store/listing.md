@@ -125,20 +125,19 @@ In `images/`, for both stores:
 
 | File | What | Size |
 |---|---|---|
-| `1-lookup.jpg` | A word looked up in the subtitles, over the demo scene | 1280×800 |
-| `2-anki.png` | Anki settings, with the card preview | 1280×800 |
-| `3-dictionaries.png` | Dictionaries | 1280×800 |
-| `4-themes.png` | Appearance and themes | 1280×800 |
+| `1-lookup.jpg` | Look up Japanese words in the subtitles | 1280×800 |
+| `2-anki.jpg` | Make Anki cards from what you watch | 1280×800 |
+| `3-study-panel.jpg` | Read the subtitles beside the video | 1280×800 |
 | `tile-440x280.png` | Chrome's small promo tile (optional, but listings without one rank lower) | 440×280 |
 
 Chrome takes up to 5 screenshots, Firefox any number. Chrome's marquee tile (1400×560) is only
 needed to be featured, so there isn't one.
 
-They show no real show, film or site logo. The demo scene is a still with sample subtitles,
-played on a local test page; the card preview is a made-up "Sentence card" note type from a
-stand-in AnkiConnect, not anyone's collection. The night street is by 彩 雅介 / Kimagure After
-(gakaisozai.seesaa.net), whose terms allow commercial use and editing. The options pages
-show the version in the corner, too small to read at the stores' size.
+They show no real show, film or site logo. Each is the extension's own popup and card, drawn
+from its source by mizune.app's demo (Mizune-Website's demo/) in a browser frame at a made-up
+address, over the night street with sample subtitles; the card is Mizune's own note type, not
+anyone's collection. All three are in the dark theme. A short line above each says what it shows. The night street is by 彩 雅介 / Kimagure After
+(gakaisozai.seesaa.net), whose terms allow commercial use and editing.
 
 The description ends with a credit line for it.
 
