@@ -171,15 +171,24 @@ tasks.matching { it.name == "createDistributable" }.configureEach {
 }
 
 // The release .dmg: the app jpackage builds, with the real (0.x) version written into Info.plist,
-// ad-hoc signed again after that edit, next to an Applications link.
+// signed again after that edit, next to an Applications link. -PmacSigningIdentity (a Developer ID
+// Application certificate in the keychain) and -PmacNotaryProfile (a notarytool keychain profile)
+// sign it with that certificate and notarise it; without them it's signed ad hoc.
 val packageMacRelease by tasks.registering(Exec::class) {
     dependsOn("createDistributable")
     val version = appVersion
     val app = layout.buildDirectory.dir("compose/binaries/main/app/Mizune.app")
     val out = layout.buildDirectory.file("release/Mizune-$version-macos-arm64.dmg")
+    val identity = providers.gradleProperty("macSigningIdentity").getOrElse("")
+    val notaryProfile = providers.gradleProperty("macNotaryProfile").getOrElse("")
     inputs.dir(app)
     inputs.file("scripts/package-dmg-macos.sh")
+    inputs.file("macos/entitlements.plist")
     inputs.property("version", version)
+    inputs.property("identity", identity)
+    inputs.property("notaryProfile", notaryProfile)
+    environment("MAC_SIGN_IDENTITY", identity)
+    environment("MAC_NOTARY_PROFILE", notaryProfile)
     outputs.file(out)
     commandLine("scripts/package-dmg-macos.sh", app.get().asFile.path, version, out.get().asFile.path)
 }
