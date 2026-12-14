@@ -55,6 +55,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # keeps Gradle's downloads (plugins, libraries, the Gradle distribution) between runs, so a
+      # build doesn't fetch them all again and fail when a repository doesn't answer. Runs on main
+      # save it; pull requests only read it
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          # the open-source (MIT) cache, not the default proprietary one
+          cache-provider: basic
       - name: libmpv
         shell: pwsh
         # zhongfly's LGPL build: mpv and FFmpeg without their GPL parts, so the app isn't bound
@@ -140,6 +147,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # keeps Gradle's downloads (plugins, libraries, the Gradle distribution) between runs, so a
+      # build doesn't fetch them all again and fail when a repository doesn't answer. Runs on main
+      # save it; pull requests only read it
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          # the open-source (MIT) cache, not the default proprietary one
+          cache-provider: basic
       - name: Build
         run: |
           ./gradlew --configure-on-demand --no-daemon :desktop:packageDeb
@@ -218,6 +232,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # keeps Gradle's downloads (plugins, libraries, the Gradle distribution) between runs, so a
+      # build doesn't fetch them all again and fail when a repository doesn't answer. Runs on main
+      # save it; pull requests only read it
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          # the open-source (MIT) cache, not the default proprietary one
+          cache-provider: basic
       - name: Build FFmpeg and libmpv
         run: desktop/scripts/build-libmpv-lgpl-linux.sh "$RUNNER_TEMP/libmpv"
       - name: libmpv plays a video
@@ -304,6 +325,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # keeps Gradle's downloads (plugins, libraries, the Gradle distribution) between runs, so a
+      # build doesn't fetch them all again and fail when a repository doesn't answer. Runs on main
+      # save it; pull requests only read it
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          # the open-source (MIT) cache, not the default proprietary one
+          cache-provider: basic
       - name: Build FFmpeg and libmpv
         run: desktop/scripts/build-libmpv-lgpl-macos.sh "$RUNNER_TEMP/libmpv"
       - name: Bundle them as the app does
