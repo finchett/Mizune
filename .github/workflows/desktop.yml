@@ -10,7 +10,38 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Whether a pull request touches anything the builds below read. When it doesn't (the store
+  # listing, docs, the extension, Android-only code), they're skipped, which counts as passing
+  # for the ruleset's required checks; a path filter on the whole workflow would leave those
+  # checks waiting forever. Pushes to main always build: release.sh takes its installers from
+  # the run for the commit it releases.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          # a pull request is checked out as its merge into the base, so HEAD^1 is the base
+          fetch-depth: 2
+      - id: check
+        shell: bash
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then echo build=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(git diff --name-only HEAD^1 HEAD)
+          echo "$files"
+          # what the desktop builds read: desktop takes shared-ui's sources and app's assets
+          if echo "$files" | grep -qE '^(desktop/|core/|shared-ui/|app/src/main/assets/|gradle/|kotlin-js-store/|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|gradlew(\.bat)?$|scripts/windows-dll-deps\.py$|\.github/workflows/desktop\.yml$)'; then
+            echo build=true >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing the desktop builds read has changed, so they're skipped."
+            echo build=false >> "$GITHUB_OUTPUT"
+          fi
+
   windows:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: windows-latest
     # each job normally takes 5-10 minutes; this stops a hang holding up a PR for hours
     timeout-minutes: 30
@@ -95,6 +126,8 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # the anonymous usage counts' keys (UsageStats), kept as repository secrets
@@ -172,6 +205,8 @@ jobs:
   # an AppImage for any Linux at least as new as Ubuntu 22.04 (its glibc), carrying its own libmpv
   # (built here, without GPL code) and libtesseract, unlike the .deb, which takes the system's
   linux-appimage:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
@@ -259,6 +294,8 @@ jobs:
   # libmpv for the Mac without GPL code: FFmpeg and mpv built here, then bundled as the Mac app
   # bundles it, and checked to play. scripts/release.sh takes the bundle from this job.
   macos-libmpv:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
