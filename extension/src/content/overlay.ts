@@ -1,6 +1,7 @@
 // What Mizune draws over the site's video: the line, the lookup above it, a notice, and a
 // prompt. It lives in a shadow root, so the site's styles can't reach it, and sits in the
 // full-screen element when there is one, so it stays in view.
+import { paintWords } from './vocabulary';
 import { origin, placeInPage, placingInPage } from './origin';
 import { Colors, Entry } from '../shared';
 import { CONTROL_STYLES } from './controls';
@@ -278,6 +279,7 @@ export class Overlay {
     // a menu's card, a shade lighter than the surface: a little on a dark theme, more on a light one (PlayerMenu.kt)
     const dark = luminance(colors.surface) < 0.5;
     this.light = !dark;
+    this.host.style.setProperty('--amber', dark ? '#ffca75' : '#875000');
     // what the panel's card sits on: black on a dark theme, as the app's gutter (PlayerScreen.kt)
     this.host.style.setProperty('--gutter', dark ? '#000' : colors.surfaceVariant);
     this.host.style.setProperty('--raised', `color-mix(in srgb, ${colors.surface} ${dark ? 95 : 40}%, #fff)`);
@@ -330,6 +332,7 @@ export class Overlay {
       });
       this.line.replaceChildren(...this.chars);
     }
+    paintWords(text, this.chars, true);
     this.chars.forEach((c, i) => {
       const lit = !!highlight && i >= highlight[0] && i < highlight[1];
       c.classList.toggle('hl', lit);

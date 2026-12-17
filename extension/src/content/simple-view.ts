@@ -3,6 +3,8 @@
 // version for the full lookup's entries, the marks' icons, and the switch's picture, a card between
 // lines growing into the full entry.
 import { Entry, LookupResult, MarkKind, Plain } from '../shared';
+import { frequencyIcon, starPath } from '../word-colours';
+import { colour, frequencyBand, host } from './vocabulary';
 import { glossaryText } from './glossary';
 import { capLabel } from './keys';
 import { ease, EASE } from './motion';
@@ -255,17 +257,6 @@ export class SaveButtons<T extends SaveWord | SaveDot> {
 
 const MARK_SVG = (inner: string) => `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${inner}</svg>`;
 
-function starPath(): string {
-  const outer = 8, inner = outer * 0.45;
-  let d = '';
-  for (let k = 0; k < 10; k++) {
-    const r = k % 2 === 0 ? outer : inner;
-    const angle = -Math.PI / 2 + (k * Math.PI) / 5;
-    d += `${k ? 'L' : 'M'}${(8 + r * Math.cos(angle)).toFixed(2)} ${(8 + r * Math.sin(angle) + outer * 0.1).toFixed(2)}`;
-  }
-  return d + 'Z';
-}
-
 const LINE = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
 
 /** Each mark's picture (WordMarks.kt's MarkIcon), in a 16 box, in currentColor. */
@@ -291,16 +282,22 @@ function markIcon(kind: MarkKind): HTMLElement {
  * what the one under the pointer means shows in a hint just to the row's left, in the room the
  * reading leaves; going from one mark to the next, only its words change.
  */
-function marksRow(marks: Plain['marks']): HTMLElement {
+function marksRow({ marks, rank, deckWord }: Plain): HTMLElement {
   const row = h('span', 'marks');
   const hint = h('span', 'mark-hint');
   let timer = 0;
   let shown = false;
-  const show = (says: string | null) => {
+  let hover = 0;
+  const show = (says: string | null, deck?: string) => {
+    const request = ++hover;
     clearTimeout(timer);
     if (says) {
-      timer = window.setTimeout(() => {
-        hint.textContent = says;
+      timer = window.setTimeout(async () => {
+        if (deck) {
+          const answer = await host({ type: 'deckNames', word: deck }).catch(() => null);
+          if (request !== hover) return;
+          hint.textContent = answer?.decks?.length ? `${deck} is in ${answer.decks.join(', ')}` : `${deck} · Deck unavailable`;
+        } else hint.textContent = says;
         hint.classList.add('shown');
         shown = true;
       }, shown ? 0 : MARK_HINT_DELAY_MS);
@@ -312,12 +309,22 @@ function marksRow(marks: Plain['marks']): HTMLElement {
       }, MARK_HINT_DELAY_MS / 2);
     }
   };
-  for (const mark of marks) {
-    const icon = markIcon(mark.kind);
-    icon.addEventListener('pointerenter', () => show(mark.says));
+  const add = (icon: HTMLElement, label: string, deck?: string) => {
+    icon.setAttribute('aria-label', label);
+    icon.addEventListener('pointerenter', () => show(label, deck));
     icon.addEventListener('pointerleave', () => show(null));
     row.append(icon);
+  };
+  for (const mark of marks) if (mark.kind !== 'common') add(markIcon(mark.kind), mark.says);
+  if (deckWord) {
+    const icon = h('span', 'mark');
+    icon.innerHTML = MARK_SVG(`<g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><rect x="1" y="5" width="11" height="8" rx="1.5"/><path d="M4 2H13.5Q15 2 15 3.5V10"/></g>`);
+    add(icon, `${deckWord} is already in Anki`, deckWord);
   }
+  const band = frequencyBand(rank);
+  const common = marks.find((mark) => mark.kind === 'common');
+  if (band != null) add(frequencyIcon(band, colour(band)), `Frequency rank ${rank}`);
+  else if (common) add(markIcon('common'), common.says);
   row.append(hint);
   return row;
 }
@@ -338,7 +345,7 @@ export function simpleWords(found: { plain: Plain; entry: Entry }, short: boolea
   const top = h('div', 's-top');
   // the row's there for a word without a reading too, as カメラ, so every word's entry is the same height
   top.append(h('span', 's-reading', plain.reading ?? (entry.reading !== entry.expression ? entry.reading : '')));
-  if (plain.marks.length) top.append(marksRow(plain.marks));
+  if (plain.marks.length || plain.deckWord || frequencyBand(plain.rank) != null) top.append(marksRow(plain));
   const word = h('div', 's-word', entry.expression);
   word.lang = 'ja';
   const meaning = h('div', short ? 's-meaning short' : 's-meaning', plain.meaning);
@@ -446,7 +453,8 @@ export const SIMPLE_STYLES = `
   display: flex; align-items: center; justify-content: center; font: 600 10px/10px var(--ui-font);
 }
 .mark-hint {
-  position: absolute; right: calc(100% + 10px); top: 50%; transform: translate(12%, -50%); white-space: nowrap; pointer-events: none;
+  max-width: min(260px, 45vw); overflow-wrap: anywhere;
+  position: absolute; right: calc(100% + 10px); top: 50%; transform: translate(12%, -50%); white-space: normal; width: max-content; pointer-events: none;
   padding: 5px 8px; border-radius: 6px; background: var(--onSurface); color: var(--surface); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   font: 500 12px/16px var(--ui-font); letter-spacing: 0.5px; opacity: 0; z-index: 2;
   transition: opacity ${MARK_FADE_MS}ms ${EASE}, transform ${MARK_FADE_MS}ms ${EASE};

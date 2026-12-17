@@ -320,6 +320,10 @@ export class Controls {
 
   // ---- when it shows ------------------------------------------------------------------------
 
+  set ankiWarning(on: boolean) {
+    this.cog.classList.toggle('warning', on);
+  }
+
   /** A menu from the bar is open, which keeps it up. */
   get menuOpen() {
     return this.menuHeld;

@@ -6,6 +6,7 @@ import { h } from '../dom';
 import { origin } from './origin';
 
 export type MenuItem =
+  | { kind: 'warning'; title: string; action: string; run: () => void }
   /** A quiet label over a group, with an optional note at the far end (a key, or how it's used). */
   | { kind: 'group'; label: string; note?: string }
   /** Muted words under a group's label, saying why its choices don't apply. */
@@ -182,6 +183,13 @@ export class Menu {
 
   private row(item: MenuItem, first: boolean): HTMLElement {
     switch (item.kind) {
+      case 'warning': {
+        const row = h('div', 'anki-warning');
+        const action = h('button', '', item.action);
+        action.addEventListener('click', item.run);
+        row.append(h('span', '', item.title), action);
+        return row;
+      }
       case 'group': {
         const row = h('div', first ? 'group first' : 'group');
         row.append(h('span', 'label', item.label));
@@ -276,6 +284,11 @@ export const MENU_STYLES = `
 }
 .menu[hidden] { display: none; }
 .menu.open { opacity: 1; transform: none; transition: opacity 30ms linear, transform 120ms ${EASE}; }
+.cog.warning { position: relative; }
+.cog.warning::after { content: ''; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: #e6a035; }
+.menu .anki-warning { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px;
+  background: #e6a0351f; border-radius: 10px; color: var(--amber); font-size: 13px; }
+.menu .anki-warning button { flex: none; color: inherit; background: #e6a03526; padding: 5px 8px; border-radius: 7px; }
 .menu .group { display: flex; align-items: flex-end; padding: 14px 10px 6px; color: var(--onSurfaceVariant); }
 .menu .group.first { padding-top: 6px; }
 .menu .group .label { flex: 1; font-size: 11px; line-height: 14px; letter-spacing: 1.4px; font-weight: 500; text-transform: uppercase; }

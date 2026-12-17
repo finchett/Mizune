@@ -2,6 +2,7 @@
 // lookup through the dictionaries in their order, the player stopping (or not) at each line, the
 // player in its theme, an Anki card as it'll be made, and the keyboard with the player's keys.
 // Drawn from the settings as they are, so a change shows here as it's made.
+import { bandFor, bandColour } from './word-colours';
 import { capLabel } from './content/keys';
 import { h } from './dom';
 import { PlayerSettings } from './player-settings';
@@ -23,6 +24,7 @@ export interface PreviewState {
   appCard: AppCard | 'unknown' | null;
   /** With the app in use: its cards' pictures move. */
   appAnimated: boolean;
+  ankiEnabled: boolean;
   fill: boolean;
   rounded: boolean;
   /** The player's actions and what they're called, for the keyboard. */
@@ -274,6 +276,23 @@ function playback(state: PreviewState): Preview {
   track.append(dot);
   const box = h('div', 'pv-player-mini');
   box.append(stage, track);
+  const v = state.player.vocabulary;
+  if (v && (v.frequency || v.highlight)) {
+    // The same sample as desktop. Preview changes without reading the user's collection.
+    const sample = h('div', 'pv-word-preview');
+    sample.lang = 'ja';
+    const dim = v.highlight && state.ankiEnabled && v.decks?.length !== 0;
+    function word(text: string, rank: number, known = false) {
+      const span = h('span', '', text);
+      const band = bandFor(v, rank);
+      if (dim && known) span.style.opacity = '0.6';
+      else if (band != null) span.style.color = bandColour(v, band, document.documentElement.classList.contains('light'));
+      return span;
+    }
+    sample.append(word('霧', 32000), 'の', word('向こう', 8500, !v.matureOnly), 'に',
+      word('小さな', 1700), word('島', 13000), 'が', word('見える', 500, true), '。');
+    box.append(sample);
+  }
 
   // the first drawing has the lookup as set; a switch after it grows or shrinks
   if (loop.full < 0) loop.full = simpleLookup ? 0 : 1;

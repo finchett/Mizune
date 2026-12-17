@@ -75,6 +75,7 @@
 .pv-head-dot { position: absolute; top: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent); transition: left 50ms linear; }
 
 /* the player beside its study panel: a card opening in the transcript, or the full lookup grown out of it */
+.pv-word-preview { text-align: center; font-size: 20px; line-height: 28px; color: var(--onSurface); padding-top: 6px; }
 .pv-pb { display: flex; gap: 5px; aspect-ratio: 1.8; padding: 5px; border-radius: 12px; background: #000; }
 .pv-pb-video { position: relative; flex: 62 1 0; min-width: 0; border-radius: 7px; overflow: hidden; }
 .pv-pb-video .pv-sub { bottom: 14px; font-size: 12px; line-height: 16px; }

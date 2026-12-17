@@ -198,6 +198,51 @@ class BrowserHostTest {
         assertEquals("error", replies[2].getString("type"))
     }
 
+    @Test fun browserVocabularyFollowsTheDeckAndKeepsItsLastSnapshotWhileOffline() {
+        host()
+        var online = true
+        val anki = app.mizune.anki.AnkiConnect("http://127.0.0.1:8766") { _, body ->
+            if (!online) throw app.mizune.anki.AnkiUnreachable()
+            val request = JSONObject(body)
+            val result = when (request.getString("action")) {
+                "version" -> "6"
+                "findNotes" -> if ("prop:ivl>=21" in body) "[1]" else "[1,2]"
+                "notesInfo" -> """[{"noteId":1,"modelName":"Basic","fields":{"Word":{"value":"駅"}},"cards":[3]},
+                    {"noteId":2,"modelName":"Basic","fields":{"Word":{"value":"食べる"}},"cards":[4]}]"""
+                "getDecks" -> """{"Study::Sub":[4],"Other":[3]}"""
+                else -> error(body)
+            }
+            """{"error":null,"result":$result}"""
+        }
+        val host = BrowserHost(dir, settings = { Settings(node) }, anki = { anki })
+        val settings = Settings(node)
+        settings.updateAnkiUrl("http://127.0.0.1:8766")
+        val change = JSONObject("""{"type":"updateSettings","settings":{"vocabulary":{
+            "frequency":true,"thresholds":[1000,15000,50000],"colours":[null,null,123,null],
+            "highlight":true,"decks":["Study"],"matureOnly":true}}}""")
+        val hello = host.handle(change)
+        assertEquals(123, hello.getJSONObject("vocabulary").getJSONArray("colours").getInt(2))
+        assertEquals("Mining", hello.getString("cardDeck"))
+        settings.reloadShared()
+        assertEquals(setOf("Study"), settings.decksToCheck)
+        assertEquals("Mining", settings.ankiDeck)
+        assertEquals(listOf(1000, 15000, 50000), settings.frequencyPalette.thresholds)
+        fun ask(type: String) = host.handle(JSONObject().put("type", type).put("text", "駅で食べた")
+            .put("simple", true).put("word", "食べる"))
+        assertEquals("ready", ask("ankiStatus").getString("state"))
+        assertEquals("refreshDeck", ask("refreshDeck").getString("type"))
+        assertEquals(2, ask("lookupLine").getInt("start"))
+        assertEquals("食べる", ask("lookupLine").getJSONObject("plain").getString("deckWord"))
+        assertEquals("Study::Sub", ask("deckNames").getJSONArray("decks").getString(0))
+        online = false
+        assertEquals("unreachable", ask("ankiStatus").getString("state"))
+        assertEquals("error", ask("refreshDeck").getString("type"))
+        assertTrue(ask("lineWords").getJSONArray("styles").getJSONArray(0).getBoolean(3))
+        settings.updateAnkiEnabled(false)
+        ask("hello")
+        assertFalse(ask("lineWords").getJSONArray("styles").getJSONArray(0).getBoolean(3))
+    }
+
     @Test fun changesTheSettingsItSharesAndAnswersWithTheirHello() {
         val host = host(ankiOn = false)
         val change = JSONObject()

@@ -2,6 +2,7 @@
 // the site's player, where that's a box in its page) beside the site's video: the way back and the track menu along the top, the line big enough to read and
 // tap, the dictionary for the word picked in it (each line comes with one picked already), and the
 // line buttons and the stop at a line's end at the bottom. Its left edge drags to make it wider.
+import { paintWords } from './vocabulary';
 import { Entry } from '../shared';
 import { addHints, ICONS, LineStop, STOP_HINTS } from './controls';
 import { LookupMessages, renderLookup, Shown } from './lookup-view';
@@ -295,6 +296,7 @@ export class Panel {
       });
       this.ja.replaceChildren(...this.chars);
     }
+    paintWords(line.text!, this.chars);
     const highlight = line.highlight;
     this.chars.forEach((c, i) => {
       const lit = !!highlight && i >= highlight[0] && i < highlight[1];

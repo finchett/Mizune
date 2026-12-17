@@ -132,6 +132,7 @@ function ownSettings(hello: Hello, settings: Settings): Hello {
   return {
     ...hello,
     theme: { mode: settings.themeMode, family: own.name, light: own.light ?? undefined, dark: own.dark ?? undefined },
+    vocabulary: settings.vocabulary,
     lineSize: settings.lineSize,
     peekLanguage: settings.peekLanguage || null,
     pauseOnLookup: settings.pauseOnLookup,

@@ -14,6 +14,8 @@ import app.mizune.anki.CardWriter
 import app.mizune.anki.MinedWord
 import app.mizune.anki.MizuneNoteType
 import app.mizune.boolean
+import app.mizune.dictionary.KanaToken
+import app.mizune.dictionary.LineLookup
 import app.mizune.dictionary.Definition
 import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.DictionaryLookup
@@ -46,13 +48,21 @@ class ExtensionEngine(
      * a message's "settings" object (here as JSON, "{}" if there are none).
      */
     private val setup: (settings: String) -> Setup,
+    private val tokenize: (String) -> Map<Int, KanaToken> = { emptyMap() },
     private val logError: (String, Throwable) -> Unit = { _, _ -> },
 ) {
+    internal val vocabulary = BrowserAnki()
     private val lookup = DictionaryLookup(database)
 
     /** Where the engine runs: the app's settings and video tools, or the extension's. */
     interface Setup {
         val ankiEnabled: Boolean
+        val decks: Set<String>
+        val deckKey: Any
+        val highlight: Boolean
+        val matureOnly: Boolean
+        fun wordField(type: String, fields: List<String>): String?
+        fun ankiClosed(): Boolean = false
 
         /** The language being learned, a hint for reading subtitle files. */
         val targetLanguage: String
@@ -107,12 +117,21 @@ class ExtensionEngine(
     private fun setup(message: JsonObject): Setup = setup((message["settings"] as? JsonObject ?: JsonObject(emptyMap())).toString())
 
     private fun handle(message: JsonObject): JsonObject = when (val type = message.string("type")) {
-        "hello" -> hello(setup(message))
+        "hello" -> {
+            splitLines.clear()
+            hello(setup(message).also(vocabulary::configure))
+        }
         "lookup" -> lookup(message.string("text"), message.int("start"), message.int("length"), simple(message))
-        "lookupLine" -> lookupLine(message.string("text"), simple(message))
-        // the line split into words, each the longest found from where the last ended: the word under
-        // the pointer, over the video, is the one holding the character there
-        "lineWords" -> jsonOf("type" to "lineWords", "words" to split(message.string("text")).ranges.map { listOf(it.first, it.last + 1) })
+        "lookupLine" -> lookupLine(message.string("text"), simple(message), message["frequency"].boolean() != false)
+        "lineWords" -> {
+            val line = split(message.string("text"))
+            val known = vocabulary.words?.known
+            jsonOf("type" to "lineWords", "words" to line.ranges.map { listOf(it.first, it.last + 1) },
+                "styles" to line.words.filter { it.study }.map {
+                    listOf(it.start, it.end, it.rank, known?.contains(it.expression) == true)
+                })
+        }
+        in ANKI_READS -> vocabulary.handle(type, message.string("word"), setup(message))
         "subtitles" -> subtitles(message, setup(message))
         "checkCard" -> checkCard(message, setup(message))
         "addCard" -> addCard(message, setup(message))
@@ -158,16 +177,11 @@ class ExtensionEngine(
 
     /** A word at [start], or with [length] just the text dragged across. */
     private fun find(text: String, start: Int, length: Int): LookupResult? =
-        if (length > 0) lookup.lookup(text, start, length) else lookup.lookup(text, start)
+        if (length > 0) lookup.lookup(text, start, length) else LineLookup(lookup, text, tokenize).at(start)
 
-    /**
-     * The word the study panel shows for a new line, as the app picks it: the first of the line's
-     * likely places (the first kanji, or the next best) that has an entry.
-     */
-    private fun lookupLine(text: String, simple: Simple?): JsonObject {
-        // a name is passed over, as the app's panel does it
-        val start = PlainWords.pick(text) { position -> lookup.lookup(text, position) }.start
-        return lookup(text, start, 0, simple)
+    private fun lookupLine(text: String, simple: Simple?, frequency: Boolean): JsonObject {
+        val pick = LineLookup(lookup, text, tokenize).automatic(split(text), vocabulary.words?.known, frequency, logError)
+        return lookup(text, pick.start, 0, simple, pick.result)
     }
 
     /** What a lookup asks of a simple lookup: the word's meaning in its line, said in [translation]. */
@@ -176,8 +190,8 @@ class ExtensionEngine(
     private fun simple(message: JsonObject): Simple? =
         if (message["simple"].boolean() == true) Simple(message["translation"].text()?.ifBlank { null }) else null
 
-    private fun lookup(text: String, start: Int, length: Int, simple: Simple? = null): JsonObject {
-        val result = find(text, start, length)
+    private fun lookup(text: String, start: Int, length: Int, simple: Simple? = null, picked: LookupResult? = find(text, start, length)): JsonObject {
+        val result = picked
             ?: return jsonOf("type" to "lookup", "start" to start, "matchLength" to 0, "entries" to emptyList<Any>())
         // a native message from the app can be at most 1 MB; long dictionaries can come near that
         var entries = result.entries
@@ -200,6 +214,12 @@ class ExtensionEngine(
         val index = sent.indexOf(plain.entry).takeIf { it >= 0 } ?: return null
         return jsonOf(
             "entry" to index,
+            "rank" to PlainWords.frequencyRank(plain.entry),
+            "deckWord" to vocabulary.words?.all?.let { all ->
+                plain.entry.expression.takeIf { it in all } ?: split(result.text).words.firstOrNull {
+                    it.start == result.start && it.end == result.start + plain.entry.sourceLength && it.expression in all
+                }?.expression
+            },
             "meaning" to plain.meaning,
             "inContext" to plain.inContext,
             "reading" to plain.reading,
@@ -213,7 +233,7 @@ class ExtensionEngine(
 
     private fun split(text: String): LineWords = splitLines.getOrPut(text) {
         if (splitLines.size >= SPLIT_LINES_KEPT) splitLines.remove(splitLines.keys.first())
-        PlainWords.lineWords(text) { at -> lookup.lookup(text, at) }
+        LineLookup(lookup, text, tokenize).split()
     }
 
     private fun entriesJson(result: LookupResult) = result.entries.map { entry ->
@@ -368,8 +388,9 @@ class ExtensionEngine(
         const val PROTOCOL = 1
         private const val SPLIT_LINES_KEPT = 1_000
 
-        /** Card work waits for Anki and video tools; the app answers lookups beside it. */
-        val SLOW = setOf("checkCard", "addCard", "removeCard", "addAudio", "openAnki", "enableCards", "cardLook")
+        private val ANKI_READS = setOf("ankiStatus", "ankiDecks", "deckNames", "refreshDeck")
+        /** Work that waits for Anki or video tools runs alongside lookups. */
+        val SLOW = ANKI_READS + setOf("checkCard", "addCard", "removeCard", "addAudio", "openAnki", "enableCards", "cardLook")
 
         /**
          * A sample card of [format], for a preview: the note type's [templates] and [css], and its

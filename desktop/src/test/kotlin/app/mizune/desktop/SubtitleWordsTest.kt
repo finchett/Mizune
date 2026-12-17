@@ -1,7 +1,7 @@
 package app.mizune.desktop
 
 import app.mizune.ui.FrequencyPalette
-import app.mizune.ui.preferred
+import app.mizune.dictionary.preferred
 import app.mizune.ui.spans
 import androidx.compose.ui.graphics.Color
 import app.mizune.dictionary.LineWords
