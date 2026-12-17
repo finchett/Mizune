@@ -117,6 +117,10 @@ async function build(target) {
   cpSync(join(here, 'public'), out, { recursive: true });
   if (target === 'firefox') rmSync(join(out, 'offscreen.html'));
   writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest(target), null, 2));
+  cpSync(join(here, 'node_modules/kuromoji/dict'), join(out, 'ipadic'), { recursive: true });
+  for (const file of ['kuromoji/LICENSE-2.0.txt', 'kuromoji/NOTICE.md', 'doublearray/LICENSE.txt']) {
+    cpSync(join(here, 'node_modules', file), join(out, 'ipadic', file));
+  }
   // SQLite finds its WebAssembly beside the engine's script
   cpSync(join(here, 'node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm'), join(out, 'sqlite3.wasm'));
   // the dictionary that comes built in, the apps' own
@@ -143,7 +147,7 @@ async function build(target) {
       format: 'iife',
     },
     // the engine's worker is a module, for SQLite's import.meta.url
-    { ...common, entryPoints: { engine: join(here, 'src/engine.ts') }, format: 'esm' },
+    { ...common, entryPoints: { engine: join(here, 'src/engine.ts'), 'anki-worker': join(here, 'src/anki-worker.ts') }, format: 'esm' },
   ];
   for (const options of builds) {
     if (watch) {

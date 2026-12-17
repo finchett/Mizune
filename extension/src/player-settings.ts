@@ -4,6 +4,7 @@ import { api, Colors, DEFAULT_SETTINGS, Hello, saveSettings, Settings } from './
 import { family, FAMILIES, luminance, resolve, ThemeMode } from './themes';
 
 export interface PlayerSettings {
+  vocabulary?: Settings['vocabulary'];
   themeFamily: string;
   themeMode: ThemeMode;
   lineSize: number;
@@ -69,6 +70,7 @@ export function fromHello(hello: Hello): Read {
     player: {
       themeFamily: hello.theme?.family ?? FAMILIES[0].name,
       themeMode: hello.theme?.mode ?? 'auto',
+      vocabulary: hello.vocabulary,
       lineSize: hello.lineSize,
       peekLanguage: hello.peekLanguage === undefined ? 'en' : hello.peekLanguage ?? '',
       pauseOnLookup: hello.pauseOnLookup,
@@ -85,7 +87,7 @@ export function fromHello(hello: Hello): Read {
 
 export function ownPlayer(settings: Settings): Read {
   const { themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, simpleLookup, autoPause, copyLines, keys } = settings;
-  return { player: { themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, simpleLookup: !!simpleLookup, autoPause, copyLines, keys }, colors: {}, error: null, animated: settings.imageAnimated };
+  return { player: { vocabulary: settings.vocabulary, themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, simpleLookup: !!simpleLookup, autoPause, copyLines, keys }, colors: {}, error: null, animated: settings.imageAnimated };
 }
 
 /** The settings as the player has them. */

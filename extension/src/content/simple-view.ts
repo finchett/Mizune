@@ -3,6 +3,7 @@
 // version for the full lookup's entries, the marks' icons, and the switch's picture, a card between
 // lines growing into the full entry.
 import { Entry, LookupResult, MarkKind, Plain } from '../shared';
+import { colour, frequencyBand, host } from './vocabulary';
 import { glossaryText } from './glossary';
 import { capLabel } from './keys';
 import { ease, EASE } from './motion';
@@ -291,7 +292,20 @@ function markIcon(kind: MarkKind): HTMLElement {
  * what the one under the pointer means shows in a hint just to the row's left, in the room the
  * reading leaves; going from one mark to the next, only its words change.
  */
-function marksRow(marks: Plain['marks']): HTMLElement {
+function frequencyIcon(band: number) {
+  const star = starPath();
+  const rays = Array.from({ length: 5 }, (_, i) =>
+    `<path transform="rotate(${72 * i} 8 8)" d="M8 0.5V2.2" stroke="currentColor" stroke-linecap="round"/>`).join('');
+  const icon = h('span', 'mark');
+  icon.style.color = colour(band) || 'var(--onSurface)';
+  icon.innerHTML = MARK_SVG(`${band === 0 ? rays : ''}
+    <g transform="translate(8 8) scale(${band === 0 ? 0.6 : 0.88}) translate(-8 -8)">
+    <path d="${star}" fill="${band < 2 ? 'currentColor' : 'none'}" stroke="currentColor" stroke-linejoin="round"/>
+    ${band === 2 ? `<path d="${star}" fill="currentColor" style="clip-path:inset(0 50% 0 0)"/>` : ''}</g>`);
+  return icon;
+}
+
+function marksRow({ marks, rank, deckWord }: Plain): HTMLElement {
   const row = h('span', 'marks');
   const hint = h('span', 'mark-hint');
   let timer = 0;
@@ -312,12 +326,26 @@ function marksRow(marks: Plain['marks']): HTMLElement {
       }, MARK_HINT_DELAY_MS / 2);
     }
   };
-  for (const mark of marks) {
-    const icon = markIcon(mark.kind);
-    icon.addEventListener('pointerenter', () => show(mark.says));
+  const add = (icon: HTMLElement, label: string) => {
+    icon.setAttribute('aria-label', label);
+    icon.addEventListener('pointerenter', () => show(label));
     icon.addEventListener('pointerleave', () => show(null));
     row.append(icon);
+  };
+  for (const mark of marks) if (mark.kind !== 'common') add(markIcon(mark.kind), mark.says);
+  if (deckWord) {
+    const icon = h('span', 'mark');
+    icon.innerHTML = MARK_SVG(`<g ${LINE}><rect x="4" y="5" width="11" height="9" rx="1.5"/><path d="M1 11V3.5A1.5 1.5 0 0 1 2.5 2H12"/></g>`);
+    add(icon, `${deckWord} is already in Anki`);
+    icon.addEventListener('pointerenter', async () => {
+      const answer = await host({ type: 'deckNames', word: deckWord }).catch(() => null);
+      if (icon.matches(':hover')) show(answer?.decks?.length ? `${deckWord} is in ${answer.decks.join(', ')}` : `${deckWord} · Deck unavailable`);
+    });
   }
+  const band = frequencyBand(rank);
+  const common = marks.find((mark) => mark.kind === 'common');
+  if (band != null) add(frequencyIcon(band), `Frequency rank ${rank}`);
+  else if (common) add(markIcon('common'), common.says);
   row.append(hint);
   return row;
 }
@@ -338,7 +366,7 @@ export function simpleWords(found: { plain: Plain; entry: Entry }, short: boolea
   const top = h('div', 's-top');
   // the row's there for a word without a reading too, as カメラ, so every word's entry is the same height
   top.append(h('span', 's-reading', plain.reading ?? (entry.reading !== entry.expression ? entry.reading : '')));
-  if (plain.marks.length) top.append(marksRow(plain.marks));
+  if (plain.marks.length || plain.deckWord || frequencyBand(plain.rank) != null) top.append(marksRow(plain));
   const word = h('div', 's-word', entry.expression);
   word.lang = 'ja';
   const meaning = h('div', short ? 's-meaning short' : 's-meaning', plain.meaning);
@@ -446,7 +474,8 @@ export const SIMPLE_STYLES = `
   display: flex; align-items: center; justify-content: center; font: 600 10px/10px var(--ui-font);
 }
 .mark-hint {
-  position: absolute; right: calc(100% + 10px); top: 50%; transform: translate(12%, -50%); white-space: nowrap; pointer-events: none;
+  max-width: min(260px, 45vw); overflow-wrap: anywhere;
+  position: absolute; right: calc(100% + 10px); top: 50%; transform: translate(12%, -50%); white-space: normal; width: max-content; pointer-events: none;
   padding: 5px 8px; border-radius: 6px; background: var(--onSurface); color: var(--surface); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   font: 500 12px/16px var(--ui-font); letter-spacing: 0.5px; opacity: 0; z-index: 2;
   transition: opacity ${MARK_FADE_MS}ms ${EASE}, transform ${MARK_FADE_MS}ms ${EASE};

@@ -5,6 +5,7 @@
 // card's content changes. A click on another line plays from it, with the word clicked on looked
 // up; words in the card are looked up there. The wheel scrolls the lines and the card together, to
 // read back or ahead; near the card, or when a line is clicked, they glide back.
+import { paintWords } from './vocabulary';
 import { Entry, LookupResult } from '../shared';
 import { h } from '../dom';
 import { ease, EASE } from './motion';
@@ -18,8 +19,8 @@ export interface TranscriptEvents {
   hold(on: boolean): void;
   /** Another line was clicked: plays from it, with the word at [index] looked up, if one was clicked. */
   play(line: number, index: number | null): void;
-  /** How long the word at [index] of a passing line is, for its pill under the pointer; 0 for none. */
-  wordAt(line: number, index: number): Promise<number>;
+  /** The word under the pointer in a passing line. */
+  wordAt(line: number, index: number): Promise<[number, number] | null>;
 }
 
 /** A line's word, as the card shows it. */
@@ -169,6 +170,7 @@ class CardContent {
         this.spans = [];
       }
     }
+    paintWords(text, this.spans);
     this.ja.classList.toggle('faint', current && !state.active);
     // both are laid out all the time, one over the other, so the card never changes size for it
     const translation = state.translation(this.line);
@@ -534,6 +536,7 @@ export class Transcript {
         this.views.set(index, view);
         this.linesBox.append(view.element);
       }
+      paintWords(view.text, view.spans);
       view.element.classList.toggle('before', index < this.held);
       if (view.height < 0) view.height = view.element.offsetHeight;
       heights.push(view.height);
@@ -610,9 +613,9 @@ export class Transcript {
       }
       if (lit && i >= lit[0] && i < lit[1]) return;
       const serial = ++this.hoverSerial;
-      const length = await this.events.wordAt(index, i);
+      const word = await this.events.wordAt(index, i);
       if (serial !== this.hoverSerial) return;
-      lit = length > 0 ? [i, i + length] : null;
+      lit = word;
       light(spans, lit, 'hv');
     });
     element.addEventListener('pointerleave', () => {

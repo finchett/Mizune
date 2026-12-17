@@ -20,6 +20,8 @@ import { plainOf, SaveWordState } from './simple-view';
 import { CardLookup } from './transcript';
 import { NoAudio, Recorder, startRecording } from './recorder';
 import { largestVideo, Playback, Site, siteFor, SiteSetting, SiteTracks } from './site';
+import { configureWords, host, split } from './vocabulary';
+import { AnkiWarning } from './anki-warning';
 import { Tutorial } from './tutorial';
 
 declare global {
@@ -37,7 +39,6 @@ const REPLAY_MARGIN = 0.5;
 const SUBTITLE_FILE = /\.(srt|ass|ssa|vtt|ttml|dfxp|xml)$/i;
 
 const background = (message: ToBackground): Promise<any> => api.runtime.sendMessage(message);
-const host = (message: Record<string, unknown>): Promise<any> => background({ type: 'host', message });
 
 interface Track {
   cues: Cue[];
@@ -82,6 +83,7 @@ interface Lookup {
   result: LookupResult | null;
   /** Looked up by a click, rather than picked for the line. */
   clicked?: boolean;
+  automatic?: boolean;
 }
 
 /** How many lines' words looked up ahead are kept. */
@@ -238,9 +240,8 @@ class Session {
         play: (line, index) => this.playFrom(line, index),
         wordAt: async (line, index) => {
           const text = this.primary?.cues[line]?.text;
-          if (!text || !this.hello?.dictionaries) return 0;
-          const reply = await host({ type: 'lookup', text, start: index });
-          return reply?.type === 'lookup' && reply.entries?.length ? reply.matchLength : 0;
+          if (!text || !this.hello?.dictionaries) return null;
+          return this.wordAround(text, index);
         },
         resized: (fraction) => this.saveView({ panelFraction: fraction }),
       });
@@ -363,6 +364,47 @@ class Session {
     if (!this.hello || hello.autoPause !== this.hello.autoPause) this.autoPause = hello.autoPause;
     this.hello = hello;
     this.applyTheme();
+    this.deckRevision++;
+    this.ahead.clear();
+    if (hello.anki && hello.vocabulary) this.warning.start();
+    else this.warning.stop();
+    void this.refreshLookup(true);
+    void this.refreshDeck(true);
+  }
+
+  private readonly warning = new AnkiWarning(() => {
+    if (this.controls) this.controls.ankiWarning = this.warning.items.length > 0;
+    this.menu.refresh();
+  }, () => void this.refreshDeck(true));
+
+  private deckRevision = 0;
+  private manualRequest = -1;
+
+  private async refreshDeck(reconsider = false) {
+    const hello = this.hello;
+    if (!hello?.vocabulary || !hello.anki || (!hello.vocabulary.highlight && !hello.simpleLookup)) return;
+    const revision = ++this.deckRevision;
+    const reply = await host({ type: 'refreshDeck' }).catch(() => null);
+    if (!this.on || hello !== this.hello || revision !== this.deckRevision || reply?.type !== 'refreshDeck') return;
+    this.deckRevision++;
+    configureWords(hello.vocabulary, this.overlay.light);
+    this.ahead.clear();
+    await this.refreshLookup(reconsider);
+  }
+
+  private async refreshLookup(reconsider: boolean) {
+    const shown = this.lookup;
+    if (!shown?.result || this.lineIndex !== shown.lineIndex || this.manualRequest === this.lookupSerial) return;
+    if (reconsider && shown.automatic && !this.busy) return this.lookUpLine(shown.lineIndex, shown.text);
+    // A manual selection or a card just saved stays put while its membership icon changes.
+    const serial = this.lookupSerial;
+    const updated = await host({ type: 'lookup', text: shown.text, start: shown.start,
+      length: shown.length ?? shown.result.matchLength, ...this.simpleAsk(shown.lineIndex) });
+    if (serial === this.lookupSerial && this.lookup === shown && updated?.type === 'lookup') {
+      this.lookup = { ...shown, result: updated };
+      this.lastLookup = this.lookup;
+      this.renderLookup();
+    }
   }
 
   /** The settings changed (in the options or the app): takes them up as they are now. */
@@ -393,6 +435,7 @@ class Session {
 
   stop() {
     this.on = false;
+    this.warning.stop();
     this.ankiWait?.stop();
     cancelAnimationFrame(this.frame);
     removeEventListener('keydown', this.onKeyDown, true);
@@ -477,6 +520,7 @@ class Session {
     const dark = theme.mode === 'dark' || (theme.mode === 'auto' && this.systemDark.matches);
     const colors: Colors | undefined = dark ? theme.dark ?? theme.light : theme.light ?? theme.dark;
     if (colors) this.overlay.theme(colors);
+    configureWords(this.hello.vocabulary, this.overlay.light);
   }
 
   // ---- subtitles ----------------------------------------------------------------------------
@@ -714,6 +758,7 @@ class Session {
   private trackMenuItems(): MenuItem[] {
     // and the way to the rest of Mizune's settings, which the toolbar's button no longer has
     return [
+      ...this.warning.items,
       ...this.trackItems(),
       { kind: 'group', label: 'Mizune' },
       { kind: 'action', title: 'Settings', run: () => void background({ type: 'openOptions' }).catch(() => {}) },
@@ -945,7 +990,10 @@ class Session {
     if (videoId !== this.shownVideoId) {
       const was = this.shownVideoId;
       this.shownVideoId = videoId;
-      if (was && videoId) this.checkJapanese(videoId);
+      if (was && videoId) {
+        this.checkJapanese(videoId);
+        void this.refreshDeck(true);
+      }
       if (this.primary && !this.primary.fromFile) this.loadTracks();
     }
     const cues = this.primary?.cues;
@@ -1092,7 +1140,7 @@ class Session {
       void this.lookUp(pending.index, undefined, false);
       return;
     }
-    // every line comes with a word looked up: the first kanji (or next best) with an entry
+    // Every line comes with a word looked up unless the user already picked one.
     if (cue && this.lineIndex !== this.autoLookedUp && !this.busy) {
       this.autoLookedUp = this.lineIndex;
       if (this.lookup?.lineIndex !== this.lineIndex || this.lookup.text !== cue.text) this.lookUpLine(this.lineIndex, cue.text);
@@ -1103,9 +1151,14 @@ class Session {
     if (!this.hello) return;
     if (this.hello.dictionaries === 0) return this.panel?.showLookup(this.hello.local ? 'noLocalDictionaries' : 'noDictionaries', () => false, false, false);
     const serial = ++this.lookupSerial;
+    const revision = this.deckRevision;
     const reply = await this.lineWord(lineIndex, text);
+    if (serial === this.lookupSerial && this.on && revision !== this.deckRevision) {
+      await this.lookUpLine(lineIndex, text);
+      return;
+    }
     if (serial !== this.lookupSerial || !this.on || reply?.type !== 'lookup') return;
-    this.lookup = { lineIndex, text, start: reply.start, result: reply };
+    this.lookup = { lineIndex, text, start: reply.start, result: reply, automatic: true };
     this.lastLookup = this.lookup;
     this.renderLookup();
     // simple lookup: the next line's word, ahead, so the card has it as the video gets there
@@ -1119,11 +1172,12 @@ class Session {
     const key = simple ? `${text}\u0000${simple.translation}` : null;
     const kept = key ? this.ahead.get(key) : undefined;
     if (kept) return kept;
-    let reply = await host({ type: 'lookupLine', text, ...simple });
+    const revision = this.deckRevision;
+    let reply = await host({ type: 'lookupLine', text, frequency: this.hello?.vocabulary?.frequency, ...simple });
     // an app from before lookupLine: its first character
     if (reply?.type !== 'lookup') reply = await host({ type: 'lookup', text, start: 0, ...simple });
     if (reply?.type !== 'lookup') return null;
-    if (key) {
+    if (key && revision === this.deckRevision) {
       this.ahead.set(key, reply);
       if (this.ahead.size > AHEAD_KEPT) this.ahead.delete(this.ahead.keys().next().value!);
     }
@@ -1530,17 +1584,8 @@ class Session {
   private hoverSerial = 0;
   /** A word clicked over the video: it stays up while the pointer crosses other words. */
   private pinned = false;
-  /** Each line's words, as the dictionary splits it, by its text; null from an app that can't. */
-  private splits = new Map<string, [number, number][] | null>();
-
-  /** The word holding the character at [index] of [text]: as the line's split, else the longest match from it. */
   private async wordAround(text: string, index: number): Promise<[number, number] | null> {
-    if (!this.splits.has(text)) {
-      const reply = await host({ type: 'lineWords', text });
-      if (this.splits.size >= 200) this.splits.delete(this.splits.keys().next().value!);
-      this.splits.set(text, reply?.type === 'lineWords' ? reply.words : null);
-    }
-    const words = this.splits.get(text);
+    const words = (await split(text))?.words;
     if (words) return words.find(([from, to]) => index >= from && index < to) ?? null;
     const reply = await host({ type: 'lookup', text, start: index });
     const length = reply?.type === 'lookup' && reply.entries?.length ? reply.matchLength : 0;
@@ -1559,8 +1604,16 @@ class Session {
       return;
     }
     const serial = ++this.lookupSerial;
+    this.manualRequest = serial;
+    if (!length && this.hello.vocabulary && (!this.panelOut || !pause || this.hello.vocabulary.highlight)) {
+      const line = await split(cue.text);
+      if (serial !== this.lookupSerial || !this.on || cue !== this.primary?.cues[this.lineIndex]) return;
+      const span = !this.panelOut || !pause ? line?.words : line?.styles?.filter((style) => style[3]);
+      start = span?.find(([from, to]) => start >= from && start < to)?.[0] ?? start;
+    }
     const reply = await host({ type: 'lookup', text: cue.text, start, ...(length ? { length } : {}), ...this.simpleAsk(this.lineIndex) });
     if (serial !== this.lookupSerial || !this.on) return;
+    this.manualRequest = -1;
     if (reply?.type !== 'lookup') return this.overlay.notice(reply?.message ?? 'Mizune couldn’t look that up', { error: true });
     this.lookup = { lineIndex: this.lineIndex, text: cue.text, start, length, result: reply, clicked: this.pinned || this.panelOut };
     this.lastLookup = this.lookup;
@@ -1914,6 +1967,7 @@ class Session {
       });
       if (reply?.type === 'added') {
         this.notes.set(noteKey(entry, cue.text), reply.noteId);
+        void this.refreshDeck();
         // the app says what the card's missing; the page knows why
         const message: string = reply.message;
         const said = !media.note ? message
@@ -2099,6 +2153,7 @@ class Session {
     const reply = await host({ type: 'removeCard', noteId });
     if (reply?.type === 'removed') {
       this.notes.delete(noteKey(entry, sentence));
+      void this.refreshDeck();
       this.cardStatus(`Removed ${entry.expression} from Anki`, 'done');
     } else {
       this.cardStatus(reply?.message ?? 'Anki refused', 'failed');

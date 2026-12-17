@@ -14,8 +14,8 @@
 - Mizune looks up a word on each new line, skipping speaker names and bracketed readings.
   The most common 10,000 words and words without a rank keep the usual text
   colour. Words ranked 10,001 to 30,000 appear in soft blue and rarer words in purple.
-  Change rank limits and colours in Settings › Playback on desktop or Settings › Word
-  highlighting on Android. Select a colour to choose a preset, enter a hex code or restore
+  Change rank limits and colours in Settings › Playback on desktop and in the browser extension,
+  or Settings › Word highlighting on Android. Select a colour to choose a preset, enter a hex code or restore
   the theme default. If no frequency list is active, Android offers to enable an installed
   list or download JPDB under **Word highlighting**.
 - On Android, swipe up on the meaning in the panel for the full dictionary. Swipe down from the top
@@ -23,9 +23,9 @@
   choose simple lookup or the full dictionary separately for the panel and the fullscreen popup.
   Tap the icons beside the word to see the frequency rank and matching deck names.
   With Anki enabled, choose **Decks to check** under **Word highlighting**.
-- On desktop, turn on **Highlight words with Anki** in Settings › Playback to choose which decks to
-  check. Mizune includes subdecks and follows the deck for new cards until you choose your
-  own list. Changing the list leaves the destination for new cards alone.
+- On desktop and in the browser extension, turn on **Highlight words with Anki** in
+  Settings › Playback to choose which decks to check. Mizune includes subdecks and follows
+  the deck for new cards until you choose your own list. Changing the list leaves the destination for new cards alone.
 - **Mature cards only** is on by default. Mizune dims a word to 60% opacity when a card
   in a selected deck has a review interval of at least 21 days. Turn the setting off to
   dim every word in the selected decks.
@@ -36,7 +36,7 @@
 - In Simple lookup, the most common words have a filled star with five short rays.
   As words get less frequent, the star loses its rays, then becomes half-filled
   and finally an outline.
-  On desktop, hover over a star to see the frequency rank.
+  On desktop and in the browser extension, hover over a star to see the frequency rank.
 - In Simple lookup, stacked cards mean the word is already in a selected Anki deck, even
   if you haven't studied the word yet. Hover over the cards to see which selected decks
   or subdecks contain the word. **Make Card** creates a card for the current sentence.
@@ -46,6 +46,9 @@
   On desktop, Mizune starts loading deck words in the library and keeps them in memory between videos.
   If Anki is unavailable, Mizune retries in the background and keeps using the last list
   for the selected decks until Anki responds.
+- The browser extension checks AnkiConnect when the player opens and while the tab has focus.
+  An amber dot on the settings cog means AnkiConnect is unavailable. Open the menu to retry.
+  When the desktop app can tell that Anki is closed, the menu offers **Open Anki**.
 
 ## Anki cards
 

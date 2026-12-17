@@ -50,6 +50,8 @@ export type MarkKind = 'common' | 'kana' | 'polite' | 'casual' | 'rude' | 'old' 
  * meaning its line uses where the translation gives it away, a name's readings, and its marks.
  */
 export interface Plain {
+  rank?: number | null;
+  deckWord?: string | null;
   entry: number;
   meaning: string;
   inContext: boolean;
@@ -71,7 +73,17 @@ export interface Colors {
   error: string;
 }
 
+export interface Vocabulary {
+  frequency: boolean;
+  thresholds: number[];
+  colours: (number | null)[];
+  highlight: boolean;
+  decks: string[] | null;
+  matureOnly: boolean;
+}
+
 export interface Hello {
+  vocabulary?: Vocabulary;
   type: 'hello';
   protocol: number;
   version: string;
@@ -143,6 +155,7 @@ export interface Settings {
   themeMode: ThemeMode;
   anki: boolean;
   ankiUrl: string;
+  vocabulary: Vocabulary;
   deck: string;
   noteType: string;
   /** What fills each field of the note types used so far, by note type: {field: CardSource name}. */
@@ -182,6 +195,10 @@ export const DEFAULT_SETTINGS: Settings = {
   themeFamily: 'Jade',
   themeMode: 'auto',
   anki: true,
+  vocabulary: {
+    frequency: true, thresholds: [2000, 10000, 30000], colours: [null, null, null, null],
+    highlight: false, decks: null, matureOnly: true,
+  },
   ankiUrl: 'http://127.0.0.1:8765',
   deck: MIZUNE_DECK,
   noteType: MIZUNE_NOTE_TYPE,

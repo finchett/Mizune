@@ -39,6 +39,8 @@ their GPL parts. Everything else it bundles or downloads is listed here.
 - **ML Kit text recognition** (Android, for picture subtitles), with its Japanese model bundled:
   Google's closed-source SDK, under the
   [ML Kit terms](https://developers.google.com/ml-kit/terms).
+- The browser extension uses **kuromoji.js** (Apache-2.0) with **doublearray** (MIT).
+  The extension includes the licences and the IPADIC dictionary notice in `ipadic/`.
 - **Kuromoji** (desktop and Android, Japanese word segmentation) is distributed under Apache-2.0.
   The bundled IPADIC dictionary carries the NAIST and ICOT notices in
   `META-INF/NOTICE.md` inside the Kuromoji IPADIC jar.

@@ -4,7 +4,24 @@
 // can be asked and waited for, one request at a time. Requests come over ENGINE_CHANNEL.
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 import { LocalEngine } from '../../core/build/dist/js/productionLibrary/Mizune-core.mjs';
+import { loadTokenizer } from './tokenizer';
 import { ENGINE_CHANNEL } from './shared';
+
+let tokenizer: ReturnType<typeof loadTokenizer> | undefined;
+let anki: Worker | undefined;
+
+function readAnki(local: LocalEngine, message: { settings: unknown }): Promise<unknown> {
+  anki ??= new Worker(new URL('./anki-worker.js', import.meta.url), { type: 'module' });
+  const { port1, port2 } = new MessageChannel();
+  return new Promise((resolve) => {
+    port1.onmessage = ({ data: { reply, words } }) => {
+      port1.close();
+      if (words) local.setWords(JSON.stringify(message.settings), words.all, words.known);
+      resolve(reply);
+    };
+    anki!.postMessage({ message, port: port2 }, [port2]);
+  });
+}
 
 const channel = new BroadcastChannel(ENGINE_CHANNEL);
 
@@ -48,6 +65,14 @@ channel.onmessage = async (event: MessageEvent) => {
   try {
     const local = await engine();
     if (request.kind === 'message') {
+      const type = request.message.type;
+      if (['ankiStatus', 'ankiDecks', 'refreshDeck', 'deckNames'].includes(type)) {
+        return reply(id, { message: await readAnki(local, request.message) });
+      }
+      if (['lookup', 'lineWords', 'lookupLine', 'checkCard', 'addCard'].includes(type)) {
+        tokenizer ??= loadTokenizer();
+        local.setTokenizer(await tokenizer);
+      }
       reply(id, { message: JSON.parse(local.handle(JSON.stringify(request.message))) });
     } else if (request.kind === 'import') {
       const answer = local.importDictionary(request.name, new Uint8Array(request.data), (progress) =>
