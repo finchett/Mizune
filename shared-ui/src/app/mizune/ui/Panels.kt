@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import app.mizune.dictionary.Definition
 import app.mizune.dictionary.TermEntry
 
+data class SubtitleSpan(val start: Int, val end: Int, val colour: Color)
+
 /**
  * Text where tapping a character reports its index and dragging selects a range.
  * A long press reports hold start/end instead. With [autoSize], shrinks to fit its bounds.
@@ -79,25 +83,31 @@ fun TappableText(
     hint: IntRange? = null,
     hintColor: Color = Color.Transparent,
     hintAlpha: Float = 1f,
+    wordStyles: List<SubtitleSpan> = emptyList(),
+    snapSpaces: Boolean = true,
 ) {
     val hover by rememberUpdatedState(onHover)
+    val tap by rememberUpdatedState(onTap)
     val startOf by rememberUpdatedState(wordStart)
+    val snap by rememberUpdatedState(snapSpaces)
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var selection by remember(text) { mutableStateOf<IntRange?>(null) }
     var holding by remember { mutableStateOf(false) }
     val shown = selection ?: highlight
     val selecting = selection != null
     val validRange = shown?.takeIf { !it.isEmpty() && it.first >= 0 && it.last < text.length }
-    val annotated = remember(text, validRange) {
+    val annotated = remember(text, validRange, style.color, wordStyles) {
         buildAnnotatedString {
             append(text)
-            if (validRange != null) addStyle(SpanStyle(color = style.color), validRange.first, validRange.last + 1)
+            for (span in wordStyles) addStyle(SpanStyle(color = span.colour), span.start, span.end)
+            if (validRange != null && wordStyles.isEmpty()) addStyle(SpanStyle(color = style.color), validRange.first, validRange.last + 1)
         }
     }
     val pillColor = if (selecting) {
         MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)
     } else {
-        highlightColor ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+        highlightColor ?: if (wordStyles.isEmpty()) MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
     }
     BasicText(
         text = annotated,
@@ -125,8 +135,8 @@ fun TappableText(
                     },
                     onLongPress = onHold?.let { hold -> { holding = true; hold(true) } },
                     onTap = { position ->
-                        val index = layout?.let { characterAt(it, position, text.length, startOf) }
-                        if (index != null) onTap(index) else onTapOutside?.invoke()
+                        val index = layout?.let { characterAt(it, position, text.length, startOf, snap) }
+                        if (index != null) tap(index) else onTapOutside?.invoke()
                     },
                 )
             }
@@ -139,7 +149,7 @@ fun TappableText(
                         val index = when (event.type) {
                             PointerEventType.Exit -> null
                             PointerEventType.Enter, PointerEventType.Move ->
-                                layout?.let { characterAt(it, event.changes.first().position, text.length, startOf) }
+                                layout?.let { characterAt(it, event.changes.first().position, text.length, startOf, snap) }
                             else -> continue
                         }
                         if (index != last) {
@@ -155,7 +165,7 @@ fun TappableText(
                 var anchor = -1
                 detectHorizontalDragGestures(
                     onDragStart = { position ->
-                        anchor = if (holding) -1 else layout?.let { characterAt(it, position, text.length, startOf) } ?: -1
+                        anchor = if (holding) -1 else layout?.let { characterAt(it, position, text.length, startOf, snap) } ?: -1
                         if (anchor >= 0) selection = anchor..anchor
                     },
                     onHorizontalDrag = { change, _ ->
@@ -214,7 +224,13 @@ private fun DrawScope.drawPill(pill: Rect, color: Color) {
     drawRoundRect(color, topLeft = pill.topLeft, size = pill.size, cornerRadius = CornerRadius(8.dp.toPx()))
 }
 
-internal fun characterAt(layout: TextLayoutResult, position: Offset, length: Int, wordStart: ((Int) -> Int?)? = null): Int? {
+internal fun characterAt(
+    layout: TextLayoutResult,
+    position: Offset,
+    length: Int,
+    wordStart: ((Int) -> Int?)? = null,
+    snapSpaces: Boolean = true,
+): Int? {
     if (length == 0) return null
     val line = layout.getLineForVerticalPosition(position.y)
     if (position.x < layout.getLineLeft(line) - 8 || position.x > layout.getLineRight(line) + 8) return null
@@ -224,6 +240,9 @@ internal fun characterAt(layout: TextLayoutResult, position: Offset, length: Int
     val index = listOf(offset, offset - 1, offset + 1).firstOrNull { index ->
         index in 0 until length && layout.getBoundingBox(index).let { position.x >= it.left && position.x <= it.right }
     } ?: offset
+    if (!snapSpaces) return index.takeIf {
+        !layout.layoutInput.text[it].isWhitespace() && layout.getBoundingBox(it).contains(position)
+    }
     return besideSpace(layout, position, index, wordStart)
 }
 
@@ -257,6 +276,7 @@ fun DictionaryPanel(
     noDictionariesMessage: String =
         "No dictionaries yet. Import a Yomitan dictionary (e.g. Jitendex) under Dictionaries & settings.",
     nothingFoundMessage: String = "Nothing to look up here. Tap or drag across a word to try another spot.",
+    listState: LazyListState? = null,
     /** Drawn at the end of each entry's headword, e.g. a button that makes a card of it. */
     entryAction: (@Composable (TermEntry) -> Unit)? = null,
 ) {
@@ -273,7 +293,7 @@ fun DictionaryPanel(
             // nothing while a lookup runs: it finishes in milliseconds and a spinner just flickers
             result == null -> Unit
             result.entries.isEmpty() -> Message(nothingFoundMessage)
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> LazyColumn(Modifier.fillMaxSize(), state = listState ?: rememberLazyListState()) {
                 itemsIndexed(result.entries) { _, entry ->
                     TermCard(entry, colors, entryAction)
                     HorizontalDivider()

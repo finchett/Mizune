@@ -39,6 +39,9 @@ their GPL parts. Everything else it bundles or downloads is listed here.
 - **ML Kit text recognition** (Android, for picture subtitles), with its Japanese model bundled:
   Google's closed-source SDK, under the
   [ML Kit terms](https://developers.google.com/ml-kit/terms).
+- **Kuromoji** (desktop and Android, Japanese word segmentation) is distributed under Apache-2.0.
+  The bundled IPADIC dictionary carries the NAIST and ICOT notices in
+  `META-INF/NOTICE.md` inside the Kuromoji IPADIC jar.
 - **Compose Multiplatform, JNA, sqlite-jdbc** (desktop): Apache-2.0 / Apache-2.0 or LGPL-2.1 /
   Apache-2.0.
 - **Anime4K** shaders (bundled, desktop): MIT, © bloc97; the AutoDownscalePre ones are public

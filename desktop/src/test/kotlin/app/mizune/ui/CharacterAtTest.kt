@@ -46,6 +46,15 @@ class CharacterAtTest {
     }
 
     @Test
+    fun fullscreenTapsIgnoreSpacesAndLineMargins() {
+        val layout = layouts("ごめん　今日は").single()
+        fun hit(point: Offset) = characterAt(layout, point, 7, snapSpaces = false)
+        assertEquals(null, hit(layout.getBoundingBox(3).center))
+        assertEquals(null, hit(Offset(layout.getLineRight(0) + 2, layout.getBoundingBox(6).center.y)))
+        assertEquals(4, hit(layout.getBoundingBox(4).center))
+    }
+
+    @Test
     fun aSpaceBelongsHalfToEachWord() {
         val layout = layouts("ごめん 今日は").single()
         val space = layout.getBoundingBox(3)

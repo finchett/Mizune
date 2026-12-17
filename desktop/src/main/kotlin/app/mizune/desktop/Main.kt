@@ -292,6 +292,8 @@ fun main(args: Array<String>) {
                     LocalTrafficLights provides (isMac && !edgeToEdge),
                     LocalCorners provides Corners(if (edgeToEdge) 0.0 else MacTrafficLights.cornerRadius),
                 ) {
+                    // Keep deck words warm across the library, playback and episode changes.
+                    val deckWords = if (screen == Screen.Welcome) null else rememberDeckWords(app, session)
                     // keep the session of each player screen, so a closing player still shows its last frame
                     val sessions = remember { HashMap<Screen.Player, PlayerSession>() }
                     (screen as? Screen.Player)?.let { current -> session?.let { sessions[current] = it } }
@@ -319,7 +321,10 @@ fun main(args: Array<String>) {
                     ) { s ->
                         if (s is Screen.Player) {
                             sessions[s]?.let {
-                                PlayerScreen(app, it, keys, onBack = ::closeVideo, onOpenVideo = { next -> openVideo(next, s.from) })
+                                PlayerScreen(
+                                    app, it, keys, onBack = ::closeVideo,
+                                    onOpenVideo = { next -> openVideo(next, s.from) }, deckWords = deckWords,
+                                )
                             }
                             DisposableEffect(s) { onDispose { if (screen != s) sessions.remove(s) } }
                         } else if (s is Screen.Welcome) {

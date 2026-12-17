@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
@@ -14,6 +15,10 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.graphics.Color
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import org.json.JSONObject
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performMouseInput
@@ -31,6 +36,9 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.prefs.Preferences
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -57,20 +65,25 @@ class PlayerScreenTest {
         return "%02d:%02d:%02d,%03d".format(ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
     }
 
-    private fun dictionaryZip(): ByteArray {
+    private fun dictionaryZip(frequencies: String? = null): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
             fun put(name: String, content: String) {
                 zip.putNextEntry(ZipEntry(name)); zip.write(content.toByteArray()); zip.closeEntry()
             }
             put("index.json", """{"title":"Test","revision":"1","format":3}""")
+            if (frequencies != null) put("term_meta_bank_1.json", frequencies)
             put(
                 "term_bank_1.json",
                 """[
                 ["今日","きょう","n","",0,["today"],1,""],
                 ["何","なに","pn","",0,["what"],2,""],
                 ["食べる","たべる","v1","v1",0,["to eat"],3,""],
-                ["勉強","べんきょう","n vs","vs",0,["study"],4,""]
+                ["勉強","べんきょう","n vs","vs",0,["study"],4,""],
+                ["趣味","しゅみ","n","",0,["hobby"],5,""],
+                ["悪い","わるい","adj-i","adj-i",0,["bad"],6,""],
+                ["写真","しゃしん","n","",0,["photo"],7,""],
+                ["出す","だす","v5s","v5",0,["to take out"],8,""]
             ]""",
             )
         }
@@ -106,7 +119,10 @@ class PlayerScreenTest {
         Files.createSymbolicLink(File(dir, "Lesson 02.mkv").toPath(), videoSource.absoluteFile.toPath())
 
         Preferences.userRoot().node(node).removeNode()
-        val app = DesktopApp(File(dir, "data").apply { mkdirs() }, File(dir, "cache"), Settings(node).apply { updatePlayerTutorialSeen(true) })
+        val app = DesktopApp(File(dir, "data").apply { mkdirs() }, File(dir, "cache"), Settings(node).apply {
+            updatePlayerTutorialSeen(true)
+            updateAnkiUrl("http://127.0.0.1:8766")
+        })
         val player = MpvPlayer()
         // no sound out, rather than muted, which the player's volume control would undo
         player.property("ao", "null")
@@ -141,6 +157,272 @@ class PlayerScreenTest {
     }
 
     @Test
+    fun transcriptClicksUseTheWholeWordOnOtherLines() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        val first = "今日は勉強"
+        val second = "何を食べたい？"
+        fixture(srt(1.0..8.0 to first, 9.0..16.0 to second), srt(1.0..8.0 to "Today")) {
+            app.settings.updateAnkiEnabled(false)
+            app.settings.updateFrequencyColours(false)
+            app.settings.updateSimpleLookup(true)
+            YomitanImporter(app.database).import("test.zip", {}) { dictionaryZip().inputStream() }
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                val keys = PlayerKeys()
+                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, keys, {}, {}) } }
+                waitUntil(timeoutMillis = 15_000) { shows("today") && shows(second) }
+                session.pause()
+                fun clickCharacter(text: String, character: Char) {
+                    mainClock.advanceTimeBy(800)
+                    // The preloaded next card also contains this text. Click the transcript text itself.
+                    val row = onAllNodesWithText(text, useUnmergedTree = true).onFirst()
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    row.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                    val point = layouts.single().getBoundingBox(text.indexOf(character)).center
+                    row.performMouseInput { click(point) }
+                }
+                clickCharacter(second, 'べ')
+                waitUntil(timeoutMillis = 10_000) { session.lineIndex.value == 1 && shows("to eat") }
+                session.pause()
+                clickCharacter(first, '強')
+                waitUntil(timeoutMillis = 10_000) { session.lineIndex.value == 0 && shows("study") }
+                session.pause()
+            }
+        }
+    }
+
+    @Test
+    fun deckWordsRecoverBeforePlaybackAndStayWarmAcrossVideos() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val attempts = AtomicInteger()
+        val reads = AtomicInteger()
+        val young = CountDownLatch(1)
+        val refresh = CountDownLatch(1)
+        server.createContext("/") { exchange ->
+            val request = JSONObject(exchange.requestBody.bufferedReader().readText())
+            val params = request.getJSONObject("params")
+            val result = when (request.getString("action")) {
+                "findNotes" -> when (attempts.incrementAndGet()) {
+                    1 -> {
+                        exchange.sendResponseHeaders(503, -1)
+                        exchange.close()
+                        return@createContext
+                    }
+                    else -> if ("prop:ivl" in params.getString("query")) {
+                        if (attempts.get() >= 4) refresh.await(10, TimeUnit.SECONDS)
+                        "[1]"
+                    } else {
+                        young.await(10, TimeUnit.SECONDS)
+                        "[1,2]"
+                    }
+                }
+                "notesInfo" -> params.getJSONArray("notes").let { ids ->
+                    reads.addAndGet(ids.length())
+                    (0 until ids.length()).joinToString(",", "[", "]") {
+                        val id = ids.getInt(it)
+                        """{"noteId":$id,"modelName":"Other","fields":{"Expression":{"value":"word$id"}}}"""
+                    }
+                }
+                else -> error("Unexpected request")
+            }
+            val body = """{"result":$result,"error":null}""".toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            fixture(srt(1.0..5.0 to "島"), srt(1.0..5.0 to "island")) {
+                app.settings.updateAnkiUrl("http://127.0.0.1:${server.address.port}")
+                app.settings.updateAnkiEnabled(true)
+                app.settings.updateHighlightWithAnki(true)
+                assertTrue(app.settings.matureOnly)
+                val playing = mutableStateOf<PlayerSession?>(null)
+                var words: DeckWords? = null
+                runDesktopComposeUiTest {
+                    setContent { words = rememberDeckWords(app, playing.value) }
+                    waitUntil(timeoutMillis = 10_000) { attempts.get() >= 3 && words?.highlighted == setOf("word1") }
+                    young.countDown()
+                    waitUntil(timeoutMillis = 5_000) { words?.all == setOf("word1", "word2") }
+                    val cached = words
+                    playing.value = session
+                    waitUntil(timeoutMillis = 5_000) { attempts.get() >= 4 }
+                    assertTrue(cached === words)
+                    refresh.countDown()
+                    waitUntil(timeoutMillis = 5_000) { words !== cached && words?.highlighted == setOf("word1") }
+                    assertEquals(2, reads.get())
+                    app.settings.updateSubtitleDecks(emptySet())
+                    waitUntil(timeoutMillis = 5_000) { words == null }
+                }
+            }
+        } finally {
+            young.countDown()
+            refresh.countDown()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun savingKeepsTheCurrentWordWhenTheDeckArrives() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        val line = "今日は何を食べたい？"
+        fixture(srt(1.0..8.0 to line, 9.0..16.0 to line), srt(1.0..8.0 to "Any plans for lunch?")) {
+            app.settings.updateAnkiEnabled(true)
+            app.settings.updateSimpleLookup(true)
+            val ranks = """[["今日","freq",15000],["何","freq",5000],["食べる","freq",200]]"""
+            YomitanImporter(app.database).import("test.zip", {}) { dictionaryZip(ranks).inputStream() }
+            val keys = PlayerKeys()
+            val deck = mutableStateOf<DeckWords?>(null)
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                setContent {
+                    DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, keys, {}, {}, deckWords = deck.value) }
+                }
+                waitUntil(timeoutMillis = 15_000) { shows("to eat") }
+                session.pause()
+                runOnIdle {
+                    keys.onAddCard()
+                    deck.value = DeckWords(setOf("食べる"), setOf("食べる")) { listOf("Study") }
+                }
+                waitUntil(timeoutMillis = 5_000) {
+                    onAllNodesWithContentDescription("食べる is already in Anki").fetchSemanticsNodes().isNotEmpty()
+                }
+                mainClock.advanceTimeBy(700)
+                assertEquals(true, shows("to eat"))
+                session.playLine(1)
+                waitUntil(timeoutMillis = 10_000) { session.lineIndex.value == 1 && shows("what") }
+                session.pause()
+            }
+        }
+    }
+
+    @Test
+    fun prefersMissingWordsAndMarksTheInflectedSurface() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        val line = "今日は何を食べたい？"
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val request = JSONObject(exchange.requestBody.bufferedReader().readText())
+            val result = when (request.getString("action")) {
+                "findNotes" -> {
+                    when (request.getJSONObject("params").getString("query")) {
+                        """"deck:Study" OR "deck:Extra"""" -> "[1,2]"
+                        """("deck:Study" OR "deck:Extra") prop:ivl>=21""" -> "[2]"
+                        else -> error("Unexpected deck query")
+                    }
+                }
+                "notesInfo" -> {
+                    val ids = request.getJSONObject("params").getJSONArray("notes")
+                    val notes = listOf(
+                        """{"noteId":1,"cards":[11,12,13],"modelName":"Mizune","fields":{"Word":{"value":"食べる"}}}""",
+                        """{"noteId":2,"modelName":"Other","fields":{"Expression":{"value":"趣味"}}}""",
+                    )
+                    (0 until ids.length()).joinToString(",", "[", "]") { notes[ids.getInt(it) - 1] }
+                }
+                "getDecks" -> {
+                    check(request.getJSONObject("params").getJSONArray("cards").toString() == "[11,12,13]")
+                    """{"Study::Verbs":[11],"Extra":[12],"Mining":[13]}"""
+                }
+                else -> error("Unexpected Anki request")
+            }
+            val body = """{"result":$result,"error":null}""".toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val before = "しょーちゃんが出したいって"
+            val later = "え〜？\n趣味悪い写真ばっかだぜ"
+            fixture(
+                srt(1.0..5.5 to line, 6.0..8.0 to line, 8.0..13.0 to before, 13.001..17.0 to later),
+                srt(1.0..6.0 to "What do you want to eat today?"),
+            ) {
+                app.settings.updateAnkiUrl("http://127.0.0.1:${server.address.port}")
+                app.settings.updateAnkiEnabled(true)
+                app.settings.updateHighlightWithAnki(true)
+                app.settings.updateMatureOnly(false)
+                app.settings.updateSubtitleDecks(setOf("Study", "Extra"))
+                app.settings.updateAnkiDeck("Mining")
+                val ranks = """[["今日","freq",15000],["何","freq",5000],["食べる","freq",200],["趣味","freq",1670],["悪い","freq",150],["写真","freq",988]]"""
+                YomitanImporter(app.database).import("test.zip", {}) { dictionaryZip(ranks).inputStream() }
+                assertEquals("食べる", autoLookup(app, 0, line).result!!.entries.first().expression)
+                val keys = PlayerKeys()
+                runDesktopComposeUiTest(width = 1440, height = 860) {
+                    setContent {
+                        DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, keys, {}, {}) }
+                    }
+                    waitUntil(timeoutMillis = 15_000) { shows(line) && shows("what") }
+                    session.pause()
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    onNodeWithText(line).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                    val spans = layouts.single().layoutInput.text.spanStyles.associateBy { line.substring(it.start, it.end) }
+                    assertEquals(Color(0xFFA0D7F6), spans.getValue("今日").item.color)
+                    val plain = layouts.single().layoutInput.style.color
+                    assertEquals(plain, spans.getValue("何").item.color)
+                    val verb = spans.entries.single { it.key.startsWith("食べ") }.value
+                    assertEquals(plain.copy(alpha = 0.60f), verb.item.color)
+                    mainClock.advanceTimeBy(500)
+                    shots?.let { dir ->
+                        val image = onNodeWithText(line).captureToImage().toAwtImage()
+                        ImageIO.write(image, "png", File(dir, "subtitle-words-line.png"))
+                    }
+                    shot("subtitle-words")
+                    app.settings.updateSimpleLookup(true)
+                    waitUntil(timeoutMillis = 5_000) {
+                        onAllNodesWithContentDescription("Frequency rank 5000").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    mainClock.advanceTimeBy(800)
+                    shot("subtitle-frequency-card")
+                    assertEquals(true, shows("Save word"))
+                    assertEquals(0, onAllNodesWithContentDescription("食べる is already in Anki").fetchSemanticsNodes().size)
+
+                    // Click inside a dimmed word on a later row. Automatic lookup would choose 悪い.
+                    session.playLine(2)
+                    waitUntil(timeoutMillis = 5_000) { session.lineIndex.value == 2 && session.position.value > 8.1 }
+                    session.pause()
+                    mainClock.advanceTimeBy(800)
+                    shot("before-click")
+                    val row = onAllNodesWithText(later, useUnmergedTree = true).onFirst()
+                    val rowLayouts = mutableListOf<TextLayoutResult>()
+                    row.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(rowLayouts)
+                    val layout = rowLayouts.single()
+                    assertEquals(1, layout.getLineForOffset(later.indexOf('味')))
+                    val marked = layout.layoutInput.text.spanStyles.single { it.start == later.indexOf('趣') }
+                    assertEquals(layout.layoutInput.style.color.copy(alpha = 0.78f * 0.60f), marked.item.color)
+                    val point = layout.getBoundingBox(later.indexOf('味')).center
+                    row.performMouseInput { moveTo(point) }
+                    mainClock.advanceTimeBy(400)
+                    row.performMouseInput { click(point) }
+                    waitUntil(timeoutMillis = 10_000) { session.position.value > 13.5 && session.lineIndex.value == 3 }
+                    session.pause()
+                    mainClock.advanceTimeBy(1000)
+                    shot("after-click")
+                    assertTrue(shows("hobby"))
+                    assertTrue(shows("Make Card"))
+
+                    // 食べる is still young. It should regain priority on the next line.
+                    app.settings.updateMatureOnly(true)
+                    app.settings.updateSimpleLookup(false)
+                    session.playLine(1)
+                    waitUntil(timeoutMillis = 10_000) { session.lineIndex.value == 1 && shows("to eat") }
+                    session.pause()
+                    app.settings.updateSimpleLookup(true)
+                    waitUntil(timeoutMillis = 5_000) {
+                        onAllNodesWithContentDescription("Make Card").fetchSemanticsNodes().isNotEmpty() &&
+                            onAllNodesWithContentDescription("食べる is already in Anki").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    mainClock.advanceTimeBy(800)
+                    shot("existing-card")
+                    onAllNodesWithContentDescription("食べる is already in Anki").onFirst().performMouseInput { moveTo(center) }
+                    waitUntil(timeoutMillis = 5_000) { shows("食べる is in Extra, Study::Verbs") }
+                    app.settings.updateHighlightWithAnki(false)
+                    waitUntil(timeoutMillis = 5_000) { shows("Make Card") }
+                }
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun playsLinesAndLooksUpWords() {
         assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
         fixture(
@@ -169,7 +451,7 @@ class PlayerScreenTest {
                 // with Anki cards on, every entry gets a round + to make a card of it
                 app.settings.updateAnkiEnabled(true)
                 waitUntil(timeoutMillis = 5_000) {
-                    onAllNodesWithContentDescription("Add to Anki").fetchSemanticsNodes().isNotEmpty()
+                    onAllNodesWithContentDescription("Save word").fetchSemanticsNodes().isNotEmpty()
                 }
                 shot("2-anki")
                 app.settings.updateAnkiEnabled(false)

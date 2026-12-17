@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.FrequencyPalette
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -8,6 +9,7 @@ import app.mizune.anki.AnkiConnect
 import app.mizune.anki.AnkiException
 import app.mizune.anki.CardFormat
 import app.mizune.anki.CardFormats
+import app.mizune.anki.CardSource
 import app.mizune.anki.CardTarget
 import app.mizune.anki.MizuneNoteType
 import app.mizune.dictionary.DictionaryCatalog
@@ -17,6 +19,7 @@ import app.mizune.library.isVideoName
 import app.mizune.ui.AppTheme
 import app.mizune.ui.ThemeFamily
 import app.mizune.ui.ThemeMode
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -85,6 +88,20 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         private set
     var pauseOnLookup by mutableStateOf(prefs.getBoolean("pause_on_lookup", true))
         private set
+    var frequencyColours by mutableStateOf(prefs.getBoolean("frequency_colours", true))
+        private set
+    var highlightWithAnki by mutableStateOf(prefs.getBoolean("underline_new_words", false))
+        private set
+    var matureOnly by mutableStateOf(prefs.getBoolean("subtitle_mature_only", true))
+        private set
+    internal var frequencyPalette by mutableStateOf(FrequencyPalette(
+        thresholds = FrequencyPalette.choices.mapIndexed { i, choices ->
+            prefs.getInt("frequency_limit_$i", 0).takeIf { it in choices } ?: FrequencyPalette.defaults[i]
+        },
+        overrides = List(4) { prefs.getInt("frequency_rgb_$it", -1).takeIf { rgb -> rgb in 0..0xFFFFFF } },
+    ))
+        private set
+
     /**
      * Lookups for people outside the deep end: a word's reading and the meaning its line uses, with
      * Save word and More, and the study panel as a running transcript ([Transcript]).
@@ -179,6 +196,22 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     /** Mizune's own deck and note type (made in Anki when first needed) until others are chosen. */
     var ankiDeck: String by mutableStateOf(prefs.get("anki_deck", MizuneNoteType.DECK))
         private set
+
+    /** Null follows the card destination. An explicit selection stays put when that changes. */
+    var subtitleDecks by mutableStateOf(prefs.get("subtitle_decks", null)?.let { json ->
+        runCatching {
+            val names = JSONArray(json)
+            (0 until names.length()).map { names.getString(it) }.toSet()
+        }.getOrDefault(emptySet())
+    })
+        private set
+    val decksToCheck: Set<String> get() = subtitleDecks ?: setOf(ankiDeck)
+
+    fun updateSubtitleDecks(names: Set<String>?) {
+        if (names == null) prefs.remove("subtitle_decks") else prefs.put("subtitle_decks", JSONArray(names).toString())
+        subtitleDecks = names?.toSet()
+    }
+
     var ankiNoteType: String by mutableStateOf(prefs.get("anki_note_type", MizuneNoteType.NAME))
         private set
     /** Tags for new cards, separated by spaces. */
@@ -199,9 +232,19 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     /** The fields of each note type used so far, so switching back keeps its setup. */
     private var ankiFormats by mutableStateOf(runCatching { JSONObject(prefs.get("anki_formats", "{}")) }.getOrElse { JSONObject() })
 
+    // Re-read cached note fields if a mapping changes, including a non-destination note type.
+    internal val wordMappingKey: Any get() = ankiFormats
+
     /** How the chosen note type's fields are filled, once set up. */
     val ankiFormat: CardFormat?
         get() = cardFormat(ankiNoteType)
+
+    /** Read each note type's saved mapping without changing the type used to make cards. */
+    fun wordField(noteType: String, fields: List<String>): String? {
+        val saved = cardFormat(noteType)
+        return if (saved != null) saved.fields.entries.firstOrNull { it.value == CardSource.Word && it.key in fields }?.key
+        else CardFormats.wordField(fields)
+    }
 
     /** Where new cards go, or an [AnkiException] saying what still has to be chosen. */
     fun cardTarget(): CardTarget {
@@ -243,6 +286,21 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     fun updateSubtitleSize(value: Float) { subtitleSize = value; prefs.putFloat("subtitle_size", value) }
     fun updatePanelFraction(value: Float) { panelFraction = value; prefs.putFloat("panel_fraction", value) }
     fun updateAutoPause(value: Boolean) { autoPause = value; prefs.putBoolean("auto_pause", value) }
+    fun updateFrequencyColours(value: Boolean) { frequencyColours = value; prefs.putBoolean("frequency_colours", value) }
+    fun updateHighlightWithAnki(value: Boolean) { highlightWithAnki = value; prefs.putBoolean("underline_new_words", value) }
+    fun updateMatureOnly(value: Boolean) { matureOnly = value; prefs.putBoolean("subtitle_mature_only", value) }
+    internal fun updateThreshold(index: Int, rank: Int) {
+        require(rank in FrequencyPalette.choices[index])
+        frequencyPalette = frequencyPalette.copy(thresholds = frequencyPalette.thresholds.toMutableList().apply { set(index, rank) })
+        prefs.putInt("frequency_limit_$index", rank)
+    }
+
+    internal fun updateWordColour(index: Int, rgb: Int?) {
+        require(rgb == null || rgb in 0..0xFFFFFF)
+        frequencyPalette = frequencyPalette.copy(overrides = frequencyPalette.overrides.toMutableList().apply { set(index, rgb) })
+        if (rgb == null) prefs.remove("frequency_rgb_$index") else prefs.putInt("frequency_rgb_$index", rgb)
+    }
+
     fun updateSimpleLookup(value: Boolean) { simpleLookup = value; prefs.putBoolean("simple_lookup", value) }
     fun updatePauseOnLookup(value: Boolean) { pauseOnLookup = value; prefs.putBoolean("pause_on_lookup", value) }
     fun updateCopyLines(value: Boolean) { copyLines = value; prefs.putBoolean("copy_lines", value) }

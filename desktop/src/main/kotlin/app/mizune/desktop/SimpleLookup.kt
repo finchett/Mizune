@@ -127,10 +127,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** [text] split into words by the dictionary, so a word looked up in it isn't matched against what the others say. */
-internal fun lineWords(app: DesktopApp, text: String): LineWords =
-    PlainWords.lineWords(text) { at -> runCatching { app.lookup.lookup(text, at) }.getOrNull() }
-
 /**
  * A word as someone outside the deep end wants it: its reading, the word, the meaning its line uses,
  * and Save word.
@@ -144,7 +140,7 @@ internal fun SimpleEntry(
     hasDictionaries: Boolean,
     setupStatus: String?,
     /** Save word for the entry shown, if Anki is set up. */
-    saveButton: (@Composable (TermEntry) -> Unit)?,
+    saveButton: (@Composable (TermEntry, Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -162,6 +158,8 @@ internal fun SimpleEntry(
             plain == null -> Box(fading) { Note("Nothing to look up here.") }
             else -> {
                 val entry = plain.entry
+                val styles = LocalSubtitleWords.current
+                val deckMatch = styles?.deckMatch(words, lookup.start, entry)
                 Column(fading) {
                     // the row's there for a word without a reading too, as カメラ, so every word's entry is the
                     // same height and the buttons stay put from one to the next. One row high whatever the
@@ -169,14 +167,21 @@ internal fun SimpleEntry(
                     // the word's marks at the row's end, in the top corner, as far from the divider above as
                     // from the card's side
                     val reading = MaterialTheme.typography.labelLarge
+                    val palette = styles?.takeIf { it.colours }?.palette
+                    val rank = palette?.let { PlainWords.frequencyRank(entry) }
                     val marks = remember(plain) { PlainWords.marksOf(plain) }
+                    val frequency = rank?.let { FrequencyMark(it, palette) }
                     Row(Modifier.fillMaxWidth().height(with(LocalDensity.current) { reading.lineHeight.toDp() })) {
                         Text(
                             plain.reading ?: if (entry.reading != entry.expression) entry.reading else "",
                             style = reading, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (marks.isNotEmpty()) WordMarks(marks, Modifier.padding(start = 12.dp))
+                        if (deckMatch != null || marks.isNotEmpty() || frequency != null) {
+                            key(entry.expression, frequency, marks, deckMatch) {
+                                WordMarks(marks, frequency, deckMatch, Modifier.padding(start = 12.dp))
+                            }
+                        }
                     }
                     Text(entry.expression, style = MaterialTheme.typography.headlineMedium, color = scheme.onSurface)
                     // in the transcript's card, at most [MEANING_ROWS] rows, so the card keeps its size; the full lookup has the rest
@@ -188,7 +193,7 @@ internal fun SimpleEntry(
                 }
                 Column(still().then(covering())) {
                     Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        saveButton?.invoke(entry)
+                        saveButton?.invoke(entry, deckMatch != null)
                     }
                 }
             }
@@ -296,7 +301,8 @@ private fun Path.lineTo(at: Offset) = lineTo(at.x, at.y)
  * Pressed, it gives.
  */
 @Composable
-internal fun SaveWordButton(added: Boolean, enabled: Boolean, key: String?, onAdd: () -> Unit, onRemove: () -> Unit) {
+internal fun SaveWordButton(added: Boolean, inDeck: Boolean, enabled: Boolean, key: String?, onAdd: () -> Unit, onRemove: () -> Unit) {
+    val label = if (inDeck) "Make Card" else "Save word"
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -328,7 +334,7 @@ internal fun SaveWordButton(added: Boolean, enabled: Boolean, key: String?, onAd
             .hoverable(interaction, enabled)
             .clickable(interaction, indication = null, enabled = enabled, onClick = if (added) onRemove else onAdd)
             .pointerHoverIcon(PointerIcon.Hand)
-            .semantics { contentDescription = if (added) "Saved; take it out of Anki" else "Save word" }
+            .semantics { contentDescription = if (added) "Saved; take it out of Anki" else label }
             .padding(start = MARK_START, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -341,7 +347,7 @@ internal fun SaveWordButton(added: Boolean, enabled: Boolean, key: String?, onAd
         val faded = if (!enabled) ink else scheme.onSurface
         Layout(
             content = {
-                Text("Save word", style = style, color = faded, maxLines = 1)
+                Text(label, style = style, color = faded, maxLines = 1)
                 Text("Saved", style = style, color = if (!enabled) ink else scheme.primary, maxLines = 1)
             },
             // cut off above and below, as they roll, but never at the end, while it narrows or widens
@@ -875,6 +881,14 @@ private fun TranscriptLine(app: DesktopApp, session: PlayerSession, index: Int, 
     // a picture line's text comes in after the line does
     val linesRead by session.linesRead.collectAsState()
     val cue = remember(primary, index, linesRead) { primary?.cues?.getOrNull(index) } ?: return
+    // A visible transcript row may be several lines beyond the player's next lookup.
+    val styles = LocalSubtitleWords.current
+    var hoverAt by remember(cue.text) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(styles, cue.text, hoverAt != null) {
+        if (styles == null || cue.text in styles.lines) return@LaunchedEffect
+        if (!styles.colours && styles.deck == null && hoverAt == null) return@LaunchedEffect
+        styles.keep(withContext(Dispatchers.IO) { lineWords(app, cue.text) })
+    }
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -884,18 +898,7 @@ private fun TranscriptLine(app: DesktopApp, session: PlayerSession, index: Int, 
         else -> 0.78f
     }
     // the word under the pointer, as a click there would look it up, behind a faint pill
-    var hoverAt by remember { mutableStateOf<Int?>(null) }
-    var hoverWord by remember(cue.text) { mutableStateOf<IntRange?>(null) }
-    LaunchedEffect(hoverAt, cue.text) {
-        val at = hoverAt
-        if (at == null) {
-            hoverWord = null
-            return@LaunchedEffect
-        }
-        if (hoverWord?.contains(at) == true) return@LaunchedEffect
-        val result = withContext(Dispatchers.IO) { runCatching { app.lookup.lookup(cue.text, at) }.getOrNull() }
-        hoverWord = result?.takeIf { it.entries.isNotEmpty() && it.matchLength > 0 }?.let { at until at + it.matchLength }
-    }
+    val hoverWord = hoverAt?.let { styles?.lines?.get(cue.text)?.wordAt(it) }
     val style = MaterialTheme.typography.bodyLarge.copy(
         fontSize = (app.settings.subtitleSize * 0.6f).sp,
         lineHeight = 1.4.em,
@@ -915,6 +918,7 @@ private fun TranscriptLine(app: DesktopApp, session: PlayerSession, index: Int, 
         } else {
             TappableText(
                 text = cue.text,
+                wordStyles = subtitleStyles(cue.text, alpha = alpha),
                 highlight = hoverWord,
                 style = style,
                 onTap = { onPlay(index, cue.text, it) },
@@ -991,6 +995,7 @@ private fun CardContent(
             ) {
                     TappableText(
                         text = cue.text,
+                        wordStyles = subtitleStyles(cue.text, alpha = if (!current || lineActive) 1f else 0.8f),
                         highlight = highlight,
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontSize = (app.settings.subtitleSize * CARD_LINE_SIZE).sp,

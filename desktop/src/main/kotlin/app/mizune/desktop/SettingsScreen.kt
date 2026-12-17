@@ -1,5 +1,7 @@
 package app.mizune.desktop
 
+import app.mizune.ui.FrequencyIcon
+import app.mizune.ui.FrequencyPalette
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +39,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -69,6 +73,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -627,6 +632,154 @@ private fun PlaybackPane(app: DesktopApp) {
             )
             RowDivider()
             ToggleRow("Copy each line to the clipboard", null, settings.copyLines, settings::updateCopyLines)
+        }
+    }
+    Section("Subtitle words") {
+        Card {
+            ToggleRow(
+                "Colour words by frequency",
+                "Automatic lookup favours the most common words. Words without a rank keep their usual colour.",
+                settings.frequencyColours, settings::updateFrequencyColours,
+            )
+            if (settings.frequencyColours) {
+                val palette = settings.frequencyPalette
+                fun rank(n: Int) = "${n / 1000},000"
+                listOf("Most common", "Common", "Less common", "Rare").forEachIndexed { i, name ->
+                    RowDivider()
+                    SettingRow(name) {
+                        if (i < palette.thresholds.size) {
+                            val options = FrequencyPalette.choices[i]
+                            Select("Up to ${rank(palette.thresholds[i])}", options.map { "Up to ${rank(it)}" },
+                                { settings.updateThreshold(i, options[it]) }, width = 118.dp)
+                        } else {
+                            Text("Above ${rank(palette.thresholds.last())}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        WordColour(name, palette, i) { settings.updateWordColour(i, it) }
+                    }
+                }
+            }
+            RowDivider()
+            ToggleRow(
+                "Highlight words with Anki",
+                if (settings.ankiEnabled) "Known words appear dimmer. Automatic lookup prioritises words you’re still learning."
+                else "Turn on Anki in Settings to check your decks.",
+                settings.highlightWithAnki, settings::updateHighlightWithAnki,
+            )
+            if (settings.highlightWithAnki && settings.ankiEnabled) {
+                NestedDivider()
+                SubtitleDeckRow(settings)
+                NestedDivider()
+                NestedToggleRow(
+                    "Mature cards only",
+                    "A word counts as known if at least one card in the selected decks has a review interval of 21 days or more.",
+                    settings.matureOnly, settings::updateMatureOnly,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubtitleDeckRow(settings: Settings) {
+    val url = settings.ankiUrl
+    var refresh by remember { mutableIntStateOf(0) }
+    var decks by remember(url, refresh) { mutableStateOf<Result<List<String>>?>(null) }
+    LaunchedEffect(url, refresh) {
+        decks = withContext(Dispatchers.IO) { runCatching { AnkiConnect(url).decks() } }
+    }
+    val detail = when {
+        decks == null -> "Loading decks from Anki…"
+        decks?.isFailure == true -> "Mizune could not load your decks. Check that Anki is open."
+        settings.decksToCheck.isEmpty() -> "Choose at least one deck to check subtitle words."
+        else -> "Mizune includes subdecks. New cards still go to the deck set in Anki settings."
+    }
+    Box(Modifier.padding(start = NESTED_INSET)) {
+        SettingRow("Decks to check", detail) {
+            if (decks?.isFailure == true) SmallButton("Retry") { refresh++ }
+            decks?.getOrNull()?.let { SubtitleDeckPicker(settings, it) }
+        }
+    }
+}
+
+@Composable
+private fun SubtitleDeckPicker(settings: Settings, available: List<String>) {
+    var open by remember { mutableStateOf(false) }
+    val checked = settings.decksToCheck
+    val follow = settings.subtitleDecks == null
+    val label = when {
+        follow -> "Follow card deck"
+        checked.isEmpty() -> "No decks"
+        else -> checked.joinToString(", ")
+    }
+    val scheme = MaterialTheme.colorScheme
+    Box {
+        Row(
+            Modifier.width(220.dp).clip(RoundedCornerShape(8.dp)).background(scheme.control)
+                .border(1.dp, scheme.controlLine, RoundedCornerShape(8.dp))
+                .clickable { open = true }.pointerHoverIcon(PointerIcon.Hand)
+                .semantics { contentDescription = "Decks to check" }
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("▾", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+            DropdownMenuItem(
+                text = { Text("Follow card deck") },
+                leadingIcon = { Checkbox(checked = follow, onCheckedChange = null) },
+                onClick = { settings.updateSubtitleDecks(null); open = false },
+            )
+            RowDivider()
+            for (deck in (available + checked).distinct()) {
+                DropdownMenuItem(
+                    text = { Text(deck) },
+                    leadingIcon = { Checkbox(checked = deck in checked, onCheckedChange = null) },
+                    onClick = { settings.updateSubtitleDecks(if (deck in checked) checked - deck else checked + deck) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WordColour(name: String, palette: FrequencyPalette, index: Int, onChange: (Int?) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val colour = palette.colour(index, dark, scheme.onSurface)
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(8.dp)).background(scheme.control)
+                .border(1.dp, scheme.controlLine, RoundedCornerShape(8.dp))
+                .clickable { open = true }.pointerHoverIcon(PointerIcon.Hand)
+                .semantics { contentDescription = "$name word colour" }
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FrequencyIcon(index, colour)
+            Text("▾", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val presets = if (dark) FrequencyPalette.darkColours + listOf(0xFFD49A, 0xFFADBF, 0xFFFFFF)
+                else FrequencyPalette.lightColours + listOf(0x8C5008, 0xAA3157, 0x161616)
+            val labels = listOf("Lavender", "Blue", "Jade", "Amber", "Rose", if (dark) "White" else "Black")
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.forEachIndexed { i, rgb ->
+                    Box(Modifier.size(24.dp).clip(CircleShape).background(Color(rgb or 0xFF000000.toInt()))
+                        .clickable { onChange(rgb); open = false }.pointerHoverIcon(PointerIcon.Hand)
+                        .semantics { contentDescription = labels[i] })
+                }
+            }
+            var hex by remember(open, colour) { mutableStateOf("#%06X".format(colour.toArgb() and 0xFFFFFF)) }
+            val rgb = hex.removePrefix("#").takeIf { it.length == 6 && it.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } }?.toIntOrNull(16)
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextInput(hex, { hex = it.trim() }, width = 108.dp, placeholder = "#RRGGBB")
+                TextAction("Apply", { onChange(rgb); open = false }, enabled = rgb != null)
+            }
+            DropdownMenuItem(text = { Text("Use theme default") }, onClick = { onChange(null); open = false })
         }
     }
 }

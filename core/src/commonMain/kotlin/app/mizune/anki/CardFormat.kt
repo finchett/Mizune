@@ -215,6 +215,12 @@ object CardFormats {
         return CardFormat(noteType, guessed(fieldNames, preset?.fields.orEmpty()))
     }
 
+    /** Unlike a new card, an existing note need not have a word in its first field. */
+    fun wordField(fields: List<String>): String? {
+        val preset = known(fields)
+        return fields.firstOrNull { (preset?.fields?.get(it) ?: guess(it, notesAreSource = false)) == CardSource.Word }
+    }
+
     /**
      * Each field's source: [given]'s, or guessed from its name, each source in one field at most
      * unless [given] says so. The first field is never left empty: Anki won't add a note without it.

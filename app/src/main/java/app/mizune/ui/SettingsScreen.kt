@@ -71,13 +71,18 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var dictionaries by remember { mutableStateOf<List<DictionaryInfo>>(emptyList()) }
+    var frequencyIds by remember { mutableStateOf<Set<Long>?>(null) }
     var importing by remember { mutableStateOf<String?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf<DictionaryInfo?>(null) }
     var showAdvanced by remember { mutableStateOf(false) }
 
     suspend fun refresh() {
-        dictionaries = withContext(Dispatchers.IO) { app.dictionaryDatabase.dictionaries() }
+        val (list, ids) = withContext(Dispatchers.IO) {
+            app.dictionaryDatabase.dictionaries() to app.dictionaryDatabase.frequencyDictionaryIds()
+        }
+        dictionaries = list
+        frequencyIds = ids
     }
     val setupStatus by BundledDictionaries.status.collectAsState()
     val installs by CatalogDictionaries.installs.collectAsState()
@@ -292,6 +297,23 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     ) { app.prefs.peekLanguage = it }
                 }
 
+                SettingsSection("Word lookup") {
+                    val simple = "Simple lookup"
+                    val full = "Full dictionary"
+                    val modes = listOf(simple, full)
+                    var panel by remember { mutableStateOf(if (app.prefs.simpleLookup) simple else full) }
+                    var popup by remember { mutableStateOf(if (app.prefs.simplePopupLookup) simple else full) }
+                    ChoiceRow("Study panel", panel, modes, "Swipe up in the panel for the dictionary or down from the top for simple lookup.") {
+                        panel = it
+                        app.prefs.simpleLookup = it == simple
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    ChoiceRow("Fullscreen popup", popup, modes) {
+                        popup = it
+                        app.prefs.simplePopupLookup = it == simple
+                    }
+                }
+
                 SettingsSection("Dictionaries") {
                     if (dictionaries.isEmpty()) {
                         SettingRow("No dictionaries yet", "Import a Yomitan zip below.")
@@ -341,8 +363,12 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     }
                 }
 
+                val frequencies = dictionaries.filter { frequencyIds?.contains(it.id) == true }
+                val needsList = frequencyIds != null && frequencies.isEmpty()
+                val jpdb = DictionaryCatalog.JPDB
                 // the ones worth having that aren't here, or are on their way
                 val more = DictionaryCatalog.ENTRIES.filter { entry ->
+                    if (entry == jpdb && needsList) return@filter false
                     CatalogDictionaries.underWay(installs[entry.id]) || DictionaryCatalog.installed(entry, dictionaries) == null
                 }
                 if (more.isNotEmpty()) SettingsSection("More dictionaries") {
@@ -354,8 +380,30 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     }
                 }
 
+                var ankiEnabled by remember { mutableStateOf(app.prefs.ankiEnabled) }
+                SettingsSection("Word highlighting") {
+                    HighlightSettings(app, ankiEnabled) {
+                        when {
+                            needsList -> CatalogRow(jpdb, installs[jpdb.id]) {
+                                CatalogDictionaries.install(context, app.dictionaryDatabase, listOf(jpdb))
+                            }
+                            frequencies.isNotEmpty() && frequencies.none { it.enabled } -> {
+                                val list = frequencies.first()
+                                SettingRow(list.title, "Enable a frequency list to colour words and rank them for lookup.") {
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) { app.dictionaryDatabase.setEnabled(list.id, true) }
+                                            refresh()
+                                        }
+                                    }) { Text("Enable") }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 SettingsSection("Anki") {
-                    AnkiSettings(app)
+                    AnkiSettings(app, ankiEnabled) { ankiEnabled = it }
                 }
 
                 SettingsSection("Updates") {

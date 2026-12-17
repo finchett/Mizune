@@ -81,11 +81,13 @@ android {
 
     packaging {
         jniLibs.useLegacyPackaging = true
+        resources.merges += "META-INF/*.md"
     }
 }
 
 dependencies {
     implementation(project(":core"))
+    implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     // OCR for picture (PGS) subtitles: ML Kit's text recognition, its Japanese model bundled
     // (which reads Latin script too); closed source, under Google's ML Kit terms
     implementation("com.google.mlkit:text-recognition-japanese:16.0.1")

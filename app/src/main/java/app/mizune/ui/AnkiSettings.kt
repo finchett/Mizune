@@ -39,20 +39,19 @@ internal class AnkiCollection(val noteTypes: List<String>, val decks: List<Strin
 
 /** The Anki section of the settings: cards go to AnkiDroid on the phone. */
 @Composable
-fun AnkiSettings(app: App) {
+fun AnkiSettings(app: App, enabled: Boolean, onEnabled: (Boolean) -> Unit) {
     val context = LocalContext.current
     val prefs = app.prefs
-    var enabled by remember { mutableStateOf(prefs.ankiEnabled) }
     var refresh by remember { mutableIntStateOf(0) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
 
     SettingRow(
         "Make Anki cards",
-        "Tap + on a word for a card with its line, audio and a screenshot. Cards go straight into " +
-            "AnkiDroid on this phone; it doesn't need to be open.",
+        "Tap Save or + to make a card with the line, audio and a screenshot. Cards go straight into " +
+            "AnkiDroid on this phone, even when AnkiDroid is closed.",
     ) {
         Switch(checked = enabled, onCheckedChange = {
-            enabled = it
+            onEnabled(it)
             prefs.ankiEnabled = it
             if (it && AnkiDroid.installed(context) && !AnkiDroid.permitted(context)) permission.launch(AnkiDroid.PERMISSION)
         })
@@ -182,7 +181,7 @@ private fun seconds(value: Float) = value.toString().removeSuffix(".0") + " s"
 
 /** A setting chosen from a menu: the current value on a button that opens it. */
 @Composable
-private fun ChoiceRow(
+internal fun ChoiceRow(
     title: String,
     current: String?,
     options: List<String>,

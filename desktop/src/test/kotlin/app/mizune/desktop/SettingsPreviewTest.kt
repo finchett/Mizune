@@ -10,7 +10,10 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
@@ -44,7 +47,7 @@ class SettingsPreviewTest {
     private val node = "app/mizune-test-previews"
 
     /**
-     * AnkiConnect with one deck and a made-up note type, whose cards have a script, furigana and a hint,
+     * AnkiConnect with three decks and a made-up note type, whose cards have a script, furigana and a hint,
      * and whose styling imports a stylesheet from Anki's media folder.
      */
     private class FakeAnkiConnect {
@@ -79,7 +82,7 @@ class SettingsPreviewTest {
                 val request = JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8))
                 val result: Any = when (request.getString("action")) {
                     "version" -> 6
-                    "deckNames" -> JSONArray(listOf("Mining"))
+                    "deckNames" -> JSONArray(listOf("Mining", "Study", "Extra"))
                     "modelNames" -> JSONArray(listOf("Basic", noteType))
                     "modelFieldNames" -> JSONArray(fields)
                     "modelTemplates" -> JSONObject().put("Card 1", JSONObject().put("Front", front).put("Back", back))
@@ -181,9 +184,54 @@ class SettingsPreviewTest {
                         shots?.let { ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(it, "preview-${entry.name.lowercase()}-${t.name.lowercase()}.png")) }
                     }
                 }
+                pane = SettingsPane.Playback
+                settle()
+                fun openColour() {
+                    onNodeWithContentDescription("Most common word colour").performClick()
+                    settle(300)
+                }
+                openColour()
+                onNodeWithContentDescription("Rose").performClick()
+                settle(300)
+                assertEquals(0xFFADBF, settings.frequencyPalette.overrides.first())
+                openColour()
+                onNodeWithText("#FFADBF").performTextReplacement("#AB1234")
+                settle(100)
+                onNodeWithText("Apply").performClick()
+                settle(300)
+                assertEquals(0xAB1234, settings.frequencyPalette.overrides.first())
+                openColour()
+                onNodeWithText("Use theme default").performClick()
+                settle(300)
+                assertEquals(null, settings.frequencyPalette.overrides.first())
+
+                assertFalse(has("Decks to check"))
+                onNodeWithText("Highlight words with Anki").performClick()
+                settle { has("Follow card deck") }
+                assertTrue(settings.matureOnly)
+                onNodeWithText("Mature cards only").performClick()
+                settle(300)
+                assertFalse(Settings(node).matureOnly)
+                onNodeWithText("Mature cards only").performClick()
+                settle(300)
+                assertTrue(Settings(node).matureOnly)
+                onNodeWithContentDescription("Decks to check").performClick()
+                settle(300)
+                onNodeWithText("Study").performClick()
+                onNodeWithText("Extra").performClick()
+                onAllNodesWithText("Mining").onLast().performClick()
+                settle(300)
+                assertEquals(setOf("Study", "Extra"), settings.decksToCheck)
+                assertEquals("Mining", settings.cardTarget().deck)
+                assertEquals(settings.decksToCheck, Settings(node).decksToCheck)
+                onAllNodesWithText("Follow card deck").onLast().performClick()
+                settle(300)
+                assertEquals(setOf("Mining"), settings.decksToCheck)
+                shots?.let { ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(it, "preview-mature.png")) }
                 // the card's drawn without a caption, and its hint is named for its field, as in Anki
                 pane = SettingsPane.Anki
                 settle { ownLook() }
+                assertFalse(has("Decks to check"))
                 assertFalse(has("Drawn with", substring = true))
                 // a hint opens on a click (the pane's field list has the name too, to the left)
                 val named = onAllNodesWithText("Reading").fetchSemanticsNodes().size
