@@ -372,10 +372,11 @@ class Session {
     void this.refreshDeck(true);
   }
 
+  private readonly reloadDeck = () => void this.refreshDeck(true);
   private readonly warning = new AnkiWarning(() => {
     if (this.controls) this.controls.ankiWarning = this.warning.items.length > 0;
     this.menu.refresh();
-  }, () => void this.refreshDeck(true));
+  }, this.reloadDeck, this.reloadDeck);
 
   private deckRevision = 0;
   private manualRequest = -1;
@@ -512,7 +513,10 @@ class Session {
   }
 
   private readonly systemDark = matchMedia('(prefers-color-scheme: dark)');
-  private readonly onSystemTheme = () => this.applyTheme();
+  private readonly onSystemTheme = () => {
+    this.applyTheme();
+    if (this.on) this.renderLookup();
+  };
 
   private applyTheme() {
     if (!this.hello) return;

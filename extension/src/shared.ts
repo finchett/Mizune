@@ -84,6 +84,7 @@ export interface Vocabulary {
 
 export interface Hello {
   vocabulary?: Vocabulary;
+  cardDeck?: string;
   type: 'hello';
   protocol: number;
   version: string;

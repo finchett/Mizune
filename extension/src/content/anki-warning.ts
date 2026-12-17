@@ -10,7 +10,7 @@ export class AnkiWarning {
   private failed = false;
   private first = true;
 
-  constructor(private changed: () => void, private recovered: () => void) {}
+  constructor(private changed: () => void, private recovered: () => void, private missingDeck?: () => void) {}
 
   start() {
     this.stop();
@@ -43,14 +43,16 @@ export class AnkiWarning {
     const reply = await host({ type: 'ankiStatus' }).catch(() => null);
     if (mine !== this.generation) return;
     const state = reply?.disabled ? 'ready' : reply?.state ?? 'unreachable';
-    const refresh = state === 'ready' && (this.state !== state || (!this.first && reply?.needsDeck));
+    const recovered = state === 'ready' && this.state !== state;
+    const first = this.first;
     this.first = false;
-    if (state !== this.state) {
+    if (first || state !== this.state) {
       this.state = state;
       this.failed = false;
       this.changed();
     }
-    if (refresh) this.recovered();
+    if (recovered) this.recovered();
+    else if (!first && state === 'ready' && reply?.needsDeck) this.missingDeck?.();
     if (!document.hidden && document.hasFocus()) {
       this.timer = window.setTimeout(this.focus, state === 'ready' ? 30000 : 5000);
     }
@@ -71,7 +73,9 @@ export class AnkiWarning {
     void this.check();
   }
 
-  get items(): MenuItem[] {
+  get checking() { return this.first; }
+
+  get items(): Extract<MenuItem, { kind: 'warning' }>[] {
     if (this.state === 'ready') return [];
     const closed = this.state === 'closed';
     return [{

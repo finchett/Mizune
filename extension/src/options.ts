@@ -3,6 +3,9 @@
 // are its own, and the player's settings and keys are too. Without it, this is also where the
 // extension's own engine gets its dictionaries and Anki setup.
 import { bindingName, capLabel } from './content/keys';
+import { bandColour, frequencyIcon, presets } from './word-colours';
+import { host } from './content/vocabulary';
+import { AnkiWarning } from './content/anki-warning';
 import { h } from './dom';
 import { appInstalled, appVersion, changePlayer as changeSettings, crossFade, drawTheme, isShared, lookOf, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
 import {
@@ -58,7 +61,7 @@ async function changePlayer(change: Partial<PlayerSettings>) {
   render();
 }
 
-systemDark.addEventListener('change', () => read && drawTheme(read));
+systemDark.addEventListener('change', render);
 // a pane's opened by its name: the player's prompts ask for one
 addEventListener('hashchange', () => {
   const asked = paneNamed(decodeURIComponent(location.hash.slice(1)));
@@ -258,6 +261,9 @@ let shownPane: Pane | null = null;
 function render() {
   if (!player) return;
   drawTheme(read);
+  const decks = pane === 'Playback' && checked && !switching && read.ankiEnabled && !!player.vocabulary?.highlight;
+  if (decks && !showingDecks) void loadDecks();
+  showingDecks = decks;
   const before = snapshot();
   const entering = shownPane !== pane;
   shownPane = pane;
@@ -285,13 +291,20 @@ function render() {
   const sections = {
     General: general, Dictionaries: dictionariesPane, Playback: playback, Appearance: appearance, Anki: ankiPane, Keyboard: keyboard, About: about,
   }[pane]().filter((s): s is HTMLElement => !!s);
+  const warning = availability.items[0];
+  if (warning && pane !== 'Anki') {
+    const banner = h('button', 'anki-banner', warning.title);
+    banner.append(h('span', '', '›'));
+    banner.onclick = () => openPane('Anki');
+    sections.unshift(banner);
+  }
   sections.forEach((section, i) => section.style.setProperty('--i', String(i)));
   content.classList.remove('entering');
   content.replaceChildren(...sections);
   // and beside it, how its settings look
   shownPreview?.stop?.();
   shownPreview = preview({
-    pane, settings, player, app, dictionaries, anki, appCard, appAnimated: !!read?.animated, fill, rounded,
+    pane, settings, player, app, ankiEnabled: read.ankiEnabled, dictionaries, anki, appCard, appAnimated: !!read?.animated, fill, rounded,
     actions: ACTIONS, fixed: FIXED.filter((f) => f.caps.length),
   });
   const side = $('preview');
@@ -434,9 +447,10 @@ function general(): Child[] {
  * the app, or the extension's own engine (which takes a moment to start), has answered.
  */
 async function setEngine(on: boolean) {
-  checkedDecks = undefined;
-  deckError = '';
+  deckRequest++;
+  availableDecks = undefined;
   switching = true;
+  availability.stop();
   settings = await saveSettings({ engine: on ? 'auto' : 'browser' });
   api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {});
   render();
@@ -455,12 +469,13 @@ async function findEngine() {
   if (find !== finds) return;
   app = version;
   installed = there;
-  checked = true;
-  switching = false;
   // (whose settings these are may have changed, and the look with it)
   const before = read;
   await loadPlayer();
   if (find !== finds) return;
+  checked = true;
+  switching = false;
+  watchAnki();
   crossFade(!!before && lookOf(before) !== lookOf(read), render);
   if (app !== undefined) void askAppCard();
   if (app === undefined) {
@@ -652,65 +667,154 @@ $<HTMLInputElement>('zip').addEventListener('change', async () => {
 // Playback ---------------------------------------------------------------------------------------
 
 const rankChoices = [[1000, 2000, 3000, 4000], [5000, 10000, 15000, 20000], [25000, 30000, 35000, 50000, 75000]];
-let checkedDecks: string[] | undefined;
-let deckError = '';
+type Vocabulary = Settings['vocabulary'];
 
-async function chooseDecks() {
-  const answer = await api.runtime.sendMessage({ type: 'host', message: { type: 'ankiDecks' } }).catch(() => null);
-  checkedDecks = answer?.decks;
-  deckError = checkedDecks ? '' : answer?.disabled ? 'Turn on Anki in Settings to choose decks.' : 'Mizune couldn’t read the decks from Anki.';
-  render();
+function changeWords(values: Partial<Vocabulary>) {
+  return changePlayer({ vocabulary: { ...player.vocabulary!, ...values } });
 }
 
-function highlighting(v: Settings['vocabulary']) {
-  const change = (values: Partial<typeof v>) => changePlayer({ vocabulary: { ...player.vocabulary!, ...values } });
-  const bands = [...v.thresholds, null].map((limit, index) => {
-    const set = (rgb: number | null) => change({ colours: v.colours.map((c, i) => i === index ? rgb : c) });
-    const rgb = v.colours[index];
-    const picker = h('input');
-    picker.type = 'color';
-    picker.setAttribute('aria-label', `Colour for frequency band ${index + 1}`);
-    const light = document.documentElement.classList.contains('light');
-    const defaults = light ? ['#126696', '#793ba0', '#18664e'] : ['#a0d7f6', '#deb9f8', '#91d8bc'];
-    picker.value = rgb == null ? defaults[index - 2] ?? getComputedStyle(document.documentElement).getPropertyValue('--onSurface').trim()
-      : '#' + rgb.toString(16).padStart(6, '0');
-    picker.addEventListener('change', () => set(parseInt(picker.value.slice(1), 16)));
-    const hex = h('input', 'input word-hex');
-    hex.setAttribute('aria-label', `Hex colour for frequency band ${index + 1}`);
-    hex.value = picker.value;
-    hex.maxLength = 7;
-    hex.addEventListener('change', () => {
-      if (/^#?[0-9a-f]{6}$/i.test(hex.value)) set(parseInt(hex.value.replace('#', ''), 16));
-      else hex.value = picker.value;
+function wordPicker(label: string, face: HTMLElement, width: number, fill: (menu: HTMLElement) => void) {
+  const box = h('div', 'select-box');
+  box.style.width = `${width}px`;
+  const button = h('button', 'select');
+  button.setAttribute('aria-label', label);
+  button.append(face, h('span', 'arrow', '▾'));
+  button.onclick = (event) => {
+    event.stopPropagation();
+    const open = box.querySelector('.dropdown');
+    closeMenus();
+    if (open) return;
+    const menu = h('div', 'dropdown word-picker');
+    menu.onclick = (e) => e.stopPropagation();
+    fill(menu);
+    box.append(menu);
+    const rect = button.getBoundingClientRect();
+    const below = innerHeight - rect.bottom - 8;
+    const above = rect.top - 48;
+    if (below < menu.scrollHeight && above > below) {
+      menu.classList.add('above');
+      menu.style.maxHeight = `${Math.min(360, above)}px`;
+    } else menu.style.maxHeight = `${Math.min(360, below)}px`;
+    menu.onkeydown = (e) => {
+      if (e.key === 'Escape') {
+        closeMenus();
+        button.focus();
+      }
+    };
+    menu.querySelector('button')?.focus({ preventScroll: true });
+  };
+  box.append(button);
+  return box;
+}
+
+function wordColour(name: string, index: number, v: Vocabulary) {
+  const light = document.documentElement.classList.contains('light');
+  const colour = bandColour(v, index, light) || getComputedStyle(document.documentElement).getPropertyValue('--onSurface').trim();
+  function apply(rgb: number | null) {
+    closeMenus();
+    void changeWords({ colours: v.colours.map((c, i) => i === index ? rgb : c) });
+  }
+  return wordPicker(`${name} word colour`, frequencyIcon(index, colour), 56, (menu) => {
+    const swatches = h('div', 'swatches');
+    const labels = ['Lavender', 'Blue', 'Jade', 'Amber', 'Rose', light ? 'Black' : 'White'];
+    presets(light).forEach((value, i) => {
+      const button = h('button');
+      button.title = labels[i];
+      button.setAttribute('aria-label', labels[i]);
+      button.style.backgroundColor = value;
+      button.onclick = () => apply(parseInt(value.slice(1), 16));
+      swatches.append(button);
     });
-    const presets = h('datalist');
-    presets.id = `colours-${index}`;
-    for (const colour of defaults) presets.append(new Option(colour, colour));
-    picker.setAttribute('list', presets.id);
-    const format = (n: number) => n.toLocaleString('en-GB');
-    const choices = rankChoices[index];
-    const title = index === 0 ? 'Up to' : limit ? `From ${format(v.thresholds[index - 1] + 1)} to` : `Over ${format(v.thresholds[2])}`;
-    return row(title, null, limit != null && select(format(limit), choices.map(format), (i) =>
-      change({ thresholds: v.thresholds.map((n, j) => j === index ? choices[i] : n) }), 95),
-      picker, presets, hex, textAction('Reset', '', () => set(null), rgb != null));
+    const custom = h('div', 'custom-colour');
+    const hex = h('input', 'input word-hex');
+    hex.setAttribute('aria-label', 'Hex colour');
+    hex.placeholder = '#RRGGBB';
+    hex.value = colour.toUpperCase();
+    const save = textAction('Apply', '', () => apply(parseInt(hex.value.replace('#', ''), 16)));
+    hex.oninput = () => {
+      hex.value = hex.value.trim();
+      save.disabled = !/^#?[0-9a-f]{6}$/i.test(hex.value);
+    };
+    hex.onkeydown = (e) => { if (e.key === 'Enter') save.click(); };
+    custom.append(hex, save);
+    const reset = h('button', '', 'Use theme default');
+    reset.onclick = () => apply(null);
+    menu.append(swatches, custom, reset);
   });
-  const decks = [...new Set([...(checkedDecks ?? []), ...(v.decks ?? [])])];
-  return section('Word highlighting', sharedNote(), card(
-    toggleRow('Colour words by frequency', null, v.frequency, (frequency) => change({ frequency })),
+}
+
+let availableDecks: string[] | null | undefined;
+let deckRequest = 0;
+let showingDecks = false;
+
+async function loadDecks() {
+  const request = ++deckRequest;
+  availableDecks = undefined;
+  const answer = await host({ type: 'ankiDecks' }).catch(() => null);
+  if (request !== deckRequest) return;
+  availableDecks = answer?.decks ?? null;
+  if (pane === 'Playback') render();
+}
+
+function deckRow(v: Vocabulary) {
+  if (availableDecks === undefined) return row('Decks to check', 'Loading decks from Anki…');
+  if (!availableDecks) return row('Decks to check', 'Mizune could not load your decks. Check that Anki is open.',
+    smallButton('Retry', () => { void loadDecks(); render(); }));
+  const destination = app === undefined ? settings.deck || MIZUNE_DECK : read.cardDeck;
+  const selected = v.decks ?? (destination ? [destination] : []);
+  const label = v.decks == null ? 'Follow card deck' : selected.join(', ') || 'No decks';
+  const names = [...new Set([...availableDecks, ...selected])];
+  const picker = wordPicker('Decks to check', h('span', 'value', label), 220, (menu) => {
+    menu.classList.add('deck-picker');
+    function checkbox(name: string, on: boolean, change: () => void) {
+      const item = h('button', '', name);
+      item.setAttribute('role', 'checkbox');
+      item.setAttribute('aria-checked', String(on));
+      item.onclick = change;
+      menu.append(item);
+    }
+    checkbox('Follow card deck', v.decks == null, () => void changeWords({ decks: null }));
+    menu.append(h('div', 'divider'));
+    for (const name of names) {
+      const on = selected.includes(name);
+      checkbox(name, on, async () => {
+        const scroll = menu.scrollTop;
+        const decks = on ? selected.filter((d) => d !== name) : [...selected, name];
+        await changeWords({ decks });
+        if (pane !== 'Playback') return;
+        const button = document.querySelector<HTMLButtonElement>('[aria-label="Decks to check"]');
+        button?.click();
+        const list = document.querySelector<HTMLElement>('.deck-picker');
+        if (list) list.scrollTop = scroll;
+      });
+    }
+  });
+  return row('Decks to check', !selected.length && v.decks != null ? 'Choose at least one deck to check subtitle words.'
+    : 'Mizune includes subdecks. New cards still go to the deck set in Anki settings.', picker);
+}
+
+function highlighting(v: Vocabulary) {
+  const limit = (n: number) => `Up to ${n.toLocaleString('en-GB')}`;
+  const bands = ['Most common', 'Common', 'Less common', 'Rare'].map((name, i) => {
+    const choices = rankChoices[i];
+    return row(name, null, choices ? select(limit(v.thresholds[i]), choices.map(limit), (choice) =>
+      changeWords({ thresholds: v.thresholds.map((n, j) => j === i ? choices[choice] : n) }), 118)
+      : h('span', 'above-rank', `Above ${v.thresholds[2].toLocaleString('en-GB')}`), wordColour(name, i, v));
+  });
+  const nested = v.highlight && read.ankiEnabled ? [
+    deckRow(v),
+    toggleRow('Mature cards only', 'A word counts as known if at least one card in the selected decks has a review interval of 21 days or more.',
+      v.matureOnly, (matureOnly) => changeWords({ matureOnly })),
+  ] : [];
+  nested.forEach((el) => el.classList.add('nested'));
+  return section('Subtitle words', sharedNote(), card(
+    toggleRow('Colour words by frequency', 'Automatic lookup favours the most common words. Words without a rank keep their usual colour.',
+      v.frequency, (frequency) => changeWords({ frequency })),
     ...(v.frequency ? bands : []),
-    toggleRow('Highlight words with Anki', 'Dim words in the selected decks.', v.highlight, (highlight) => change({ highlight })),
-    (v.highlight || player.simpleLookup) && row('Decks to check', deckError || (v.decks == null ? 'Use the deck for new cards.' : v.decks.join(', ') || 'No decks selected.'),
-      smallButton(checkedDecks ? 'Done' : 'Choose', () => {
-        if (!checkedDecks) return void chooseDecks();
-        checkedDecks = undefined;
-        render();
-      })),
-    ...(checkedDecks && (v.highlight || player.simpleLookup) ? [
-      toggleRow('Use the deck for new cards', 'Subdecks are included.', v.decks == null, (on) => change({ decks: on ? null : [] })),
-      ...decks.map((name) => toggleRow(name, null, !!v.decks?.includes(name), (on) =>
-        change({ decks: on ? [...(v.decks ?? []), name] : v.decks!.filter((d) => d !== name) }))),
-    ] : []),
-    v.highlight && toggleRow('Mature cards only', 'Only dim words with a review interval of at least 21 days.', v.matureOnly, (matureOnly) => change({ matureOnly })),
+    toggleRow('Highlight words with Anki', read.ankiEnabled
+      ? 'Known words appear dimmer. Automatic lookup prioritises words you’re still learning.'
+      : 'Turn on Anki in Settings to check your decks.', v.highlight, (highlight) => changeWords({ highlight })),
+    ...nested,
   ));
 }
 
@@ -793,6 +897,16 @@ function subtitleSize(): HTMLElement[] {
 // Anki -------------------------------------------------------------------------------------------
 
 let anki: AnkiState | null = null;
+const availability = new AnkiWarning(render, () => {
+  if (showingDecks) void loadDecks();
+  if (app === undefined) void connectAnki(true);
+  else void askAppCard();
+});
+
+function watchAnki() {
+  if (read.ankiEnabled && player.vocabulary && !syncError) availability.start();
+  else availability.stop();
+}
 
 /** With the app in use: how it makes a card, for the preview. */
 let appCard: AppCard | 'unknown' | null = null;
@@ -815,7 +929,11 @@ async function connectAnki(quietly = false) {
     anki = ANKI_CONNECTING;
     render();
   }
-  anki = await connect(settings, PEEKS[settings.peekLanguage] ?? '');
+  const find = finds;
+  const current = settings;
+  const result = await connect(current, PEEKS[current.peekLanguage] ?? '');
+  if (find !== finds || current.ankiUrl !== settings.ankiUrl || current.noteType !== settings.noteType) return;
+  anki = result;
   await keepFormat();
   render();
 }
@@ -849,6 +967,8 @@ async function allowInAnki() {
 async function changeAnki(change: Partial<Settings>, reconnect: boolean | 'quietly' = false) {
   settings = await saveSettings(change);
   api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {});
+  use(ownPlayer(settings));
+  if ('anki' in change || 'ankiUrl' in change) watchAnki();
   if (reconnect) await connectAnki(reconnect === 'quietly');
   else render();
 }
@@ -871,28 +991,31 @@ function helpSection(): Child {
 }
 
 function ankiPane(): Child[] {
+  const warning = availability.items[0];
   if (app !== undefined) {
     return [section('Anki cards', null,
-      card(row('From the Mizune app', 'Cards are made by the app, with its own Anki settings. Change them in its settings'))),
+      card(row('From the Mizune app', 'Cards are made by the app, with its own Anki settings. Change them in its settings'),
+        !syncError && read.ankiEnabled && player.vocabulary && row('AnkiConnect', warning?.title ?? (availability.checking ? waiting('Connecting…') : 'Connected'),
+          warning && smallButton(warning.action, warning.run)))),
     helpSection()];
   }
   const on = settings.anki;
-  const failed = on && anki && !anki.connected && anki.status !== 'Connecting…';
+  const failed = on && anki && (warning || !anki.connected) && anki.status !== 'Connecting…';
   const out: Child[] = [
     section('Anki cards', null,
       card(
         toggleRow('Make Anki cards', 'Press A in the player, or + on a word. Anki has to be open', on, async (next) => {
           await changeAnki({ anki: next }, next);
         }),
-        on && row('AnkiConnect', !anki || anki.status === 'Connecting…' || anki.status.endsWith('…') ? waiting(anki?.status ?? 'Connecting…') : anki.status,
+        on && row('AnkiConnect', warning && !anki?.refused ? warning.title : !anki || anki.status === 'Connecting…' || anki.status.endsWith('…') ? waiting(anki?.status ?? 'Connecting…') : anki.status,
           textInput('ankiUrl', settings.ankiUrl, (url) => changeAnki({ ankiUrl: url.trim() || DEFAULT_SETTINGS.ankiUrl }, true), 190, DEFAULT_SETTINGS.ankiUrl),
           anki?.refused && smallButton('Allow in Anki', allowInAnki),
-          smallButton('Retry', connectAnki)),
+          smallButton('Retry', warning?.run ?? connectAnki)),
       ),
       failed && !anki!.refused && below(`Cards are added through Anki, so it has to be open, with the AnkiConnect add-on (code ${ANKICONNECT_CODE}, under Tools › Add-ons › Get Add-ons).`),
     ),
   ];
-  if (!on || !anki?.connected) return [...out, helpSection()];
+  if (!on || warning || !anki?.connected) return [...out, helpSection()];
   // Mizune's own are offered before they're in Anki; choosing one makes it there
   const decks = [...new Set([...anki.decks, MIZUNE_DECK])];
   const noteTypes = [...new Set([...anki.noteTypes, MIZUNE_NOTE_TYPE])];

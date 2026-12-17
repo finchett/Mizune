@@ -72,6 +72,7 @@ class BrowserHost(
                 "light" to s.themeFamily.light?.let(::colors),
                 "dark" to s.themeFamily.dark?.let(::colors),
             ),
+            "cardDeck" to s.ankiDeck,
             "vocabulary" to mapOf(
                 "frequency" to s.frequencyColours, "thresholds" to s.frequencyPalette.thresholds,
                 "colours" to s.frequencyPalette.overrides, "highlight" to highlight,

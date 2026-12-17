@@ -222,6 +222,7 @@ class BrowserHostTest {
             "highlight":true,"decks":["Study"],"matureOnly":true}}}""")
         val hello = host.handle(change)
         assertEquals(123, hello.getJSONObject("vocabulary").getJSONArray("colours").getInt(2))
+        assertEquals("Mining", hello.getString("cardDeck"))
         settings.reloadShared()
         assertEquals(setOf("Study"), settings.decksToCheck)
         assertEquals("Mining", settings.ankiDeck)

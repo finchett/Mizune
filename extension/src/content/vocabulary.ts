@@ -1,3 +1,4 @@
+import { bandFor, bandColour } from '../word-colours';
 import { api, Vocabulary } from '../shared';
 
 type Style = [start: number, end: number, rank: number | null, known: boolean];
@@ -28,16 +29,8 @@ export function split(text: string) {
   return pending;
 }
 
-export function frequencyBand(rank: number | null | undefined) {
-  return options?.frequency && rank != null ? options.thresholds.filter((limit) => rank > limit).length : null;
-}
-
-export function colour(band: number, overVideo = false) {
-  const rgb = options?.colours[band];
-  if (rgb != null) return '#' + rgb.toString(16).padStart(6, '0');
-  if (band < 2) return '';
-  return (light && !overVideo ? ['#126696', '#793ba0'] : ['#a0d7f6', '#deb9f8'])[band - 2];
-}
+export const frequencyBand = (rank: number | null | undefined) => bandFor(options, rank);
+export const colour = (band: number, overVideo = false) => bandColour(options, band, light && !overVideo);
 
 export function paintWords(text: string, chars: HTMLElement[], overVideo = false) {
   if (!chars.length || painted.has(chars)) return;
