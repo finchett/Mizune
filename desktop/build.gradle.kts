@@ -48,6 +48,7 @@ dependencies {
     implementation(compose.material3)
     implementation("net.java.dev.jna:jna:5.19.1")
     implementation("org.xerial:sqlite-jdbc:3.53.4.0")
+    implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     implementation("org.json:json:20250517")
 
     testImplementation(compose.desktop.uiTestJUnit4)

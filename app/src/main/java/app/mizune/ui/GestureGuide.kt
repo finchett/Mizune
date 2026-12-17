@@ -153,9 +153,9 @@ private fun ColumnScope.StepText(step: GuideStep) {
     val (title, body) = when (step) {
         GuideStep.Words -> "Tap any word" to
             "Tap a word in the line and its meaning opens below it. Drag across a few characters to look up " +
-            "exactly those. Every new line arrives with a word looked up already."
+            "exactly those. Swipe up for the dictionary or down from the top for simple lookup."
         GuideStep.Lines -> "Swipe through the lines" to
-            "Swipe the panel to move a line at a time, instead of hunting for what you missed."
+            "Swipe the panel sideways to move a line at a time, instead of hunting for what you missed."
         GuideStep.Peek -> "Hold to peek" to
             "Press and hold the line, or anywhere on the panel, and the translation appears. Let go and it's " +
             "gone, so you only look when you need to."

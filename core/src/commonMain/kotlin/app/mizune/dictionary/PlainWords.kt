@@ -35,8 +35,15 @@ data class WordMark(val kind: MarkKind, val says: String)
  * word looked up in it isn't matched against what the others say (in "もう来ないから", "He won't
  * come anymore", "come" is 来る's).
  */
-class LineWords(val text: String, private val words: List<Word>) {
-    class Word(val start: Int, val end: Int, val expression: String, val english: Set<String>)
+class LineWords(val text: String, val words: List<Word>) {
+    class Word(
+        val start: Int,
+        val end: Int,
+        val expression: String,
+        val english: Set<String>,
+        val rank: Double? = null,
+        val study: Boolean = true,
+    )
 
     /**
      * What the words outside [start] to [start] + [length] say, in [SenseMatch.words]' forms,
@@ -60,6 +67,9 @@ class LinePick(val start: Int, val result: LookupResult?)
  * each line as the study panel does. The app and the browser extension both use these.
  */
 object PlainWords {
+    fun frequencyRank(entry: TermEntry): Double? =
+        entry.frequencies.map { it.rank }.filter { it.isFinite() && it > 0 }.minOrNull()
+
     /** How many ways of saying its meaning a simple entry shows. */
     private const val GLOSSES = 3
 
@@ -75,18 +85,37 @@ object PlainWords {
     /** How many of a line's likely places are tried for its word. */
     private const val PLACES = 16
 
+    private val SKIP_TAGS = setOf("prt", "aux", "aux-v", "aux-adj", "num", "suf", "n-suf", "cop")
+
     /** [text] split into words, each the longest [lookup] finds from where the last ended. */
     fun lineWords(text: String, lookup: (Int) -> LookupResult?): LineWords {
         val words = mutableListOf<LineWords.Word>()
+        val positions = DictionaryLookup.defaultLookupPositions(text).toSet()
+        var afterName = 0
         var at = 0
         while (at < text.length) {
-            val entry = lookup(at)?.entries?.firstOrNull()
+            val result = lookup(at)
+            val entry = result?.entries?.firstOrNull()
             if (entry == null) {
+                afterName = 0
                 at++
                 continue
             }
             val english = senseRows(entry).firstOrNull()?.second.orEmpty().flatMap { SenseMatch.words(it.replace(NOTE, "")) }.toSet()
-            words += LineWords.Word(at, at + entry.sourceLength, entry.expression, english)
+            val name = DictionaryCatalog.isOnlyAName(result)
+            val suffix = afterName > 0 && DictionaryCatalog.followsAName(result)
+            afterName = when {
+                name -> 2
+                suffix -> afterName - 1
+                else -> 0
+            }
+            val rank = frequencyRank(entry)
+            val surface = text.substring(at, at + entry.sourceLength)
+            val study = at in positions && !name && !suffix &&
+                (surface.length > 1 || surface.any(DictionaryLookup::isKanji)) &&
+                surface.any { DictionaryLookup.isKanji(it) || it.isKana() } &&
+                entry.definitions.firstOrNull()?.definitionTags.orEmpty().split(' ').none { it in SKIP_TAGS }
+            words += LineWords.Word(at, at + entry.sourceLength, entry.expression, english, rank, study)
             at += entry.sourceLength.coerceAtLeast(1)
         }
         return LineWords(text, words)

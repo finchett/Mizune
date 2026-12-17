@@ -1,5 +1,9 @@
 package app.mizune.desktop
 
+import app.mizune.ui.DeckIcon
+import app.mizune.ui.FrequencyIcon
+import app.mizune.ui.MarkIcon
+import app.mizune.ui.FrequencyPalette
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,10 +15,8 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -25,9 +27,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -38,25 +40,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.mizune.dictionary.MarkKind
 import app.mizune.dictionary.WordMark
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+
+internal data class FrequencyMark(val rank: Double, val palette: FrequencyPalette) {
+    val band = palette.band(rank)
+    val hint = "Frequency rank ${rank.toString().removeSuffix(".0")}"
+}
 
 /**
  * [marks] in a row, each with a faint rounded shade behind it under the pointer (drawn past its
@@ -65,16 +64,21 @@ import kotlin.math.sin
  * going from one mark to the next, only its words change.
  */
 @Composable
-internal fun WordMarks(marks: List<WordMark>, modifier: Modifier = Modifier) {
+internal fun WordMarks(marks: List<WordMark>, frequency: FrequencyMark?, deckMatch: String?, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    var pointedAt by remember { mutableStateOf<WordMark?>(null) }
+    var pointedAt by remember { mutableStateOf<String?>(null) }
     var says by remember { mutableStateOf("") }
     val shown = remember { MutableTransitionState(false) }
-    LaunchedEffect(pointedAt) {
+    val deckHint = deckMatch?.let { "$it is already in Anki" }
+    val deckNames = LocalSubtitleWords.current?.deckNames
+    LaunchedEffect(pointedAt, deckNames) {
         val mark = pointedAt
         if (mark != null) {
             if (!shown.targetState) delay(MARK_HINT_DELAY_MS)
-            says = mark.says
+            says = if (deckMatch != null && mark == deckHint && deckNames != null) {
+                val names = withContext(Dispatchers.IO) { runCatching { deckNames(deckMatch) }.getOrDefault(emptyList()) }
+                if (names.isEmpty()) "$deckMatch · Deck unavailable" else "$deckMatch is in " + names.joinToString(", ")
+            } else mark
             shown.targetState = true
         } else {
             // the pointer may only be on its way to the next mark
@@ -95,8 +99,29 @@ internal fun WordMarks(marks: List<WordMark>, modifier: Modifier = Modifier) {
     }
     Box(modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(MARK_GAP)) {
-            for (mark in marks) Shaded(onPointer = { on -> if (on) pointedAt = mark else if (pointedAt == mark) pointedAt = null }) {
-                MarkIcon(mark.kind, Modifier.size(MARK_SIZE))
+            fun hovered(hint: String, on: Boolean) {
+                if (on) pointedAt = hint else if (pointedAt == hint) pointedAt = null
+            }
+            @Composable
+            fun dictionaryMark(mark: WordMark) {
+                Shaded(onPointer = { hovered(mark.says, it) }) {
+                    MarkIcon(mark.kind, Modifier.size(MARK_SIZE).semantics { contentDescription = mark.says })
+                }
+            }
+            // Keep the deck beside the rightmost star, even when the dictionary supplies it.
+            for (mark in marks) {
+                if (mark.kind != MarkKind.Common) dictionaryMark(mark)
+            }
+            if (deckHint != null) {
+                Shaded(onPointer = { hovered(deckHint, it) }) { DeckIcon(deckHint) }
+            }
+            if (frequency != null) {
+                val colour = frequency.palette.colour(frequency.band, scheme.surface.luminance() < 0.5f, scheme.onSurface)
+                Shaded(onPointer = { hovered(frequency.hint, it) }) {
+                    FrequencyIcon(frequency.band, colour, Modifier.semantics { contentDescription = frequency.hint })
+                }
+            } else {
+                marks.firstOrNull { it.kind == MarkKind.Common }?.let { dictionaryMark(it) }
             }
         }
         // placed again for each mark's words, so a shorter hint still ends by the marks
@@ -138,114 +163,6 @@ private fun Shaded(onPointer: (Boolean) -> Unit, content: @Composable () -> Unit
             )
         },
     ) { content() }
-}
-
-/** [kind]'s icon: the common star in the theme's colour, rude words' in the error colour, the rest quiet. */
-@Composable
-internal fun MarkIcon(kind: MarkKind, modifier: Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val color = when (kind) {
-        MarkKind.Common -> scheme.primary
-        MarkKind.Rude -> scheme.error
-        else -> scheme.onSurfaceVariant
-    }
-    if (kind == MarkKind.Kana) {
-        Box(modifier.border(1.5.dp, color, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
-            Text("あ", color = color, fontSize = 10.sp, lineHeight = 10.sp, fontWeight = FontWeight.SemiBold)
-        }
-        return
-    }
-    Canvas(modifier) {
-        val line = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        when (kind) {
-            MarkKind.Common -> drawPath(star(), color)
-            MarkKind.Polite -> bowTie(color)
-            MarkKind.Casual -> drawPath(bubble(), color, style = line)
-            MarkKind.Rude -> warning(color, line)
-            MarkKind.Old -> hourglass(color, line)
-            MarkKind.Dialect -> pin(color, line)
-            MarkKind.Kana -> Unit
-        }
-    }
-}
-
-private fun DrawScope.star(): Path {
-    val outer = size.minDimension / 2
-    val inner = outer * 0.45f
-    return Path().apply {
-        for (k in 0 until 10) {
-            val r = if (k % 2 == 0) outer else inner
-            val angle = -PI / 2 + k * PI / 5
-            val x = center.x + r * cos(angle).toFloat()
-            val y = center.y + r * sin(angle).toFloat() + outer * 0.1f
-            if (k == 0) moveTo(x, y) else lineTo(x, y)
-        }
-        close()
-    }
-}
-
-private fun DrawScope.bowTie(color: Color) {
-    val w = size.width
-    val h = size.height
-    val wings = Path().apply {
-        moveTo(w * 0.04f, h * 0.22f); lineTo(w * 0.5f, h * 0.5f); lineTo(w * 0.04f, h * 0.78f); close()
-        moveTo(w * 0.96f, h * 0.22f); lineTo(w * 0.5f, h * 0.5f); lineTo(w * 0.96f, h * 0.78f); close()
-    }
-    drawPath(wings, color)
-    drawRoundRect(color, Offset(w * 0.38f, h * 0.36f), androidx.compose.ui.geometry.Size(w * 0.24f, h * 0.28f), CornerRadius(w * 0.06f))
-}
-
-private fun DrawScope.bubble(): Path {
-    val w = size.width
-    val h = size.height
-    return Path().apply {
-        addRoundRect(RoundRect(w * 0.08f, h * 0.12f, w * 0.92f, h * 0.7f, CornerRadius(w * 0.2f)))
-        moveTo(w * 0.28f, h * 0.7f); lineTo(w * 0.22f, h * 0.9f); lineTo(w * 0.46f, h * 0.7f)
-    }
-}
-
-private fun DrawScope.warning(color: Color, line: Stroke) {
-    val w = size.width
-    val h = size.height
-    drawPath(Path().apply { moveTo(w * 0.5f, h * 0.1f); lineTo(w * 0.94f, h * 0.88f); lineTo(w * 0.06f, h * 0.88f); close() }, color, style = line)
-    drawLine(color, Offset(w * 0.5f, h * 0.4f), Offset(w * 0.5f, h * 0.6f), line.width, StrokeCap.Round)
-    drawCircle(color, line.width * 0.6f, Offset(w * 0.5f, h * 0.74f))
-}
-
-/** Two glass bulbs meeting at the waist, the sand run down into the lower one. */
-private fun DrawScope.hourglass(color: Color, line: Stroke) {
-    val w = size.width
-    val h = size.height
-    drawPath(
-        Path().apply {
-            moveTo(w * 0.22f, h * 0.08f); lineTo(w * 0.78f, h * 0.08f)
-            cubicTo(w * 0.78f, h * 0.34f, w * 0.56f, h * 0.42f, w * 0.56f, h * 0.5f)
-            cubicTo(w * 0.56f, h * 0.58f, w * 0.78f, h * 0.66f, w * 0.78f, h * 0.92f)
-            lineTo(w * 0.22f, h * 0.92f)
-            cubicTo(w * 0.22f, h * 0.66f, w * 0.44f, h * 0.58f, w * 0.44f, h * 0.5f)
-            cubicTo(w * 0.44f, h * 0.42f, w * 0.22f, h * 0.34f, w * 0.22f, h * 0.08f)
-            close()
-        },
-        color, style = line,
-    )
-    drawPath(Path().apply { moveTo(w * 0.5f, h * 0.66f); lineTo(w * 0.72f, h * 0.9f); lineTo(w * 0.28f, h * 0.9f); close() }, color)
-}
-
-private fun DrawScope.pin(color: Color, line: Stroke) {
-    val w = size.width
-    val h = size.height
-    val r = w * 0.3f
-    val c = Offset(w * 0.5f, h * 0.38f)
-    drawPath(
-        Path().apply {
-            moveTo(w * 0.5f, h * 0.92f)
-            lineTo(c.x - r * 0.87f, c.y + r * 0.5f)
-            arcTo(androidx.compose.ui.geometry.Rect(c, r), 150f, 240f, false)
-            close()
-        },
-        color, style = line,
-    )
-    drawCircle(color, w * 0.09f, c)
 }
 
 /** A mark's size, and the room between two. */

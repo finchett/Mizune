@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.spans
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -83,6 +84,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import app.mizune.dictionary.LineWords
+import app.mizune.ui.TappableText
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -596,8 +600,36 @@ private fun PlaybackPreview(settings: Settings) {
                 }
             }
             Track(line, at)
+            if (settings.frequencyColours || settings.highlightWithAnki) WordPreview(settings)
         }
     }
+}
+
+/** Illustrative ranks and deck membership, so trying colours never needs a connection to Anki. */
+@Composable
+private fun WordPreview(settings: Settings) {
+    val scheme = MaterialTheme.colorScheme
+    val line = remember {
+        LineWords("霧の向こうに小さな島が見える。", listOf(
+            LineWords.Word(0, 1, "霧", emptySet(), 32000.0),
+            LineWords.Word(2, 5, "向こう", emptySet(), 8500.0),
+            LineWords.Word(6, 9, "小さな", emptySet(), 1700.0),
+            LineWords.Word(9, 10, "島", emptySet(), 13000.0),
+            LineWords.Word(11, 14, "見える", emptySet(), 500.0),
+        ))
+    }
+    val deck = when {
+        !settings.highlightWithAnki || !settings.ankiEnabled || settings.decksToCheck.isEmpty() -> null
+        settings.matureOnly -> setOf("見える")
+        else -> setOf("向こう", "見える")
+    }
+    val spans = line.spans(settings.frequencyPalette, settings.frequencyColours, deck,
+        scheme.surface.luminance() < 0.5f, scheme.onSurface, 1f)
+    TappableText(
+        text = line.text, highlight = null, onTap = {}, wordStyles = spans,
+        style = TextStyle(localeList = Japanese, fontSize = 20.sp, lineHeight = 28.sp, textAlign = TextAlign.Center, color = scheme.onSurface),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    )
 }
 
 @Composable

@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.dictionary.LineWords
 import app.mizune.dictionary.YomitanImporter
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -54,6 +55,50 @@ class AutoLookupTest {
 
     /** The word the line's lookup picked, as the dictionary has it. */
     private fun picked(line: String) = autoLookup(app, 0, line).result?.entries?.firstOrNull()?.expression
+
+    @Test
+    fun automaticLookupRespectsTheRankedSpanAndPrefersUnseenWords() {
+        words()
+        names()
+        val text = "霧島"
+        val split = LineWords(text, listOf(
+            LineWords.Word(0, 1, "霧", emptySet(), rank = 3000.0),
+            LineWords.Word(1, 2, "島", emptySet(), rank = 1000.0),
+        ))
+        assertEquals("島", autoLookup(app, 0, text, split).result!!.entries.first().expression)
+        val unknown = autoLookup(app, 0, text, split, deck = setOf("島"))
+        assertEquals("霧", unknown.result!!.entries.first().expression)
+        assertEquals(1, unknown.result.matchLength)
+        assertEquals("霧島", autoLookup(app, 0, text, split, frequency = false).result!!.entries.first().expression)
+    }
+
+    @Test
+    fun particlesStaySeparateFromPredicatesAndNamesDoNotSwallowFinalParticles() {
+        install(
+            "JMdict",
+            """["これ","これ","pn","",0,["this"],1,""]""",
+            """["が","が","prt","",0,["subject marker"],2,""]""",
+            """["害意","がいい","n","",0,["malice"],3,""]""",
+            """["いい","いい","adj-ix","",0,["good"],4,""]""",
+            """["な","な","prt","",0,["emphasis"],5,""]""",
+            """["も","も","prt","",0,["also"],6,""]""",
+            """["模する","もする","vs-s","",0,["imitate"],7,""]""",
+            """["する","する","vs-i","",0,["do"],8,""]""",
+            """["お小遣い","おこづかい","n","",0,["pocket money"],9,""]""",
+            """["いる","いる","v1","v1",0,["exist"],10,""]""",
+        )
+        install("JMnedict", """["いいな","いいな","fem","",0,["Iina"],1,""]""")
+        val text = "やっぱ これがいいな…"
+        val words = lineWords(app, text)
+        assertEquals(listOf("これ", "が", "いい", "な"), words.words.map { it.expression })
+        val pick = autoLookup(app, 0, text, words, deck = setOf("これ"))
+        assertEquals("いい", pick.result!!.entries.first().expression)
+        assertEquals(2, pick.result.matchLength)
+        assertEquals("害意", app.lookup.lookup(text, 6, 3)!!.entries.first().expression)
+        assertEquals(listOf("も", "する"), lineWords(app, "25万円もするぞ").words.map { it.expression })
+        assertEquals("お小遣い", picked("お小遣い"))
+        assertEquals("いなかった".length, lineWords(app, "いなかった").words.first().end)
+    }
 
     @Test
     fun withoutANamesDictionaryTheFirstWord() {

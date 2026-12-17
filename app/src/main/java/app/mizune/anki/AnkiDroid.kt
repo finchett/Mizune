@@ -31,6 +31,35 @@ class AnkiDroid(private val context: Context) : AnkiBackend {
         return query(NOTES, arrayOf("_id"), search, whenNone = emptyList()) { it.getLong(0) }
     }
 
+    internal class DeckWords(val byDeck: Map<String, Set<String>>, val known: Set<String>)
+
+    /** Read the word field once per note, using each note type's saved mapping. */
+    internal fun deckWords(decks: Set<String>, matureOnly: Boolean, format: (String) -> CardFormat?): DeckWords {
+        val indices = models().associate { model ->
+            val saved = format(model.name)
+            val field = if (saved == null) CardFormats.wordField(model.fields)
+                else saved.fields.entries.firstOrNull { it.value == CardSource.Word }?.key
+            model.id to model.fields.indexOf(field)
+        }
+        val html = Regex("<[^>]*>")
+        val known = mutableSetOf<String>()
+        val byDeck = decks.associateWith { deck ->
+            val search = AnkiBackend.quote("deck:$deck")
+            // Only fetch IDs for the second search. The card icon includes young cards too.
+            val mature = if (matureOnly) query(NOTES, arrayOf("_id"), "$search prop:ivl>=21",
+                whenNone = emptyList()) { it.getLong(0) }.toSet() else null
+            query(NOTES, arrayOf("_id", "mid", "flds"), search, whenNone = emptyList()) { cursor ->
+                val index = indices[cursor.getLong(1)] ?: -1
+                if (index < 0) return@query ""
+                val word = cursor.getString(2).split(FIELD_SEPARATOR, limit = index + 2)
+                    .getOrNull(index).orEmpty().replace(html, "").trim()
+                if (word.isNotBlank() && (mature == null || cursor.getLong(0) in mature)) known += word
+                word
+            }.filter { it.isNotBlank() }.toSet()
+        }
+        return DeckWords(byDeck, known)
+    }
+
     override fun storeMedia(name: String, data: ByteArray): String {
         // AnkiDroid reads it from a file this app shares with it (res/xml/file_paths.xml)
         val file = File(context.cacheDir, "anki/$name").apply { parentFile?.mkdirs(); writeBytes(data) }

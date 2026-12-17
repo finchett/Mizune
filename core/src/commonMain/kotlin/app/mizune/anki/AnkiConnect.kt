@@ -1,5 +1,6 @@
 package app.mizune.anki
 
+import app.mizune.array
 import app.mizune.boolean
 import app.mizune.isString
 import app.mizune.jsonOf
@@ -119,6 +120,65 @@ class AnkiConnect(
         val query = AnkiBackend.quote("deck:$deck") + " " + AnkiBackend.quote("$field:$value")
         val array = call("findNotes", jsonOf("query" to query)) as? JsonArray ?: return emptyList()
         return array.mapNotNull { it.long() }
+    }
+
+    /** Read the mapped word field in batches. Keep note ids so adding a card only fetches new notes. */
+    fun deckWords(
+        decks: Set<String>,
+        previous: Map<Long, String> = emptyMap(),
+        matureOnly: Boolean = false,
+        wordField: (String, List<String>) -> String?,
+    ): Map<Long, String> {
+        if (decks.isEmpty()) return emptyMap()
+        val selection = decks.joinToString(" OR ") { AnkiBackend.quote("deck:$it") }
+        // Group all decks so the interval applies to every branch of the search.
+        val query = if (matureOnly) "($selection) prop:ivl>=21" else selection
+        val ids = call("findNotes", jsonOf("query" to query)) as? JsonArray ?: throw AnkiException("Missing note ids")
+        val words = mutableMapOf<Long, String>()
+        val missing = mutableListOf<Long>()
+        for (item in ids) {
+            val id = item.long() ?: throw AnkiException("Invalid note id")
+            val word = previous[id]
+            if (word == null) missing += id else words[id] = word
+        }
+        val fieldsByType = mutableMapOf<String, String?>()
+        val html = Regex("<[^>]*>")
+        for (batch in missing.chunked(250)) {
+            val notes = call("notesInfo", jsonOf("notes" to batch)) as? JsonArray ?: throw AnkiException("Missing notes")
+            for (item in notes) {
+                val note = item as? JsonObject ?: throw AnkiException("Invalid note")
+                val id = note["noteId"].long() ?: throw AnkiException("Missing note id")
+                val type = note["modelName"]?.text() ?: throw AnkiException("Missing note type")
+                val fields = note.obj("fields") ?: throw AnkiException("Missing note fields")
+                if (type !in fieldsByType) fieldsByType[type] = wordField(type, fields.keys.toList())
+                // Keep unmapped ids in the cache so refreshes don't fetch them again.
+                val field = fieldsByType[type]
+                words[id] = if (field == null) "" else {
+                    val value = fields.obj(field)?.get("value")?.text() ?: throw AnkiException("Missing word field")
+                    value.replace(html, "").trim()
+                }
+            }
+        }
+        if (words.size != ids.size) throw AnkiException("Incomplete deck")
+        return words
+    }
+
+    /** A note can have sibling cards in different decks. Only report decks being checked. */
+    fun decksForNotes(ids: List<Long>, checked: Set<String>): List<String> {
+        if (ids.isEmpty() || checked.isEmpty()) return emptyList()
+        val names = mutableSetOf<String>()
+        for (batch in ids.chunked(250)) {
+            val notes = call("notesInfo", jsonOf("notes" to batch)) as? JsonArray ?: throw AnkiException("Missing notes")
+            val cards = notes.flatMap { note ->
+                (note as? JsonObject)?.array("cards")?.mapNotNull { it.long() }.orEmpty()
+            }
+            if (cards.isEmpty()) continue
+            val decks = call("getDecks", jsonOf("cards" to cards)) as? JsonObject ?: throw AnkiException("Missing decks")
+            names += decks.keys.filter { name ->
+                checked.any { name == it || name.startsWith("$it::") }
+            }
+        }
+        return names.sorted()
     }
 
     override fun updateFields(noteId: Long, fields: Map<String, String>) {
