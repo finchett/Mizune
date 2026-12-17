@@ -181,7 +181,7 @@ private fun seconds(value: Float) = value.toString().removeSuffix(".0") + " s"
 
 /** A setting chosen from a menu: the current value on a button that opens it. */
 @Composable
-private fun ChoiceRow(
+internal fun ChoiceRow(
     title: String,
     current: String?,
     options: List<String>,

@@ -18,8 +18,9 @@
   highlighting on Android. Select a colour to choose a preset, enter a hex code or restore
   the theme default. If no frequency list is active, Android offers to enable an installed
   list or download JPDB under **Word highlighting**.
-- On Android, swipe up on the meaning for the full dictionary. Swipe down from the top
-  of an entry to return to simple lookup. Mizune remembers the view you choose.
+- On Android, swipe up on the meaning in the panel for the full dictionary. Swipe down from the top
+  of an entry to return to simple lookup. Mizune remembers the panel setting. In Settings › Word lookup,
+  choose simple lookup or the full dictionary separately for the panel and the fullscreen popup.
   Tap the icons beside the word to see the frequency rank and matching deck names.
   With Anki enabled, choose **Decks to check** under **Word highlighting**.
 - On desktop, turn on **Highlight words with Anki** in Settings › Playback to choose which decks to

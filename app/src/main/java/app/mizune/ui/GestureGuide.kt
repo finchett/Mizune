@@ -50,12 +50,12 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 
 /** The first-play tutorial's steps, in order. */
-private enum class GuideStep { Words, Lines, Peek, Video }
+private enum class GuideStep { Words, Lookup, Lines, Peek, Video }
 
 /**
- * The first time a video opens: four short cards over the paused player, each with a little
+ * The first time a video opens: short cards over the paused player, each with a little
  * looping picture of the gesture (shared with the desktop's tutorial, there with keys). Back
- * goes back a card, and from the first leaves; Settings › Appearance can show it again.
+ * goes back a card, and from the first leaves; Settings › Playback can show it again.
  */
 @Composable
 fun GestureGuide(onDismiss: () -> Unit) {
@@ -117,6 +117,7 @@ private fun Picture(step: GuideStep) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             when (shown) {
                 GuideStep.Words -> TutorialWords(touch = true)
+                GuideStep.Lookup -> TutorialLookup()
                 GuideStep.Lines -> TutorialLines(touch = true)
                 GuideStep.Peek -> TutorialPeek(touch = true)
                 GuideStep.Video -> TutorialPlayback(touch = true)
@@ -153,7 +154,10 @@ private fun ColumnScope.StepText(step: GuideStep) {
     val (title, body) = when (step) {
         GuideStep.Words -> "Tap any word" to
             "Tap a word in the line and its meaning opens below it. Drag across a few characters to look up " +
-            "exactly those. Swipe up for the dictionary or down from the top for simple lookup."
+            "exactly those."
+        GuideStep.Lookup -> "Swipe up for the dictionary" to
+            "In the study panel, swipe up on the meaning to open the full dictionary. " +
+            "To return to simple lookup, scroll to the top of the dictionary, then swipe down."
         GuideStep.Lines -> "Swipe through the lines" to
             "Swipe the panel sideways to move a line at a time, instead of hunting for what you missed."
         GuideStep.Peek -> "Hold to peek" to
@@ -168,7 +172,7 @@ private fun ColumnScope.StepText(step: GuideStep) {
     Spacer(Modifier.height(16.dp))
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         when (step) {
-            GuideStep.Words -> {}
+            GuideStep.Words, GuideStep.Lookup -> {}
             GuideStep.Lines -> {
                 Hint("Swipe left", "The next line")
                 Hint("Swipe right", "The line before")

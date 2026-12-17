@@ -152,6 +152,10 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean("simple_lookup", true)
         set(value) = prefs.edit { putBoolean("simple_lookup", value) }
 
+    var simplePopupLookup: Boolean
+        get() = prefs.getBoolean("simple_popup_lookup", true)
+        set(value) = prefs.edit { putBoolean("simple_popup_lookup", value) }
+
     /** The study panel dragged off screen: the video takes it all, for just watching. */
     var panelHidden: Boolean
         get() = prefs.getBoolean("panel_hidden", false)

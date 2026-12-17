@@ -114,7 +114,9 @@ internal fun PhoneLookup(
     overVideo: Boolean = false,
     action: @Composable (TermEntry, Boolean, Boolean) -> Unit,
 ) {
-    var simple by remember { mutableStateOf(app.prefs.simpleLookup) }
+    var simple by remember(overVideo) {
+        mutableStateOf(if (overVideo) app.prefs.simplePopupLookup else app.prefs.simpleLookup)
+    }
     val result = lookup?.result
     val plain = remember(result, translation, words) {
         result?.let { PlainWords.plainEntry(it, translation, words) }
@@ -122,7 +124,7 @@ internal fun PhoneLookup(
     val simpleEntry = plain?.takeIf { it.meaning.isNotBlank() }
     val simpleScroll = key(lookup) { rememberScrollState() }
     val dictionary = key(lookup) { rememberLazyListState() }
-    var progress by remember { mutableFloatStateOf(if (simple) 0f else 1f) }
+    var progress by remember(overVideo) { mutableFloatStateOf(if (simple) 0f else 1f) }
     val scope = rememberCoroutineScope()
     var settling by remember { mutableStateOf<Job?>(null) }
     fun settle(compact: Boolean, velocity: Float = 0f) {
@@ -141,15 +143,15 @@ internal fun PhoneLookup(
 
     // Only take a drag that starts at the relevant scroll boundary. A drag that
     // scrolls to the top of a definition must not also close the dictionary.
-    Box(modifier.clipToBounds().semantics {
+    val switchMode = if (overVideo || simpleEntry == null) Modifier else Modifier.semantics {
         customActions = listOf(CustomAccessibilityAction(if (simple) "Show dictionary" else "Show simple lookup") {
             settle(!simple)
             true
         })
-    }.pointerInput(simple, simpleEntry != null, simpleScroll, dictionary) {
+    }.pointerInput(simple, simpleScroll, dictionary) {
         awaitEachGesture {
             val down = awaitFirstDown(false, PointerEventPass.Initial)
-            if (simpleEntry == null || size.height == 0) return@awaitEachGesture
+            if (size.height == 0) return@awaitEachGesture
             val canSwitch = if (simple) !simpleScroll.canScrollForward else !dictionary.canScrollBackward
             if (!canSwitch) return@awaitEachGesture
             val height = size.height.toFloat()
@@ -188,24 +190,29 @@ internal fun PhoneLookup(
                 if (dragging) settle(simple)
             }
         }
-    }) {
+    }
+    Box(modifier.clipToBounds().then(switchMode)) {
         if (lookup == null) {
             if (setup != null) Text(setup, Modifier.align(Alignment.Center).padding(24.dp), textAlign = TextAlign.Center)
             return@Box
         }
+        if (overVideo && simple && simpleEntry == null) {
+            if (result != null || setup != null) {
+                Text(setup ?: "No meaning found for this selection.",
+                    Modifier.width(264.dp).padding(16.dp), textAlign = TextAlign.Center)
+            }
+            return@Box
+        }
         // The dictionary moves one-to-one with the finger. The card behind it
         // travels a shorter distance, separated by a fine line during the drag.
-        val showCard by remember { derivedStateOf { progress < 1f } }
-        val showDictionary by remember { derivedStateOf { progress > 0f } }
+        val showCard by remember(overVideo) { derivedStateOf { progress < 1f } }
+        val showDictionary by remember(overVideo) { derivedStateOf { progress > 0f } }
         if (showCard && simpleEntry != null) {
             val cardSize = if (overVideo) Modifier.width(264.dp) else Modifier.fillMaxSize()
-            val openDictionary = if (overVideo && simple) Modifier.clickable(
-                interactionSource = null, indication = null, onClickLabel = "Show dictionary",
-            ) { settle(false) } else Modifier
             key(lookup) {
                 Column(
                     cardSize.align(Alignment.BottomCenter).graphicsLayer { translationY = -size.height * .65f * progress }
-                        .verticalScroll(simpleScroll).then(openDictionary)
+                        .verticalScroll(simpleScroll)
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -234,10 +241,17 @@ internal fun PhoneLookup(
         }
         if (showDictionary || simpleEntry == null) {
             val scheme = MaterialTheme.colorScheme
-            // While dragging up, the sheet must not expand the popup before the gesture commits.
-            val sheetSize = if (overVideo && simple && showCard && simpleEntry != null) Modifier.matchParentSize()
-                else Modifier.fillMaxSize()
-            Box(sheetSize.graphicsLayer {
+            // Keep the initial height while scrolling through the other entries.
+            val popupSize = if (overVideo) {
+                val density = LocalDensity.current
+                var firstHeight by remember(dictionary) { mutableIntStateOf(0) }
+                LaunchedEffect(dictionary) {
+                    snapshotFlow { dictionary.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }?.size }
+                        .collect { if (it != null) firstHeight = it }
+                }
+                if (firstHeight > 0) Modifier.heightIn(max = with(density) { firstHeight.toDp() }) else Modifier
+            } else Modifier
+            Box(popupSize.fillMaxSize().graphicsLayer {
                 translationY = if (simpleEntry == null) 0f else size.height * (1f - progress)
             }.background(scheme.surface).drawBehind {
                 if (simpleEntry != null) {
@@ -247,16 +261,6 @@ internal fun PhoneLookup(
             }) {
                 DictionaryPanel(lookup, hasDictionaries, setup, listState = dictionary,
                     entryAction = if (app.prefs.ankiEnabled) { entry -> action(entry, false, false) } else null)
-            }
-        }
-        if (simpleEntry != null) {
-            val dot = MaterialTheme.colorScheme.onSurfaceVariant
-            Canvas(Modifier.matchParentSize()) {
-                val x = size.width - 7.dp.toPx()
-                val offset = 4.dp.toPx()
-                val radius = 2.dp.toPx()
-                drawCircle(dot, radius, Offset(x, center.y - offset), alpha = .62f - .42f * progress)
-                drawCircle(dot, radius, Offset(x, center.y + offset), alpha = .20f + .42f * progress)
             }
         }
     }

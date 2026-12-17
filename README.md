@@ -35,8 +35,8 @@ frequencies and JMnedict, for names, download on first start. Jitendex, pitch ac
 other Yomitan dictionary can be added.
 
 Simple lookup shows the meaning that fits the line. On a computer, turn on Simple lookup
-in Settings › Playback. On Android, swipe up for the full dictionary and swipe down from
-the top to return. Mizune remembers your choice.
+in Settings › Playback. On Android, swipe up in the panel for the full dictionary and swipe down
+from the top to return. Choose the panel and fullscreen popup views separately in Settings › Word lookup.
 
 | | |
 |---|---|
@@ -177,8 +177,8 @@ The app shows these once, on first run.
 | Line | tap a word | look it up |
 | Line | drag across the text | look up the selection |
 | Line | hold | show the line in the peek language |
-| Lookup | swipe up | show the full dictionary |
-| Dictionary | swipe down from the top | return to simple lookup |
+| Lookup in the panel | swipe up | show the full dictionary |
+| Dictionary in the panel | swipe down from the top | return to simple lookup |
 | Save or + | tap | make a card, or tap the tick to undo |
 | Panel | swipe sideways | previous / next line |
 | Panel | tap | play / pause |

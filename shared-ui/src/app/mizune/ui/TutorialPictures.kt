@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -185,6 +186,50 @@ fun TutorialWords(touch: Boolean) {
                     .offset { IntOffset(at.x.toInt(), at.y.toInt()) }
                     .alpha(swell(t, 0f, 0.06f, 0.9f, 0.98f))
                     .scale(1f - 0.12f * swell(t, 0.37f, 0.40f, 0.42f, 0.46f)),
+            )
+        }
+    }
+}
+
+/** The line stays put while the dictionary slides over the simple meaning and back. */
+@Composable
+internal fun TutorialLookup() {
+    val scheme = MaterialTheme.colorScheme
+    val t = loop(5800)
+    val progress = swell(t, .18f, .36f, .68f, .86f)
+    val swipe = t % .5f
+    val height = 122.dp
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.width(244.dp).clip(shape).background(scheme.surface)
+        .border(1.dp, scheme.outlineVariant, shape)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
+            DemoLine.forEach { word ->
+                val highlight = if (word == "天気") scheme.primary.copy(alpha = .3f) else Color.Transparent
+                Text(word, fontSize = 19.sp, color = scheme.onSurface,
+                    modifier = Modifier.background(highlight, RoundedCornerShape(4.dp)))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outlineVariant))
+        Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
+            Column(Modifier.align(Alignment.Center).offset(y = -height * (.65f * progress)),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("てんき", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                Text("天気", fontSize = 23.sp, color = scheme.onSurface)
+                Text("weather", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+            }
+            Column(Modifier.fillMaxSize().offset(y = height * (1f - progress))
+                .background(scheme.surface).padding(12.dp)) {
+                Text("てんき", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                Text("天気", fontSize = 21.sp, color = scheme.onSurface)
+                Text("JMdict", style = MaterialTheme.typography.labelSmall, color = scheme.tertiary)
+                Text("weather, the elements", style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
+            }
+            Finger(
+                pressed = swell(swipe, .13f, .18f, .32f, .37f),
+                ripple = 0f,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 24.dp)
+                    .offset(y = 38.dp * (1f - 2f * progress))
+                    .alpha(swell(swipe, .08f, .13f, .37f, .43f)),
             )
         }
     }

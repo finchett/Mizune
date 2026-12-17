@@ -297,6 +297,23 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     ) { app.prefs.peekLanguage = it }
                 }
 
+                SettingsSection("Word lookup") {
+                    val simple = "Simple lookup"
+                    val full = "Full dictionary"
+                    val modes = listOf(simple, full)
+                    var panel by remember { mutableStateOf(if (app.prefs.simpleLookup) simple else full) }
+                    var popup by remember { mutableStateOf(if (app.prefs.simplePopupLookup) simple else full) }
+                    ChoiceRow("Study panel", panel, modes, "Swipe up in the panel for the dictionary or down from the top for simple lookup.") {
+                        panel = it
+                        app.prefs.simpleLookup = it == simple
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    ChoiceRow("Fullscreen popup", popup, modes) {
+                        popup = it
+                        app.prefs.simplePopupLookup = it == simple
+                    }
+                }
+
                 SettingsSection("Dictionaries") {
                     if (dictionaries.isEmpty()) {
                         SettingRow("No dictionaries yet", "Import a Yomitan zip below.")

@@ -92,7 +92,7 @@ class AnkiDroid(private val context: Context) : AnkiBackend {
         // a new note's cards go to the note type's deck; move them to the chosen one, as
         // AnkiDroid's own API does
         val cards = Uri.withAppendedPath(note, "cards")
-        val ords = query(cards, arrayOf("ord"), null, what = "the new card") { it.getString(0) }
+        val ords = query(cards, arrayOf("ord"), null) { it.getString(0) }
         for (ord in ords) {
             call { resolver.update(Uri.withAppendedPath(cards, ord), ContentValues().apply { put("deck_id", deckId) }, null, null) }
         }
@@ -133,27 +133,26 @@ class AnkiDroid(private val context: Context) : AnkiBackend {
 
     private class Model(val id: Long, val name: String, val fields: List<String>)
 
-    private fun models(): List<Model> = query(MODELS, arrayOf("_id", "name", "field_names"), null, what = "note types") {
+    private fun models(): List<Model> = query(MODELS, arrayOf("_id", "name", "field_names"), null) {
         Model(it.getLong(0), it.getString(1), it.getString(2).split(FIELD_SEPARATOR))
     }
 
     private fun deckIds(): Map<String, Long> =
-        query(DECKS, arrayOf("deck_id", "deck_name"), null, what = "decks") { it.getString(1) to it.getLong(0) }.toMap()
+        query(DECKS, arrayOf("deck_id", "deck_name"), null) { it.getString(1) to it.getLong(0) }.toMap()
 
-    /** Rows of [uri]; no cursor is [whenNone] if given, otherwise an error naming [what] was asked for. */
+    /** Rows of [uri]; no cursor is [whenNone] if given, otherwise an error. */
     private fun <T> query(
         uri: Uri,
         columns: Array<String>,
         selection: String?,
         whenNone: List<T>? = null,
-        what: String = "the search",
         row: (android.database.Cursor) -> T,
     ): List<T> =
         call {
             resolver.query(uri, columns, selection, null, null)?.use { cursor ->
                 buildList { while (cursor.moveToNext()) add(row(cursor)) }
             }
-        } ?: whenNone ?: throw AnkiException(unavailable(context) ?: "AnkiDroid didn't answer about $what")
+        } ?: whenNone ?: throw AnkiException(unavailable(context) ?: "AnkiDroid isn't running.")
 
     /** Runs a provider call, turning AnkiDroid's refusals into messages. */
     private fun <T> call(block: () -> T): T {
@@ -161,9 +160,9 @@ class AnkiDroid(private val context: Context) : AnkiBackend {
         return try {
             block()
         } catch (e: SecurityException) {
-            throw AnkiException("Mizune isn't allowed to use AnkiDroid yet", e)
+            throw AnkiException(unavailable(context) ?: "AnkiDroid denied access.", e)
         } catch (e: IllegalArgumentException) {
-            throw AnkiException(e.message ?: "AnkiDroid refused the card", e)
+            throw AnkiException(e.message?.takeIf { it.isNotBlank() } ?: "AnkiDroid refused the card.", e)
         }
     }
 
@@ -186,7 +185,7 @@ class AnkiDroid(private val context: Context) : AnkiBackend {
         /** Why AnkiDroid can't be used yet, or null when it can. */
         fun unavailable(context: Context): String? = when {
             !installed(context) -> "AnkiDroid isn't installed"
-            !permitted(context) -> "Mizune isn't allowed to use AnkiDroid yet"
+            !permitted(context) -> "Mizune needs permission to use AnkiDroid."
             else -> null
         }
     }

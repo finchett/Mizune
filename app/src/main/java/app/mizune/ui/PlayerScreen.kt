@@ -1409,7 +1409,8 @@ private fun BoxScope.LineOverVideo(
                         }
                     }
                     .pointerInput(onHold) { detectTapGestures(onLongPress = { onHold(true) }, onTap = { tapVideo() }) }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .heightIn(min = with(LocalDensity.current) { textSize.sp.toDp() * 1.3f }),
                 contentAlignment = Alignment.Center,
             ) {
                 val highlight = lookup?.takeIf { it.lineIndex == lineIndex && it.result != null && it.result.matchLength > 0 }
@@ -1670,16 +1671,18 @@ private fun CurrentLine(
             label = "line",
         ) { index ->
             val cue = remember(track, index, linesRead) { track.cues.getOrNull(index) }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+            val lineHeight = with(LocalDensity.current) { textSize.sp.toDp() * 1.35f }
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).heightIn(min = lineHeight),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (cue == null) {
                     Text("…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     return@Box
                 }
                 val highlight = lookup?.takeIf { it.lineIndex == index && it.result != null && it.result.matchLength > 0 }
                     ?.let { it.start until it.start + it.result!!.matchLength }
-                // compact, but long lines shrink rather than grow past the panel's cap. The Japanese
-                // and its English are both laid out all the time, one over the other, so the line
-                // gets room for whichever is bigger and holding to peek only fades between them.
+                // Keep the subtitle laid out during a peek so the touch target stays in place.
                 val japaneseAlpha by animateFloatAsState(if (peeking) 0f else 1f, label = "japaneseAlpha")
                 TappableText(
                     text = cue.text,
@@ -1702,19 +1705,14 @@ private fun CurrentLine(
                     onTapOutside = onTapOutside,
                     modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = japaneseAlpha },
                 )
-                val translation = secondary?.let { it.translationFor(cue.start, cue.end) }
-                // with no translation to show, saying so only while peeking
-                val english = translation ?: (if (secondary == null) {
-                    if (peekOff) {
-                        PEEK_OFF
-                    } else {
-                        "No subtitles in your peek language. Pick a translation track under ⚙ (while paused)."
+                // A hidden translation can wrap even when the subtitle fits on one line.
+                if (peeking || japaneseAlpha < 1f) {
+                    val translation = secondary?.translationFor(cue.start, cue.end)
+                    val english = translation ?: when {
+                        secondary != null -> "Nothing here in your peek language."
+                        peekOff -> PEEK_OFF
+                        else -> "No subtitles in your peek language. Pick a translation track under ⚙ (while paused)."
                     }
-                } else {
-                    "Nothing here in your peek language."
-                }).takeIf { peeking }
-                if (english != null) {
-                    val englishAlpha by animateFloatAsState(if (peeking) 1f else 0f, label = "englishAlpha")
                     BasicText(
                         english,
                         style = MaterialTheme.typography.bodyLarge.copy(
@@ -1727,7 +1725,7 @@ private fun CurrentLine(
                             lineHeight = 1.3.em,
                         ),
                         autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 20.sp, stepSize = 1.sp),
-                        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = englishAlpha },
+                        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - japaneseAlpha },
                     )
                 }
             }
