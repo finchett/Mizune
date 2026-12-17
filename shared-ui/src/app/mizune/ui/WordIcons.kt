@@ -32,7 +32,6 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 import app.mizune.dictionary.LineWords
-import app.mizune.dictionary.DictionaryLookup
 
 @Composable
 internal fun FrequencyIcon(band: Int, colour: Color, modifier: Modifier = Modifier) {
@@ -206,15 +205,6 @@ internal data class FrequencyPalette(
         val darkColours = listOf(0xDEB9F8, 0xA0D7F6, 0x91D8BC)
         val lightColours = listOf(0x793BA0, 0x126696, 0x18664E)
     }
-}
-
-internal fun LineWords.preferred(deck: Set<String>?, frequency: Boolean): LineWords.Word? {
-    // A missing rank tells us nothing about rarity. Prefer a ranked word to an unranked one.
-    return words.filter { it.study }.maxWithOrNull(
-        compareBy<LineWords.Word> { deck != null && it.expression !in deck }
-            .thenBy { if (frequency) -(it.rank ?: Double.MAX_VALUE) else 0.0 }
-            .thenBy { DictionaryLookup.isKanji(text[it.start]) },
-    )
 }
 
 internal fun LineWords.spans(
