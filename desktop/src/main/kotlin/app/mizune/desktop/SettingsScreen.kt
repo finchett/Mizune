@@ -139,7 +139,9 @@ fun SettingsChrome(
         val previewWidth = maxOf(PreviewMinWidth, maxWidth - SidebarWidth - PaneWithPreview)
         Chrome(
             header = { SettingsHeader(pane) },
-            body = { SettingsBody(app, pane, onRestartToUpdate, facts, previewBeside = beside) },
+            body = {
+                SettingsBody(app, pane, onRestartToUpdate, facts, previewBeside = beside, onAnki = { onPane(SettingsPane.Anki) })
+            },
             leading = { SettingsSidebar(app, pane, onPane = onPane, onBack = onBack) },
             trailing = if (beside) {
                 { SettingsPreview(app, pane, facts, Modifier.width(previewWidth)) }
@@ -312,12 +314,16 @@ fun SettingsBody(
     facts: PaneFacts = remember { PaneFacts() },
     /** Whether the preview's beside the pane, which then shows what the pane would itself. */
     previewBeside: Boolean = false,
+    onAnki: (() -> Unit)? = null,
 ) = CompositionLocalProvider(LocalPaneFacts provides facts, LocalPreviewBeside provides previewBeside) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Box(Modifier.fillMaxSize().verticalScroll(androidx.compose.runtime.key(pane) { rememberScrollState() })) {
         Column(
             Modifier.widthIn(max = ContentWidth).padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(SectionGap),
         ) {
+            if (pane != SettingsPane.Anki && onAnki != null) {
+                LocalAnkiWarning.current?.let { AnkiBanner(it, onAnki) }
+            }
             when (pane) {
                 SettingsPane.General -> GeneralPane(app)
                 SettingsPane.Dictionaries -> DictionariesPane(app)
@@ -830,7 +836,8 @@ private fun AnkiPane(app: DesktopApp) {
     var refresh by remember { mutableIntStateOf(0) }
     var collection by remember { mutableStateOf<Result<AnkiCollection>?>(null) }
     val facts = LocalPaneFacts.current
-    LaunchedEffect(settings.ankiEnabled, settings.ankiUrl, refresh) {
+    val warning = LocalAnkiWarning.current
+    LaunchedEffect(settings.ankiEnabled, settings.ankiUrl, refresh, warning != null) {
         facts.ankiConnected = null
         if (!settings.ankiEnabled) return@LaunchedEffect
         collection = null
@@ -884,6 +891,7 @@ private fun AnkiPane(app: DesktopApp) {
                     detail = when {
                         collection == null -> "Connecting…"
                         connected != null -> "Connected"
+                        warning != null -> warning.problem.message
                         else -> collection?.exceptionOrNull()?.message ?: "Couldn't connect"
                     },
                 ) {
@@ -1410,7 +1418,7 @@ internal fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun SmallButton(text: String, onClick: () -> Unit) {
+internal fun SmallButton(text: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val scheme = MaterialTheme.colorScheme

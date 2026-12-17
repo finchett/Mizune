@@ -1,6 +1,7 @@
 package app.mizune
 
 import android.content.Context
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.edit
 import app.mizune.anki.AnkiException
 import app.mizune.anki.CardFormat
@@ -168,10 +169,13 @@ class Prefs(context: Context) {
 
     // --- Anki cards, through AnkiDroid ---
 
-    /** Making Anki cards from the player: off until turned on in settings. */
+    private val cards = mutableStateOf(prefs.getBoolean("anki_enabled", true))
     var ankiEnabled: Boolean
-        get() = prefs.getBoolean("anki_enabled", true)
-        set(value) = prefs.edit { putBoolean("anki_enabled", value) }
+        get() = cards.value
+        set(value) {
+            cards.value = value
+            prefs.edit { putBoolean("anki_enabled", value) }
+        }
 
     /** Mizune's own deck and note type (made in AnkiDroid when first needed) until others are chosen. */
     var ankiDeck: String

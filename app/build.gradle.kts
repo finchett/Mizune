@@ -85,6 +85,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(project(":core"))
     // OCR for picture (PGS) subtitles: ML Kit's text recognition, its Japanese model bundled
     // (which reads Latin script too); closed source, under Google's ML Kit terms

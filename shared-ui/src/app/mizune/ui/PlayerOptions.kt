@@ -82,6 +82,7 @@ fun PlayerOptionsCard(
     onLandscapeLock: (Boolean) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    warning: @Composable (() -> Unit)? = null,
 ) {
     // one field open at a time, so the card stays short
     var open by remember { mutableStateOf<String?>(null) }
@@ -93,6 +94,7 @@ fun PlayerOptionsCard(
             Text("Options", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = onDone) { Text("Done") }
         }
+        if (warning != null) Box(Modifier.padding(end = 8.dp)) { warning() }
         BoxWithConstraints(Modifier.padding(end = 8.dp)) {
             // a phone on its side is short: the groups go side by side, closer together
             val wide = maxWidth >= TWO_COLUMNS
@@ -173,7 +175,7 @@ fun PlayerOptionsCard(
                     if (page != null) {
                         ChoicePage(page.first, page.second, { open = null }, with(LocalDensity.current) { height.toDp() })
                     } else {
-                        Row(Modifier.onSizeChanged { height = it.height }, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        Row(Modifier.onSizeChanged { height = it.height }.verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             Column(Modifier.weight(1f)) {
                                 picture(first = true)
                                 audio()

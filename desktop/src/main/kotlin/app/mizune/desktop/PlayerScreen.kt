@@ -138,7 +138,6 @@ import app.mizune.subs.SubtitleTrack
 import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.detail
 import app.mizune.subs.shortName
-import app.mizune.ui.Cog
 import app.mizune.ui.FullscreenIcon
 import app.mizune.ui.FrameIcon
 import app.mizune.ui.FillIcon
@@ -1257,7 +1256,7 @@ private fun TrackMenu(
             modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = "Tracks" },
             color = color,
             hoverColor = hoverColor,
-        ) { Cog(it) }
+        ) { SettingsCog(it) }
         // choosing keeps it up, so the change shows behind it and another can follow
         PlayerMenu(expanded = open, onDismiss = { show(false) }) {
             @Composable
@@ -1266,7 +1265,9 @@ private fun TrackMenu(
             @Composable
             fun <T> folded(group: String, list: List<T>, shown: (T) -> Boolean, selected: (T) -> Boolean, row: @Composable (T) -> Unit) =
                 FoldedChoices(list, shown, selected, unfolded[group] == true, { unfolded[group] = unfolded[group] != true }, row)
-            MenuGroup("Picture", note = "Z", first = true)
+            val warning = LocalAnkiWarning.current
+            if (warning != null) AnkiBanner(warning)
+            MenuGroup("Picture", note = "Z", first = warning == null)
             MenuToggles(
                 listOf(
                     MenuToggle("Fill", settings.videoFill, { FillIcon(it) }, settings::updateVideoFill),

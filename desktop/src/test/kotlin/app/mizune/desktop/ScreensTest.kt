@@ -63,7 +63,10 @@ class ScreensTest {
         }
         val node = "app/mizune-test-screens"
         Preferences.userRoot().node(node).removeNode()
-        val settings = Settings(node).apply { updateLibraryRoot(dir.path) }
+        val settings = Settings(node).apply {
+            updateLibraryRoot(dir.path)
+            updateAnkiUrl(System.getenv("MIZUNE_TEST_ANKI") ?: "http://127.0.0.1:9")
+        }
         val app = DesktopApp(File(dir, ".data").apply { mkdirs() }, File(dir, ".cache"), settings)
         settings.savePosition(File(show, "Lesson 2.mkv").absolutePath, 600.0, 1400.0)
         YomitanImporter(app.database).import("Test dictionary.zip", {}) { dictionaryZip().inputStream() }
@@ -143,7 +146,6 @@ class ScreensTest {
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Make Anki cards").fetchSemanticsNodes().isNotEmpty() }
                 assertTrue(settings.ankiEnabled)
                 val ankiUrl = System.getenv("MIZUNE_TEST_ANKI")
-                settings.updateAnkiUrl(ankiUrl ?: "http://127.0.0.1:9")
                 settings.updateAnkiEnabled(true)
                 val expected = if (ankiUrl != null) "Fields" else "2055492159"
                 waitUntil(timeoutMillis = 10_000) {
