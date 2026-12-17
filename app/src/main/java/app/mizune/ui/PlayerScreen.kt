@@ -1,6 +1,8 @@
 package app.mizune.ui
 
 import app.mizune.anki.MinedWord
+import app.mizune.dictionary.LineWords
+import app.mizune.dictionary.CatalogDictionaries
 import app.mizune.anki.PhoneCardMedia
 import `is`.xyz.mpv.MPVLib
 import android.app.Activity
@@ -17,7 +19,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -76,6 +78,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -106,6 +109,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.platform.LocalView
 import android.view.RoundedCorner
@@ -148,7 +152,6 @@ import app.mizune.library.LibraryFile
 import app.mizune.library.formatTime
 import app.mizune.App
 import app.mizune.dictionary.BundledDictionaries
-import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.LookupResult
 import app.mizune.dictionary.TermEntry
 import app.mizune.player.MpvView
@@ -164,6 +167,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -445,57 +450,102 @@ fun PlayerScreen(
     var lookup by remember { mutableStateOf<ActiveLookup?>(null) }
     var hasDictionaries by remember { mutableStateOf(true) }
     val dictionarySetup by BundledDictionaries.status.collectAsState()
-    LaunchedEffect(dictionarySetup) {
+    // A frequency list can finish importing while a video is open.
+    val installed by remember {
+        CatalogDictionaries.installs.map { states ->
+            states.filterValues { it == CatalogDictionaries.Install.Done }.keys
+        }.distinctUntilChanged()
+    }.collectAsState(initial = emptySet())
+    LaunchedEffect(dictionarySetup, installed) {
         hasDictionaries = withContext(Dispatchers.IO) { app.dictionaryDatabase.dictionaries().any { it.enabled } }
     }
 
     // each lookup gets a generation so a slow automatic lookup can't overwrite a newer one
     var lookupGeneration by remember { mutableIntStateOf(0) }
 
+    // Once the viewer has tapped a word or used its card button, keep that lookup
+    // until the line changes. Deck updates still recolour it and prepare the next line.
+    var pinnedLookup by remember { mutableStateOf(false) }
+
     /** Lookup the user asked for: a tapped character, or a dragged selection (max [maxLength]). */
-    fun startLookup(line: Int, text: String, start: Int, maxLength: Int = Int.MAX_VALUE) {
-        if (app.prefs.pauseOnLookup) session.pause()
+    fun startLookup(
+        line: Int, text: String, start: Int, maxLength: Int = Int.MAX_VALUE,
+        showPopup: (() -> Unit)? = null,
+    ) {
         val generation = ++lookupGeneration
-        lookup = ActiveLookup(line, text, start)
+        if (showPopup == null) {
+            pinnedLookup = true
+            if (app.prefs.pauseOnLookup) session.pause()
+            if (lookup?.lineIndex != line || lookup?.text != text) lookup = ActiveLookup(line, text, start)
+        }
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { app.lookup.lookup(text, start, maxLength) }
+                runCatching {
+                    if (maxLength == Int.MAX_VALUE) SubtitleLookup(app.lookup, text).at(start)
+                    else app.lookup.lookup(text, start, maxLength)
+                }
                     .onFailure { app.logError("lookup '$text' @$start", it) }
                     .getOrNull()
             }
-            if (generation == lookupGeneration) lookup = ActiveLookup(line, text, start, result)
+            if (generation != lookupGeneration) return@launch
+            // Leave playback and the current card alone if the tap found no word.
+            if (showPopup != null) {
+                if (session.lineIndex.value != line || result?.entries.isNullOrEmpty()) return@launch
+                showPopup()
+                pinnedLookup = true
+                if (app.prefs.pauseOnLookup) session.pause()
+            }
+            lookup = ActiveLookup(line, text, start, result ?: LookupResult(text, start, 0, emptyList()))
         }
     }
 
-    // every line always has a word defined: the first kanji (or next best) that has an entry
+    val saveAction = cardAction(app, session, lookup) {
+        pinnedLookup = true
+        lookupGeneration++
+    }
+    val vocabulary = rememberVocabulary(app)
+    val deck = vocabulary.dimmed
+    var words by remember { mutableStateOf<LineWords?>(null) }
     val lineIndex by session.lineIndex.collectAsState()
     val linesRead by session.linesRead.collectAsState()
     // a picture line's text arrives after the line does; this changes when it does
     val lineText = remember(primary, lineIndex, linesRead) { primary?.cues?.getOrNull(lineIndex)?.text }
-    LaunchedEffect(lineIndex, lineText, hasDictionaries) {
-        val cue = primary?.cues?.getOrNull(lineIndex)?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
-        if (lookup?.lineIndex == lineIndex && lookup?.text == cue.text) return@LaunchedEffect
-        val generation = ++lookupGeneration
-        val text = cue.text
-        val positions = DictionaryLookup.defaultLookupPositions(text)
-        lookup = ActiveLookup(lineIndex, text, positions.firstOrNull() ?: 0)
-        val found = withContext(Dispatchers.IO) {
-            var fallback: ActiveLookup? = null
-            for (position in positions.take(16)) {
-                val result = runCatching { app.lookup.lookup(text, position) }
-                    .onFailure { app.logError("auto lookup '$text' @$position", it) }
-                    .getOrNull() ?: continue
-                if (result.entries.isNotEmpty()) return@withContext ActiveLookup(lineIndex, text, position, result)
-                if (fallback == null) fallback = ActiveLookup(lineIndex, text, position, result)
-            }
-            fallback
-        }
-        // never leave the panel spinning: lines like ♪～ have nothing to look up
-        if (generation == lookupGeneration) {
-            lookup = found ?: ActiveLookup(lineIndex, text, 0, LookupResult(text, 0, 0, emptyList()))
-        }
+    val nextText = remember(primary, lineIndex, linesRead) { primary?.cues?.getOrNull(lineIndex + 1)?.text }
+    var ahead by remember(deck, installed, dictionarySetup == null, hasDictionaries) {
+        mutableStateOf<Pair<LineWords, ActiveLookup>?>(null)
     }
-
+    suspend fun prepare(index: Int, text: String) = withContext(Dispatchers.IO) {
+        val analyser = SubtitleLookup(app.lookup, text)
+        val split = analyser.split()
+        split to analyser.automatic(index, split, deck, vocabulary.colours, app::logError)
+    }
+    LaunchedEffect(lineIndex, lineText, hasDictionaries, dictionarySetup == null, installed, deck) {
+        val text = lineText
+        if (text.isNullOrEmpty()) {
+            lookupGeneration++
+            lookup = null
+            words = null
+            return@LaunchedEffect
+        }
+        val same = lookup?.lineIndex == lineIndex && lookup?.text == text
+        if (!same) {
+            pinnedLookup = false
+            lookup = ActiveLookup(lineIndex, text, 0)
+        }
+        val index = lineIndex
+        if (!pinnedLookup) {
+            val generation = ++lookupGeneration
+            val (split, found) = ahead?.takeIf { it.second.lineIndex == index && it.first.text == text }
+                ?: prepare(index, text)
+            words = split
+            if (generation == lookupGeneration && !pinnedLookup) lookup = found
+        } else if (words?.text != text) {
+            words = withContext(Dispatchers.IO) { SubtitleLookup(app.lookup, text).split() }
+        }
+        // Prepare both the spans and the card so the next line appears coloured immediately.
+        val next = nextText?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        ahead = prepare(index + 1, next)
+    }
 
     // covered until the picture, the subtitles and the line's lookup are all in, then played
     val pictureUp by session.pictureUp.collectAsState()
@@ -616,17 +666,25 @@ fun PlayerScreen(
                         { onTapVideo ->
                             val shownLookup = lookup.takeIf { popupOpen }
                             LineOverVideo(
+                                app = app,
+                                words = words,
+                                vocabulary = vocabulary,
                                 session = session,
                                 textSize = app.prefs.subtitleSize,
                                 peekOff = app.prefs.peekLanguage == null,
                                 peeking = peeking,
                                 onHold = onHold,
                                 lookup = shownLookup,
+                                saveAction = saveAction,
                                 hasDictionaries = hasDictionaries,
                                 dictionarySetup = dictionarySetup,
-                                entryAction = shownLookup?.let { cardAction(app, session, it) },
-                                onLookup = { line, text, start -> openPopup(); startLookup(line, text, start) },
-                                onSelect = { line, text, start, end -> openPopup(); startLookup(line, text, start, end - start) },
+                                onLookup = { line, text, index ->
+                                    val start = words?.takeIf { it.text == text }?.wordAt(index)?.first ?: index
+                                    startLookup(line, text, start, showPopup = ::openPopup)
+                                },
+                                onSelect = { line, text, start, end ->
+                                    startLookup(line, text, start, end - start, ::openPopup)
+                                },
                                 onTapVideo = onTapVideo,
                                 bottomClear = bottomClear,
                             )
@@ -643,10 +701,16 @@ fun PlayerScreen(
                     app = app,
                     session = session,
                     status = subtitleStatus,
+                    words = words?.takeIf { it.text == lineText },
+                    vocabulary = vocabulary,
                     lookup = lookup,
+                    saveAction = saveAction,
                     hasDictionaries = hasDictionaries,
                     dictionarySetup = dictionarySetup,
-                    onLookup = { line, text, start -> startLookup(line, text, start) },
+                    onLookup = { line, text, start ->
+                        val range = words?.takeIf { it.text == text }?.wordAt(start)
+                        startLookup(line, text, range?.first ?: start)
+                    },
                     onSelect = { line, text, start, end -> startLookup(line, text, start, end - start) },
                     modifier = modifier,
                 )
@@ -1274,6 +1338,9 @@ private fun Modifier.videoPill() =
  */
 @Composable
 private fun BoxScope.LineOverVideo(
+    app: App,
+    words: LineWords?,
+    vocabulary: PhoneVocabulary,
     session: PlayerSession,
     textSize: Float,
     /** No peek language is set, so no translation was picked. */
@@ -1281,9 +1348,9 @@ private fun BoxScope.LineOverVideo(
     peeking: Boolean,
     onHold: (Boolean) -> Unit,
     lookup: ActiveLookup?,
+    saveAction: @Composable (TermEntry, Boolean, Boolean) -> Unit,
     hasDictionaries: Boolean,
     dictionarySetup: String?,
-    entryAction: (@Composable (TermEntry) -> Unit)?,
     onLookup: (Int, String, Int) -> Unit,
     onSelect: (Int, String, Int, Int) -> Unit,
     onTapVideo: () -> Unit,
@@ -1313,13 +1380,14 @@ private fun BoxScope.LineOverVideo(
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shadowElevation = 8.dp,
-                modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth().weight(1f, fill = false).heightIn(max = 360.dp),
+                modifier = Modifier.weight(1f, fill = false).sizeIn(maxWidth = 460.dp, maxHeight = 360.dp),
             ) {
-                DictionaryPanel(
-                    lookup = lookup,
-                    hasDictionaries = hasDictionaries,
-                    setupStatus = dictionarySetup,
-                    entryAction = entryAction,
+                PhoneLookup(
+                    app, lookup, words?.takeIf { it.text == lookup.text }, vocabulary, hasDictionaries, dictionarySetup,
+                    translation = cue?.let { secondary?.translationFor(it.start, it.end) },
+                    modifier = Modifier.animateContentSize(alignment = Alignment.BottomCenter),
+                    overVideo = true,
+                    action = saveAction,
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -1341,7 +1409,8 @@ private fun BoxScope.LineOverVideo(
                         }
                     }
                     .pointerInput(onHold) { detectTapGestures(onLongPress = { onHold(true) }, onTap = { tapVideo() }) }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .heightIn(min = with(LocalDensity.current) { textSize.sp.toDp() * 1.3f }),
                 contentAlignment = Alignment.Center,
             ) {
                 val highlight = lookup?.takeIf { it.lineIndex == lineIndex && it.result != null && it.result.matchLength > 0 }
@@ -1352,6 +1421,7 @@ private fun BoxScope.LineOverVideo(
                 TappableText(
                     text = cue.text,
                     highlight = highlight,
+                    wordStyles = phoneSpans(words?.takeIf { it.text == cue.text }, vocabulary, lineActive, overVideo = true),
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = textSize.sp,
                         lineHeight = 1.3.em,
@@ -1359,6 +1429,7 @@ private fun BoxScope.LineOverVideo(
                         color = Color.White,
                         shadow = shadow,
                     ),
+                    snapSpaces = false,
                     onTap = { onLookup(lineIndex, cue.text, it) },
                     onHold = onHold,
                     onSelect = { start, end -> onSelect(lineIndex, cue.text, start, end) },
@@ -1397,7 +1468,10 @@ private fun StudyPanel(
     app: App,
     session: PlayerSession,
     status: String?,
+    words: LineWords?,
+    vocabulary: PhoneVocabulary,
     lookup: ActiveLookup?,
+    saveAction: @Composable (TermEntry, Boolean, Boolean) -> Unit,
     hasDictionaries: Boolean,
     dictionarySetup: String?,
     onLookup: (Int, String, Int) -> Unit,
@@ -1497,6 +1571,8 @@ private fun StudyPanel(
             Column(Modifier.fillMaxSize()) {
                 CurrentLine(
                     track = primary,
+                    words = words,
+                    vocabulary = vocabulary,
                     secondary = secondary,
                     lineIndex = lineIndex,
                     lineActive = lineActive,
@@ -1513,23 +1589,13 @@ private fun StudyPanel(
                     modifier = Modifier.fillMaxWidth().heightIn(max = maxLineHeight),
                 )
                 HorizontalDivider()
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (lookup != null) {
-                        DictionaryPanel(
-                            lookup = lookup,
-                            hasDictionaries = hasDictionaries,
-                            setupStatus = dictionarySetup,
-                            entryAction = cardAction(app, session, lookup),
-                        )
-                    } else if (dictionarySetup != null) {
-                        Text(
-                            dictionarySetup,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        )
-                    }
-                }
+                val cue = primary?.cues?.getOrNull(lineIndex)
+                PhoneLookup(
+                    app, lookup, words, vocabulary, hasDictionaries, dictionarySetup,
+                    translation = cue?.let { secondary?.translationFor(it.start, it.end) },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    action = saveAction,
+                )
             }
 
             // the stop-at-end notice, or what adding a card is doing; the last one stays while it fades
@@ -1564,6 +1630,8 @@ private fun StudyPanel(
 
 @Composable
 private fun CurrentLine(
+    words: LineWords?,
+    vocabulary: PhoneVocabulary,
     track: SubtitleTrack?,
     secondary: SubtitleTrack?,
     lineIndex: Int,
@@ -1603,20 +1671,23 @@ private fun CurrentLine(
             label = "line",
         ) { index ->
             val cue = remember(track, index, linesRead) { track.cues.getOrNull(index) }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+            val lineHeight = with(LocalDensity.current) { textSize.sp.toDp() * 1.35f }
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).heightIn(min = lineHeight),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (cue == null) {
                     Text("…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     return@Box
                 }
                 val highlight = lookup?.takeIf { it.lineIndex == index && it.result != null && it.result.matchLength > 0 }
                     ?.let { it.start until it.start + it.result!!.matchLength }
-                // compact, but long lines shrink rather than grow past the panel's cap. The Japanese
-                // and its English are both laid out all the time, one over the other, so the line
-                // gets room for whichever is bigger and holding to peek only fades between them.
+                // Keep the subtitle laid out during a peek so the touch target stays in place.
                 val japaneseAlpha by animateFloatAsState(if (peeking) 0f else 1f, label = "japaneseAlpha")
                 TappableText(
                     text = cue.text,
                     highlight = highlight,
+                    wordStyles = phoneSpans(words?.takeIf { it.text == cue.text }, vocabulary, lineActive),
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = textSize.sp,
                         lineHeight = 1.35.em,
@@ -1634,19 +1705,14 @@ private fun CurrentLine(
                     onTapOutside = onTapOutside,
                     modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = japaneseAlpha },
                 )
-                val translation = secondary?.let { it.translationFor(cue.start, cue.end) }
-                // with no translation to show, saying so only while peeking
-                val english = translation ?: (if (secondary == null) {
-                    if (peekOff) {
-                        PEEK_OFF
-                    } else {
-                        "No subtitles in your peek language. Pick a translation track under ⚙ (while paused)."
+                // A hidden translation can wrap even when the subtitle fits on one line.
+                if (peeking || japaneseAlpha < 1f) {
+                    val translation = secondary?.translationFor(cue.start, cue.end)
+                    val english = translation ?: when {
+                        secondary != null -> "Nothing here in your peek language."
+                        peekOff -> PEEK_OFF
+                        else -> "No subtitles in your peek language. Pick a translation track under ⚙ (while paused)."
                     }
-                } else {
-                    "Nothing here in your peek language."
-                }).takeIf { peeking }
-                if (english != null) {
-                    val englishAlpha by animateFloatAsState(if (peeking) 1f else 0f, label = "englishAlpha")
                     BasicText(
                         english,
                         style = MaterialTheme.typography.bodyLarge.copy(
@@ -1659,7 +1725,7 @@ private fun CurrentLine(
                             lineHeight = 1.3.em,
                         ),
                         autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 20.sp, stepSize = 1.sp),
-                        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = englishAlpha },
+                        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = 1f - japaneseAlpha },
                     )
                 }
             }
@@ -1715,21 +1781,25 @@ private fun PlayerOptions(session: PlayerSession, onDismiss: () -> Unit) {
     }
 }
 
-/** With Anki on, a button on each of [lookup]'s entries that makes a card of it. */
-private fun cardAction(app: App, session: PlayerSession, lookup: ActiveLookup): (@Composable (TermEntry) -> Unit)? =
-    if (app.prefs.ankiEnabled) {
-        { entry ->
-            val word = minedWord(session, lookup, entry)
-            CardButton(
-                added = word != null && app.anki.isAdded(word),
-                enabled = word != null,
-                onAdd = { word?.let { addCard(app, session, it) } },
-                onRemove = { word?.let(app.anki::remove) },
-                size = 26.dp,
-                modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
-            )
+/** The same save action in the study panel and over the video. */
+private fun cardAction(
+    app: App,
+    session: PlayerSession,
+    lookup: ActiveLookup?,
+    pinLookup: () -> Unit,
+): @Composable (TermEntry, Boolean, Boolean) -> Unit = action@{ entry, simple, inDeck ->
+    if (lookup == null || !app.prefs.ankiEnabled) return@action
+    val word = minedWord(session, lookup, entry) ?: return@action
+    val added = app.anki.isAdded(word)
+    key(word) {
+        SaveCardButton(simple, inDeck, added, app.anki.isPending(word)) {
+            if (app.anki.isPending(word)) return@SaveCardButton
+            pinLookup()
+            session.pause()
+            if (added) app.anki.remove(word) else addCard(app, session, word)
         }
-    } else null
+    }
+}
 
 /** The looked-up [entry] in its line, with the line's times in the video's clock. */
 private fun minedWord(session: PlayerSession, lookup: ActiveLookup, entry: TermEntry): MinedWord? {

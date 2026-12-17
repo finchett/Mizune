@@ -34,6 +34,24 @@ class ImportAndLookupTest {
     private fun database() = DictionaryDatabase { JdbcSql("jdbc:sqlite::memory:") }
 
     @Test
+    fun distinguishFrequencyListsFromPitchMetadata() {
+        val db = database()
+        val importer = YomitanImporter(db)
+        val pitch = zip(
+            "index.json" to """{"title":"Pitch","revision":"1","format":3}""",
+            "term_meta_bank_1.json" to """[["食べる","pitch",{"reading":"たべる","pitches":[{"position":2}]}]]""",
+        )
+        importer.import("pitch.zip", {}) { ByteArrayInputStream(pitch) }
+        assertTrue(db.frequencyDictionaryIds().isEmpty())
+        val info = importer.import("test.zip", {}) { ByteArrayInputStream(dictionary) }
+        db.setEnabled(info.id, false)
+        assertEquals(setOf(info.id), db.frequencyDictionaryIds())
+        assertTrue(DictionaryLookup(db).lookup("食べる", 0)!!.entries.isEmpty())
+        db.setEnabled(info.id, true)
+        assertEquals(120.0, PlainWords.frequencyRank(DictionaryLookup(db).lookup("食べる", 0)!!.entries.first()))
+    }
+
+    @Test
     fun importsAndDeinflects() {
         val db = database()
         val info = YomitanImporter(db).import("test.zip", {}) { ByteArrayInputStream(dictionary) }
@@ -45,6 +63,30 @@ class ImportAndLookupTest {
         assertEquals("食べる", result.entries.first().expression)
         assertEquals("食べさせられなかった".length, result.matchLength)
         assertTrue(result.entries.first().frequencies.isNotEmpty())
+    }
+
+    @Test
+    fun kanaConversionDoesNotSplitALoanword() {
+        val db = database()
+        val terms = zip(
+            "index.json" to """{"title":"Test","revision":"1","format":3}""",
+            "term_bank_1.json" to """[
+                ["その","その","adj-pn","",0,["that"],1,""],
+                ["その儀","そのぎ","n","",0,["that matter"],2,""],
+                ["ギター","ギター","n","",0,["guitar"],3,""],
+                ["おススメ","おススメ","n","",0,["recommendation"],4,""]
+            ]""",
+        )
+        YomitanImporter(db).import("test.zip", {}) { ByteArrayInputStream(terms) }
+        val lookup = DictionaryLookup(db)
+        val line = "そのギター"
+        val words = PlainWords.lineWords(line) { lookup.lookup(line, it) }
+        assertEquals(listOf("その", "ギター"), words.words.map { it.expression })
+        assertEquals(listOf(0..1, 2..4), words.ranges)
+        assertEquals("その", lookup.lookup("そのギー", 0)!!.entries.first().expression)
+        assertEquals("その儀", lookup.lookup(line, 0, 3)!!.entries.first().expression)
+        assertEquals("その儀", lookup.lookup("ソノギ", 0)!!.entries.first().expression)
+        assertEquals("おススメ", lookup.lookup("おススメメニュー", 0)!!.entries.first().expression)
     }
 
     @Test

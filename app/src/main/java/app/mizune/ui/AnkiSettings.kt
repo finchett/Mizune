@@ -53,8 +53,8 @@ fun AnkiSettings(app: App) {
 
     SettingRow(
         "Make Anki cards",
-        "Tap + on a word for a card with its line, audio and a screenshot. Cards go straight into " +
-            "AnkiDroid on this phone; it doesn't need to be open.",
+        "Tap Save or + to make a card with the line, audio and a screenshot. Cards go straight into " +
+            "AnkiDroid on this phone, even when AnkiDroid is closed.",
     ) {
         Switch(checked = enabled, onCheckedChange = {
             prefs.ankiEnabled = it
@@ -186,7 +186,7 @@ private fun seconds(value: Float) = value.toString().removeSuffix(".0") + " s"
 
 /** A setting chosen from a menu: the current value on a button that opens it. */
 @Composable
-private fun ChoiceRow(
+internal fun ChoiceRow(
     title: String,
     current: String?,
     options: List<String>,

@@ -87,6 +87,10 @@ class AnkiCards(
     private val queue = Mutex()
     private var clearJob: Job? = null
 
+    // Track each queued request separately. Desktop can intentionally add the same word again.
+    private val pending = mutableStateMapOf<Any, Pair<String, String>>()
+    fun isPending(word: MinedWord) = word.key in pending.values
+
     fun isAdded(word: MinedWord) = word.key in notes
 
     /** Adds a card of [word]; [anyway] even if Anki has it already. */
@@ -98,8 +102,11 @@ class AnkiCards(
             val missing = added.missing.joinToString(" or ").ifEmpty { null }
             "Added ${word.entry.expression} to Anki" + (missing?.let { " (no $it)" } ?: "")
         } catch (e: CardWriter.Duplicate) {
-            e.noteId?.let { notes[word.key] = it }
-            if (asksAboutDuplicates) _duplicate.value = Duplicate(word, media)
+            // A rejected save on Android must never turn into an undo of an existing note.
+            if (asksAboutDuplicates) {
+                e.noteId?.let { notes[word.key] = it }
+                _duplicate.value = Duplicate(word, media)
+            }
             throw e
         }
     }
@@ -121,6 +128,8 @@ class AnkiCards(
 
     /** Runs [work] after any earlier request, showing [working] meanwhile and then how it went. */
     private fun run(word: MinedWord, working: String, work: () -> String) {
+        val request = Any()
+        pending[request] = word.key
         scope.launch {
             queue.withLock {
                 clearJob?.cancel()
@@ -138,7 +147,7 @@ class AnkiCards(
                     _status.value = null
                 }
             }
-        }
+        }.invokeOnCompletion { pending.remove(request) }
     }
 
     /** [work], and if Anki isn't running, again once [startAnki] has started it and it answers. */

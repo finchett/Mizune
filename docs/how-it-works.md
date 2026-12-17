@@ -7,15 +7,49 @@
 - JMdict is bundled and installs on first launch. Jitendex, JPDB frequency and JMnedict are
   offered during setup and downloaded from where their makers publish them. Everything is stored
   in SQLite and searched on the device.
-- A lookup takes the longest match at the point you touched and undoes the conjugation:
-  食べさせられなかった → 食べる, with the steps shown in the entry.
-- Each new line is looked up automatically. That's the first word with kanji, skipping speaker
-  names and bracketed readings, trying the next one until something is found.
+- A lookup starts with the longest dictionary match and undoes conjugations such as
+  食べさせられなかった → 食べる. Kuromoji checks ambiguous kana boundaries
+  in context so that これがいい splits into これ, が and いい. Dragging across text
+  lets you look up a different span.
+- Mizune looks up a word on each new line, skipping speaker names and bracketed readings.
+  The most common 10,000 words and words without a rank keep the usual text
+  colour. Words ranked 10,001 to 30,000 appear in soft blue and rarer words in purple.
+  Change rank limits and colours in Settings › Playback on desktop or Settings › Word
+  highlighting on Android. Select a colour to choose a preset, enter a hex code or restore
+  the theme default. If no frequency list is active, Android offers to enable an installed
+  list or download JPDB under **Word highlighting**.
+- On Android, swipe up on the meaning in the panel for the full dictionary. Swipe down from the top
+  of an entry to return to simple lookup. Mizune remembers the panel setting. In Settings › Word lookup,
+  choose simple lookup or the full dictionary separately for the panel and the fullscreen popup.
+  Tap the icons beside the word to see the frequency rank and matching deck names.
+  With Anki enabled, choose **Decks to check** under **Word highlighting**.
+- On desktop, turn on **Highlight words with Anki** in Settings › Playback to choose which decks to
+  check. Mizune includes subdecks and follows the deck for new cards until you choose your
+  own list. Changing the list leaves the destination for new cards alone.
+- **Mature cards only** is on by default. Mizune dims a word to 60% opacity when a card
+  in a selected deck has a review interval of at least 21 days. Turn the setting off to
+  dim every word in the selected decks.
+- When a video opens, Mizune reads the field mapped to Word for each note type. For note
+  types without a saved mapping, Mizune recognises fields such as Word and Expression.
+  It matches dictionary forms, so 食べた counts as 食べる. Adding or removing a card
+  refreshes the colours and keeps the current word selected.
+- In Simple lookup, the most common words have a filled star with five short rays.
+  As words get less frequent, the star loses its rays, then becomes half-filled
+  and finally an outline.
+  On desktop, hover over a star to see the frequency rank.
+- In Simple lookup, stacked cards mean the word is already in a selected Anki deck, even
+  if you haven't studied the word yet. Hover over the cards to see which selected decks
+  or subdecks contain the word. **Make Card** creates a card for the current sentence.
+  The **Mature cards only** setting affects subtitle colours and automatic selection.
+- With both options on, automatic lookup prefers words that are still unknown, then the most
+  frequent ranked word. Ties favour words starting with kanji, then the first in the line.
+  On desktop, Mizune starts loading deck words in the library and keeps them in memory between videos.
+  If Anki is unavailable, Mizune retries in the background and keeps using the last list
+  for the selected decks until Anki responds.
 
 ## Anki cards
 
-Off by default. Turn it on under Settings › Anki or during setup. Tap or click the round **+** on
-a dictionary entry (or press **a** on desktop) and the word goes to Anki with:
+Off by default. Turn it on under Settings › Anki or during setup. On Android, tap **Save** or the **+** beside a dictionary entry. On desktop, click the save button or press **a**. Mizune sends the word to Anki with:
 
 - the line, with the word in bold, and the peek-language line as its translation
 - the word, its reading as Anki furigana, pitch accent graphs, and a short definition ("first
@@ -24,7 +58,7 @@ a dictionary entry (or press **a** on desktop) and the word goes to Anki with:
 - the line as an animated AVIF at 360 px, or a still of the frame on screen
 - the episode and time
 
-The **+** then becomes a **−**, which removes the card. A card whose first field is already in
+On Android, tap the tick to undo. On desktop, the **−** removes the card. A card whose first field is already in
 the deck is refused before anything is cut.
 
 - **Desktop** adds cards through [AnkiConnect](https://ankiweb.net/shared/info/2055492159), so

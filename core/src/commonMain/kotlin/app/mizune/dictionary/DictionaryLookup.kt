@@ -50,7 +50,12 @@ class DictionaryLookup(private val database: DictionaryDatabase) {
         // candidates for every prefix length, longest first
         val candidatesByLength = (window.length downTo 1).associateWith { length ->
             val source = window.substring(0, length)
-            val variants = linkedSetOf(source, katakanaToHiragana(source))
+            // Folding そのギ to そのぎ finds その儀 and steals the first kana of ギター.
+            // Keep literal matches and allow folding up to the end of a selection.
+            val cutsLoanword = length < window.length && window[length].isKatakana() &&
+                source.last().isKatakana() && source.any { it in 'ぁ'..'ゖ' }
+            val variants = linkedSetOf(source)
+            if (!cutsLoanword) variants.add(katakanaToHiragana(source))
             variants.flatMap { Deinflector.deinflect(it) }
         }
         val keys = candidatesByLength.values.flatten().mapTo(hashSetOf()) { it.term }
@@ -119,6 +124,8 @@ class DictionaryLookup(private val database: DictionaryDatabase) {
 
         return LookupResult(text, start, entries.first().sourceLength, entries)
     }
+
+    private fun Char.isKatakana() = this in 'ァ'..'ヶ' || this == 'ー'
 
     private fun scanWindow(text: String, start: Int, maxLength: Int): String {
         val end = minOf(text.length, start + maxLength)

@@ -2,6 +2,7 @@
 
 package app.mizune.desktop
 
+import app.mizune.ui.SubtitleLookup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.animation.core.Animatable
@@ -45,6 +46,7 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.snapshotFlow
@@ -131,7 +133,6 @@ import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.LookupResult
 import app.mizune.dictionary.LineWords
-import app.mizune.dictionary.PlainWords
 import app.mizune.dictionary.TermEntry
 import app.mizune.library.formatTime
 import app.mizune.subs.SubtitleTrack
@@ -193,12 +194,13 @@ class PlayerKeys {
 class Notice(val text: String)
 
 @Composable
-fun PlayerScreen(
+internal fun PlayerScreen(
     app: DesktopApp,
     session: PlayerSession,
     keys: PlayerKeys,
     onBack: () -> Unit,
     onOpenVideo: (File) -> Unit,
+    deckWords: DeckWords? = rememberDeckWords(app, session),
 ) {
     val settings = app.settings
     val scope = rememberCoroutineScope()
@@ -247,50 +249,76 @@ fun PlayerScreen(
     // each lookup gets a generation so a slow automatic lookup can't overwrite a newer one
     var generation by remember { mutableIntStateOf(0) }
 
-    // with simple lookup, each line split into its words, so a word's meaning isn't picked by English
-    // the line's other words say. Split as the line's word is looked up, so it's there with it
-    val splitLines = remember { mutableStateMapOf<String, LineWords>() }
-    /** [text] split, if simple lookup is on; for the IO thread. */
-    fun split(text: String): LineWords? = if (!settings.simpleLookup) null else splitLines[text] ?: lineWords(app, text)
+    val deck = deckWords?.highlighted
+    val frequency = settings.frequencyColours
+    // Reuse the same dictionary boundaries for automatic lookup, colour, hover and simple entries.
+    val splitLines = remember(setupStatus) { mutableStateMapOf<String, LineWords>() }
+    fun split(text: String): LineWords? {
+        if (!settings.simpleLookup && !frequency && deck == null) return null
+        return splitLines[text] ?: lineWords(app, text)
+    }
     fun keep(words: LineWords?) {
         if (words == null) return
         if (splitLines.size > SPLIT_LINES_KEPT) splitLines.clear()
         splitLines[words.text] = words
     }
 
+    val styles = remember(setupStatus, deckWords, frequency, settings.frequencyPalette) {
+        SubtitleWords(splitLines, deck, settings.frequencyPalette, frequency, deckWords?.all, deckWords?.namesFor, ::keep)
+    }
+
     // the line a transcript click is taking the video to: a seek lands just before a line, on the
     // one before it, so until it gets there the lines it passes aren't looked up
     var jumpingTo by remember { mutableIntStateOf(-1) }
+    var jumpJob by remember { mutableStateOf<Job?>(null) }
     // plays from a line clicked in the transcript, with the word clicked on looked up first, so it's
     // what the card shows; clicked on nothing to look up, as punctuation, the line's word as usual
-    fun playFrom(line: Int, text: String, start: Int?) {
+    fun playFrom(line: Int, text: String, index: Int?) {
+        jumpJob?.cancel()
         val mine = ++generation
         jumpingTo = line
-        scope.launch {
-            if (start != null) {
+        jumpJob = scope.launch {
+            if (index != null) {
                 val (clicked, words) = withContext(Dispatchers.IO) {
-                    runCatching { app.lookup.lookup(text, start) }
+                    // A click can arrive before the transcript has finished colouring this row.
+                    val words = split(text)
+                    val start = words?.wordAt(index)?.first ?: index
+                    runCatching { SubtitleLookup(app.lookup, text).at(start) }
                         .onFailure { app.logError("lookup '$text' @$start", it) }
-                        .getOrNull()?.takeIf { it.entries.isNotEmpty() }?.let { ActiveLookup(line, text, start, it) } to split(text)
+                        .getOrNull()?.takeIf { it.entries.isNotEmpty() }?.let { ActiveLookup(line, text, start, it) } to words
                 }
                 keep(words)
                 if (mine == generation && clicked != null) lookup = clicked
             }
             // as the line buttons do, it stops at the line's end if every line stops
             session.playLine(line, stopAtEnd = settings.autoPause)
-            // there, or if it never gets there, soon after
-            withTimeoutOrNull(JUMP_WAIT_MS) { session.lineIndex.first { it == line } }
-            if (mine == generation) jumpingTo = -1
+            // mpv reports the exact seek target before the first decoded frame, which
+            // can fall in the previous cue. Wait for playback to advance into this cue.
+            val track = session.primary.value
+            val cue = track?.cues?.getOrNull(line)
+            if (cue != null) withTimeoutOrNull(JUMP_WAIT_MS) {
+                session.position.first { position ->
+                    val offset = session.offset.value
+                    position > cue.start + offset && track.indexAt(position - offset) == line
+                }
+                session.lineIndex.first { it == line }
+            }
+            jumpingTo = -1
         }
     }
-    fun startLookup(line: Int, text: String, start: Int, maxLength: Int = Int.MAX_VALUE) {
+    fun startLookup(line: Int, text: String, index: Int, maxLength: Int = Int.MAX_VALUE) {
+        // A click anywhere in a dimmed word uses the marked span. A drag selects its own range.
+        val start = if (maxLength == Int.MAX_VALUE) styles.dimmedWord(text, index)?.start ?: index else index
         if (settings.pauseOnLookup) session.pause()
         val mine = ++generation
         // within a line the last result stays up until the next arrives, so nothing blinks out between them
         if (lookup?.lineIndex != line || lookup?.text != text) lookup = ActiveLookup(line, text, start)
         scope.launch {
             val (result, words) = withContext(Dispatchers.IO) {
-                runCatching { app.lookup.lookup(text, start, maxLength) }
+                runCatching {
+                    if (maxLength == Int.MAX_VALUE) SubtitleLookup(app.lookup, text).at(start)
+                    else app.lookup.lookup(text, start, maxLength)
+                }
                     .onFailure { app.logError("lookup '$text' @$start", it) }
                     .getOrNull() to split(text)
             }
@@ -300,7 +328,11 @@ fun PlayerScreen(
         }
     }
 
-    // every line has a word defined: the first kanji (or next best) that has an entry
+    fun automatic(index: Int, text: String): Pair<ActiveLookup, LineWords?> {
+        val words = split(text)
+        return autoLookup(app, index, text, words, deck, frequency) to words
+    }
+
     val lineIndex by session.lineIndex.collectAsState()
     // goes up when a word looked up in another line is put away, to look the line playing up again
     var relook by remember { mutableIntStateOf(0) }
@@ -309,28 +341,33 @@ fun PlayerScreen(
     val lineText = remember(primary, lineIndex, linesRead) { primary?.cues?.getOrNull(lineIndex)?.text }
     // with simple lookup, the next line's word looked up ahead, so the transcript has its entry
     // ready and when the video gets there it's shown at once, without waiting on the dictionary
-    var ahead by remember { mutableStateOf<ActiveLookup?>(null) }
-    LaunchedEffect(lineIndex, lineText, hasDictionaries, relook, jumpingTo) {
+    // If the deck arrives late, reconsider only a pick made before it arrived. A click wins.
+    var awaitingDeck by remember { mutableIntStateOf(-1) }
+    var ahead by remember(styles) { mutableStateOf<ActiveLookup?>(null) }
+    LaunchedEffect(lineIndex, lineText, hasDictionaries, relook, jumpingTo, styles, settings.simpleLookup) {
         if (jumpingTo >= 0 && lineIndex != jumpingTo) return@LaunchedEffect
         val cue = primary?.cues?.getOrNull(lineIndex)?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
         val nothing = lookup?.result?.entries?.isEmpty() == true
-        if (lookup?.lineIndex != lineIndex || lookup?.text != cue.text || nothing) {
+        val deckReady = deck != null && awaitingDeck == generation
+        if (lookup?.lineIndex != lineIndex || lookup?.text != cue.text || lookup?.result == null || nothing || deckReady) {
             val mine = ++generation
+            awaitingDeck = if (deck == null) mine else -1
             val text = cue.text
             val early = ahead?.takeIf { it.lineIndex == lineIndex && it.text == text }
             if (early != null) {
                 lookup = early
             } else {
-                lookup = ActiveLookup(lineIndex, text, DictionaryLookup.defaultLookupPositions(text).firstOrNull() ?: 0)
-                val (found, words) = withContext(Dispatchers.IO) { autoLookup(app, lineIndex, text) to split(text) }
+                if (!deckReady) lookup = ActiveLookup(lineIndex, text, DictionaryLookup.defaultLookupPositions(text).firstOrNull() ?: 0)
+                val (found, words) = withContext(Dispatchers.IO) { automatic(lineIndex, text) }
                 keep(words)
                 if (mine == generation) lookup = found
             }
         }
+        if (splitLines[cue.text] == null) keep(withContext(Dispatchers.IO) { split(cue.text) })
         if (!settings.simpleLookup) return@LaunchedEffect
         val next = primary?.cues?.getOrNull(lineIndex + 1)?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
         if (ahead?.let { it.lineIndex == lineIndex + 1 && it.text == next.text } == true) return@LaunchedEffect
-        val (found, words) = withContext(Dispatchers.IO) { autoLookup(app, lineIndex + 1, next.text) to split(next.text) }
+        val (found, words) = withContext(Dispatchers.IO) { automatic(lineIndex + 1, next.text) }
         keep(words)
         ahead = found
     }
@@ -366,8 +403,20 @@ fun PlayerScreen(
         )
     }
 
+    // Saving or undoing commits the current pick, even if the first deck read is still pending.
+    fun keepCurrentLookup() {
+        awaitingDeck = -1
+        generation++
+    }
+
+    fun removeCard(word: MinedWord) {
+        keepCurrentLookup()
+        app.anki.remove(word)
+    }
+
     fun addCard(entry: TermEntry) {
         val word = minedWord(entry) ?: return
+        keepCurrentLookup()
         // the frame on screen, if it's from this line; otherwise one from the middle of it
         val position = session.position.value
         val frameAt = if (position in word.start..word.end) position else (word.start + word.end) / 2
@@ -408,7 +457,7 @@ fun PlayerScreen(
                 added = word != null && app.anki.isAdded(word),
                 enabled = word != null,
                 onAdd = { addCard(entry) },
-                onRemove = { word?.let(app.anki::remove) },
+                onRemove = { word?.let(::removeCard) },
                 modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
             ) }
         }
@@ -417,15 +466,16 @@ fun PlayerScreen(
 
     // simple lookup: Save word for the entry shown, and the line's translation to pick its meaning by
     val simple = settings.simpleLookup
-    val saveButton: (@Composable (TermEntry) -> Unit)? = if (settings.ankiEnabled) {
-        { entry ->
+    val saveButton: (@Composable (TermEntry, Boolean) -> Unit)? = if (settings.ankiEnabled) {
+        { entry, inDeck ->
             val word = minedWord(entry)
             key(entry.expression, entry.reading) { SaveWordButton(
                 added = word != null && app.anki.isAdded(word),
                 enabled = word != null,
+                inDeck = inDeck,
                 key = settings.keyMap.label(PlayerAction.AddCard),
                 onAdd = { addCard(entry) },
-                onRemove = { word?.let(app.anki::remove) },
+                onRemove = { word?.let(::removeCard) },
             ) }
         }
     } else null
@@ -482,6 +532,7 @@ fun PlayerScreen(
     val shape = if (rounded) RoundedCornerShape(corners.cardRadius) else RectangleShape
     val gap = if (rounded) corners.cardGap else 0.dp
 
+    CompositionLocalProvider(LocalSubtitleWords provides styles) {
     Box(Modifier.fillMaxSize()) {
     BoxWithConstraints(Modifier.fillMaxSize().background(gutter).padding(gap)) {
         val totalWidth = maxWidth
@@ -604,6 +655,7 @@ fun PlayerScreen(
         )
     }
     LoadingCover(loading)
+    }
     }
 }
 
@@ -1328,20 +1380,15 @@ internal fun <T> ColumnScope.FoldedChoices(
     MenuFoldBody(open) { rest.forEach { row(it) } }
 }
 
-/** Shown on a held line when no peek language is set (a track can still be picked under ⚙). */
-/**
- * Line [lineIndex]'s word, as the panel looks one up for each line: the first place in [text] the
- * dictionaries have an entry for. Blocking: call it off the UI thread. Never nothing, as lines
- * like ♪～ have nothing to look up and the panel mustn't wait on them.
- */
-internal fun autoLookup(app: DesktopApp, lineIndex: Int, text: String): ActiveLookup {
-    val pick = PlainWords.pick(text) { position ->
-        runCatching { app.lookup.lookup(text, position) }
-            .onFailure { app.logError("auto lookup '$text' @$position", it) }
-            .getOrNull()
-    }
-    return ActiveLookup(lineIndex, text, pick.start, pick.result ?: LookupResult(text, 0, 0, emptyList()))
-}
+/** Blocking. Keep the original lookup as a fallback for names and lines without study words. */
+internal fun autoLookup(
+    app: DesktopApp,
+    lineIndex: Int,
+    text: String,
+    words: LineWords? = lineWords(app, text),
+    deck: Set<String>? = null,
+    frequency: Boolean = true,
+): ActiveLookup = SubtitleLookup(app.lookup, text).automatic(lineIndex, words, deck, frequency, app::logError)
 
 /** How many split lines are kept before starting again: an episode's worth. */
 private const val SPLIT_LINES_KEPT = 1_000
@@ -1393,6 +1440,7 @@ private fun CurrentLine(
             val japaneseAlpha by animateFloatAsState(if (peeking) 0f else 1f, label = "japaneseAlpha")
             TappableText(
                 text = cue.text,
+                wordStyles = subtitleStyles(cue.text, alpha = if (lineActive) 1f else 0.75f),
                 highlight = highlight,
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontSize = textSize.sp,
@@ -1461,7 +1509,7 @@ private fun lineStop(app: DesktopApp, session: PlayerSession): LineStop {
     }
 }
 
-/** Under the panel: the line buttons and the stop-at-end button, and at the end the switch to the full lookup. */
+/** Line controls on the left, the lookup switch on the right. */
 @Composable
 private fun PanelFooter(app: DesktopApp, session: PlayerSession) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1775,6 +1823,8 @@ private fun BoxScope.LineOverVideo(
                     val hoverAlpha by animateFloatAsState(if (hovered != null) 1f else 0f, tween(HOVER_FADE_MS), label = "pinnedHover")
                     TappableText(
                         text = cue.text,
+                        wordStyles = subtitleStyles(cue.text, overVideo = true),
+                        highlightColor = Color.White.copy(alpha = 0.18f),
                         highlight = highlight,
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontSize = textSize.sp,

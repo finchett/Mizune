@@ -342,7 +342,7 @@ private fun ColumnScope.AnkiStep(app: App) {
     Headline("Make flashcards with Anki")
     Spacer(Modifier.height(10.dp))
     Body(
-        "Look up a word, tap +, and it becomes an Anki card with the sentence, its audio and a " +
+        "Look up a word and tap Save or + to make an Anki card with the sentence, its audio and a " +
             "still from the scene.",
     )
     Spacer(Modifier.height(22.dp))

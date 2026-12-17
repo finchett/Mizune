@@ -1,5 +1,6 @@
 package app.mizune
 
+import app.mizune.ui.FrequencyPalette
 import android.content.Context
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.edit
@@ -118,6 +119,43 @@ class Prefs(context: Context) {
     var updatesInHeader: Boolean
         get() = prefs.getBoolean("updates_in_header", true)
         set(value) = prefs.edit { putBoolean("updates_in_header", value) }
+
+    var frequencyColours: Boolean
+        get() = prefs.getBoolean("frequency_colours", true)
+        set(value) = prefs.edit { putBoolean("frequency_colours", value) }
+
+    internal var frequencyPalette: FrequencyPalette
+        get() = FrequencyPalette(
+            FrequencyPalette.choices.mapIndexed { i, choices ->
+                prefs.getInt("frequency_limit_$i", 0).takeIf { it in choices } ?: FrequencyPalette.defaults[i]
+            },
+            List(4) { prefs.getInt("frequency_rgb_$it", -1).takeIf { rgb -> rgb in 0..0xFFFFFF } },
+        )
+        set(value) = prefs.edit {
+            value.thresholds.forEachIndexed { i, rank -> putInt("frequency_limit_$i", rank) }
+            value.overrides.forEachIndexed { i, rgb -> putInt("frequency_rgb_$i", rgb ?: -1) }
+        }
+
+    var highlightWithAnki: Boolean
+        get() = prefs.getBoolean("highlight_anki", true)
+        set(value) = prefs.edit { putBoolean("highlight_anki", value) }
+
+    var matureOnly: Boolean
+        get() = prefs.getBoolean("mature_only", true)
+        set(value) = prefs.edit { putBoolean("mature_only", value) }
+
+    /** Null follows the destination when it changes. */
+    var checkedDecks: Set<String>?
+        get() = prefs.getStringSet("checked_decks", null)
+        set(value) = prefs.edit { putStringSet("checked_decks", value) }
+
+    var simpleLookup: Boolean
+        get() = prefs.getBoolean("simple_lookup", true)
+        set(value) = prefs.edit { putBoolean("simple_lookup", value) }
+
+    var simplePopupLookup: Boolean
+        get() = prefs.getBoolean("simple_popup_lookup", true)
+        set(value) = prefs.edit { putBoolean("simple_popup_lookup", value) }
 
     /** The study panel dragged off screen: the video takes it all, for just watching. */
     var panelHidden: Boolean

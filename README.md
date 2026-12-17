@@ -34,8 +34,9 @@ conjugation, so 食べさせられなかった finds 食べる and shows the ste
 frequencies and JMnedict, for names, download on first start. Jitendex, pitch accent and any
 other Yomitan dictionary can be added.
 
-On a computer, Simple lookup (Settings › Playback) shows a shorter entry instead: the meaning
-that fits the line, with the lines around it.
+Simple lookup shows the meaning that fits the line. On a computer, turn on Simple lookup
+in Settings › Playback. On Android, swipe up in the panel for the full dictionary and swipe down
+from the top to return. Choose the panel and fullscreen popup views separately in Settings › Word lookup.
 
 | | |
 |---|---|
@@ -52,7 +53,7 @@ or any of eighteen others.
 
 <img src="docs/screenshots/card.webp" width="360" align="right" alt="The Anki card for 見る: the sentence with its furigana, the meaning, the audio and a still">
 
-Press **a**, or tap **+** on Android, to add the word with its sentence, the line's audio, a
+Press **a**, or tap **Save** or **+** on Android, to add the word with its sentence, the line's audio, a
 short clip or a still, the reading as furigana and its pitch accent. The first card makes a deck
 and a note type called Mizune in Anki, so there's nothing to set up. Any other note type works
 too, with its fields matched by name.
@@ -176,6 +177,9 @@ The app shows these once, on first run.
 | Line | tap a word | look it up |
 | Line | drag across the text | look up the selection |
 | Line | hold | show the line in the peek language |
+| Lookup in the panel | swipe up | show the full dictionary |
+| Dictionary in the panel | swipe down from the top | return to simple lookup |
+| Save or + | tap | make a card, or tap the tick to undo |
 | Panel | swipe sideways | previous / next line |
 | Panel | tap | play / pause |
 | Panel | double-tap | stop at the end of every line, on or off |

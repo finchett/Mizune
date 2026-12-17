@@ -43,32 +43,35 @@ class ScreensTest {
     fun libraryListsFoldersAndEpisodesInNaturalOrder() {
         val dir = Files.createTempDirectory("mizune-library").toFile()
         val show = File(dir, "Lectures").apply { mkdirs() }
-        listOf("Lesson 1.mkv", "Lesson 2.mkv", "Lesson 10.mkv", "notes.txt").forEach { File(show, it).writeText("") }
-        // with a real video, Lesson 1 also gets a thumbnail
+        // One worker makes all the covers. Empty videos ahead of the season cover
+        // would each block that worker until mpv times out.
         val video = System.getenv("MIZUNE_TEST_VIDEO")?.let(::File)?.takeIf { it.isFile }
-        if (video != null) {
-            File(show, "Lesson 1.mkv").delete()
-            Files.createSymbolicLink(File(show, "Lesson 1.mkv").toPath(), video.absoluteFile.toPath())
+        fun episode(folder: File, name: String) {
+            val file = File(folder, name)
+            if (video != null) Files.createSymbolicLink(file.toPath(), video.absoluteFile.toPath())
+            else file.writeText("")
         }
+        listOf("Lesson 1.mkv", "Lesson 2.mkv", "Lesson 10.mkv").forEach { episode(show, it) }
+        File(show, "notes.txt").writeText("")
         // a show split into seasons takes its cover from the first season
         val season = File(dir, "Seasons/Season 1").apply { mkdirs() }
         File(dir, "Seasons/Season 2").mkdirs()
-        if (video != null) Files.createSymbolicLink(File(season, "Episode 1.mkv").toPath(), video.absoluteFile.toPath())
-        else File(season, "Episode 1.mkv").writeText("")
+        episode(season, "Episode 1.mkv")
         File(dir, "Other").mkdirs()
         // a release folder, named the way they come
         val release = File(dir, "[SomeSubs] Kumo-Ten! (2009) [BD 1080p x265 FLAC]").apply { mkdirs() }
         listOf("01 (1080p BD) [5E6F7A8B]", "02 (1080p BD) [1B2C3D4E]", "10v2 (1080p BD) [AA00BB11]").forEach {
-            File(release, "[SomeSubs] Kumo-Ten! - $it.mkv").writeText("")
+            episode(release, "[SomeSubs] Kumo-Ten! - $it.mkv")
         }
         val node = "app/mizune-test-screens"
         Preferences.userRoot().node(node).removeNode()
+        val ankiUrl = System.getenv("MIZUNE_TEST_ANKI")
         val settings = Settings(node).apply {
             updateLibraryRoot(dir.path)
-            updateAnkiUrl(System.getenv("MIZUNE_TEST_ANKI") ?: "http://127.0.0.1:9")
+            updateAnkiUrl(ankiUrl ?: "http://127.0.0.1:9")
         }
         val app = DesktopApp(File(dir, ".data").apply { mkdirs() }, File(dir, ".cache"), settings)
-        settings.savePosition(File(show, "Lesson 2.mkv").absolutePath, 600.0, 1400.0)
+        settings.savePosition(File(show, "Lesson 2.mkv").absolutePath, 60.0, 140.0)
         YomitanImporter(app.database).import("Test dictionary.zip", {}) { dictionaryZip().inputStream() }
         try {
             runDesktopComposeUiTest(width = 1100, height = 640) {
@@ -145,7 +148,6 @@ class ScreensTest {
                 pane = SettingsPane.Anki
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Make Anki cards").fetchSemanticsNodes().isNotEmpty() }
                 assertTrue(settings.ankiEnabled)
-                val ankiUrl = System.getenv("MIZUNE_TEST_ANKI")
                 settings.updateAnkiEnabled(true)
                 val expected = if (ankiUrl != null) "Fields" else "2055492159"
                 waitUntil(timeoutMillis = 10_000) {

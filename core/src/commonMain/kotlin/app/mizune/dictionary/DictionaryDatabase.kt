@@ -86,6 +86,10 @@ class DictionaryDatabase(connect: () -> Sql) {
             )
         }
 
+    /** A metadata count alone can mean a pitch dictionary with no word ranks. */
+    fun frequencyDictionaryIds(): Set<Long> =
+        sql.query("SELECT DISTINCT dict_id FROM term_meta WHERE mode = 'freq'") { it.long(0) }.toSet()
+
     fun setEnabled(id: Long, enabled: Boolean) {
         sql.execute("UPDATE dictionaries SET enabled = ? WHERE id = ?", if (enabled) 1 else 0, id)
     }
