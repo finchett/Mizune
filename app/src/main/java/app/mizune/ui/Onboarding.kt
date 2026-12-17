@@ -430,7 +430,7 @@ private fun ColumnScope.AnkiStep(app: App) {
     )
     if (enabled && collection != null && !installed) {
         Spacer(Modifier.height(10.dp))
-        TextButton(onClick = { context.open("https://play.google.com/store/apps/details?id=${AnkiDroid.PACKAGE}") }) {
+        TextButton(onClick = { context.getAnkiDroid() }) {
             Text("Get AnkiDroid ↗", style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -668,3 +668,7 @@ private fun Modifier.dashedBorder(color: Color): Modifier = drawBehind {
 private fun android.content.Context.open(url: String) {
     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
+
+
+internal fun android.content.Context.getAnkiDroid() =
+    open("https://play.google.com/store/apps/details?id=${AnkiDroid.PACKAGE}")

@@ -1298,7 +1298,7 @@ private fun VideoArea(
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
                 VideoButton(onBack, Modifier.align(Alignment.TopStart)) { CloseIcon(Color.White, diameter = 13.dp) }
-                VideoButton({ showOptions = true }, Modifier.align(Alignment.TopEnd)) { Cog(Color.White, diameter = 19.dp) }
+                VideoButton({ showOptions = true }, Modifier.align(Alignment.TopEnd)) { SettingsCog(Color.White, diameter = 19.dp) }
             }
         }
         if (showOptions) PlayerOptions(session, onDismiss = { showOptions = false })
@@ -1775,6 +1775,7 @@ private fun PlayerOptions(session: PlayerSession, onDismiss: () -> Unit) {
                 landscapeLock = landscapeLock,
                 onLandscapeLock = session::setLandscapeLock,
                 onDone = onDismiss,
+                warning = { LocalAnkiWarning.current?.let { AnkiBanner(it) } },
             )
         }
     }

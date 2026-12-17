@@ -564,7 +564,7 @@ private fun SettingsButton(onOpenSettings: () -> Unit) {
         shape = CircleShape,
         modifier = Modifier.clickable(onClick = onOpenSettings),
     ) {
-        Box(Modifier.padding(10.dp)) { Cog(MaterialTheme.colorScheme.onSurface, diameter = 20.dp) }
+        Box(Modifier.padding(10.dp)) { SettingsCog(MaterialTheme.colorScheme.onSurface, diameter = 20.dp) }
     }
 }
 

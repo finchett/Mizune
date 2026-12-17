@@ -287,6 +287,9 @@ fun main(args: Array<String>) {
             val edgeToEdge = fullscreen || (isMac && MacTrafficLights.fullScreen)
             DesktopTheme(app.settings.themeFamily, app.settings.themeMode) {
                 CompositionLocalProvider(
+                    LocalAnkiWarning provides rememberAnkiWarning(app.settings.ankiUrl.takeIf {
+                        app.settings.ankiEnabled && screen !is Screen.Welcome
+                    }),
                     LocalWindowFrame provides frame?.takeIf { !fullscreen },
                     LocalMovableWindow provides ownWindow.takeIf { !edgeToEdge },
                     LocalTrafficLights provides (isMac && !edgeToEdge),

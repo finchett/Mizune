@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.mizune.ui.AnkiStatus
 import app.mizune.ui.LibraryScreen
 import app.mizune.ui.Onboarding
 import app.mizune.ui.PlayerScreen
@@ -61,6 +62,7 @@ class MainActivity : ComponentActivity() {
                     screen = next
                     pendingScreen = null
                 }
+                AnkiStatus(enabled = screen != Screen.Welcome && app.prefs.ankiEnabled) {
                 AnimatedContent(
                     targetState = screen,
                     // the same transitions as the desktop app, from Motion, except into the player:
@@ -97,6 +99,7 @@ class MainActivity : ComponentActivity() {
                             onNextEpisode = next?.let { { switchTo(Screen.Player(it, s.siblings)) } },
                         )
                     }
+                }
                 }
                 }
             }

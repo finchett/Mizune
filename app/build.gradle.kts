@@ -86,6 +86,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(project(":core"))
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     // OCR for picture (PGS) subtitles: ML Kit's text recognition, its Japanese model bundled

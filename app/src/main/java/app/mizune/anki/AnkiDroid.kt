@@ -182,6 +182,14 @@ class AnkiDroid(private val context: Context) : AnkiBackend {
         fun permitted(context: Context): Boolean =
             ContextCompat.checkSelfPermission(context, PERMISSION) == PackageManager.PERMISSION_GRANTED
 
+        internal fun problem(context: Context): AnkiProblem? = ankiProblem(
+            installed = { installed(context) },
+            permitted = { permitted(context) },
+            responds = {
+                context.contentResolver.query(DECKS, arrayOf("deck_id"), null, null, null)?.use { it.moveToFirst() } == true
+            },
+        )
+
         /** Why AnkiDroid can't be used yet, or null when it can. */
         fun unavailable(context: Context): String? = when {
             !installed(context) -> "AnkiDroid isn't installed"

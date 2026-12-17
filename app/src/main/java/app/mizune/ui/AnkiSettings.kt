@@ -39,11 +39,17 @@ internal class AnkiCollection(val noteTypes: List<String>, val decks: List<Strin
 
 /** The Anki section of the settings: cards go to AnkiDroid on the phone. */
 @Composable
-fun AnkiSettings(app: App, enabled: Boolean, onEnabled: (Boolean) -> Unit) {
+fun AnkiSettings(app: App) {
     val context = LocalContext.current
     val prefs = app.prefs
+    val enabled = prefs.ankiEnabled
+    val warning = LocalAnkiWarning.current
     var refresh by remember { mutableIntStateOf(0) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
+    fun retry() {
+        refresh++
+        warning?.retry()
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { retry() }
 
     SettingRow(
         "Make Anki cards",
@@ -51,7 +57,6 @@ fun AnkiSettings(app: App, enabled: Boolean, onEnabled: (Boolean) -> Unit) {
             "AnkiDroid on this phone, even when AnkiDroid is closed.",
     ) {
         Switch(checked = enabled, onCheckedChange = {
-            onEnabled(it)
             prefs.ankiEnabled = it
             if (it && AnkiDroid.installed(context) && !AnkiDroid.permitted(context)) permission.launch(AnkiDroid.PERMISSION)
         })
@@ -61,7 +66,7 @@ fun AnkiSettings(app: App, enabled: Boolean, onEnabled: (Boolean) -> Unit) {
     var collection by remember { mutableStateOf<Result<AnkiCollection>?>(null) }
     var noteType by remember { mutableStateOf(prefs.ankiNoteType) }
     var deck by remember { mutableStateOf(prefs.ankiDeck) }
-    LaunchedEffect(refresh) {
+    LaunchedEffect(refresh, warning?.problem) {
         collection = withContext(Dispatchers.IO) {
             runCatching {
                 val anki = AnkiDroid(context)
@@ -83,9 +88,9 @@ fun AnkiSettings(app: App, enabled: Boolean, onEnabled: (Boolean) -> Unit) {
             else "Couldn't reach AnkiDroid. In AnkiDroid, turn on Settings › Advanced › Enable AnkiDroid API, then retry. If it's new, open it once first.",
         ) {
             when {
-                !AnkiDroid.installed(context) -> Unit
+                !AnkiDroid.installed(context) -> TextButton(onClick = { context.getAnkiDroid() }) { Text("Get AnkiDroid ↗") }
                 !AnkiDroid.permitted(context) -> OutlinedButton(onClick = { permission.launch(AnkiDroid.PERMISSION) }) { Text("Allow") }
-                else -> TextButton(onClick = { refresh++ }) { Text("Retry") }
+                else -> TextButton(onClick = ::retry) { Text("Retry") }
             }
         }
         return

@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +72,7 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(app: App, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val ankiSection = remember { BringIntoViewRequester() }
     var dictionaries by remember { mutableStateOf<List<DictionaryInfo>>(emptyList()) }
     var frequencyIds by remember { mutableStateOf<Set<Long>?>(null) }
     var importing by remember { mutableStateOf<String?>(null) }
@@ -138,6 +141,10 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     }
                     Spacer(Modifier.weight(1f))
                     Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                }
+
+                LocalAnkiWarning.current?.let { warning ->
+                    AnkiBanner(warning) { scope.launch { ankiSection.bringIntoView() } }
                 }
 
                 SettingsSection("Appearance") {
@@ -380,9 +387,8 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     }
                 }
 
-                var ankiEnabled by remember { mutableStateOf(app.prefs.ankiEnabled) }
                 SettingsSection("Word highlighting") {
-                    HighlightSettings(app, ankiEnabled) {
+                    HighlightSettings(app, app.prefs.ankiEnabled) {
                         when {
                             needsList -> CatalogRow(jpdb, installs[jpdb.id]) {
                                 CatalogDictionaries.install(context, app.dictionaryDatabase, listOf(jpdb))
@@ -402,8 +408,8 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     }
                 }
 
-                SettingsSection("Anki") {
-                    AnkiSettings(app, ankiEnabled) { ankiEnabled = it }
+                SettingsSection("Anki", Modifier.bringIntoViewRequester(ankiSection)) {
+                    AnkiSettings(app)
                 }
 
                 SettingsSection("Updates") {

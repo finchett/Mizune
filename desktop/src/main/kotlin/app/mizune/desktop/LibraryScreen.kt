@@ -82,7 +82,6 @@ import app.mizune.library.Progress
 import app.mizune.library.RecentVideos
 import app.mizune.library.Titles
 import app.mizune.library.isVideoName
-import app.mizune.ui.Cog
 import app.mizune.ui.CopyIcon
 import app.mizune.ui.FolderMark
 import app.mizune.ui.GoToFolderIcon
@@ -264,7 +263,7 @@ fun LibraryHeader(
             }
         }
         if (app.settings.updatesInHeader) UpdatePill(app, onRestartToUpdate, Modifier.padding(end = 6.dp))
-        IconAction(onClick = onOpenSettings, color = color, hoverColor = hover) { Cog(it) }
+        IconAction(onClick = onOpenSettings, color = color, hoverColor = hover) { SettingsCog(it) }
     }
 }
 
