@@ -118,7 +118,7 @@ internal fun hasPreview(pane: SettingsPane) = pane != SettingsPane.About
  * the two, with its own header line (under the window's buttons, where it has them).
  */
 @Composable
-fun SettingsPreview(app: DesktopApp, pane: SettingsPane, facts: PaneFacts, modifier: Modifier = Modifier) {
+fun SettingsPreview(app: DesktopApp, pane: SettingsPane, facts: PaneFacts, modifier: Modifier = Modifier, closing: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     Row(modifier.fillMaxHeight()) {
         VerticalDivider(color = scheme.hairline)
@@ -156,8 +156,11 @@ fun SettingsPreview(app: DesktopApp, pane: SettingsPane, facts: PaneFacts, modif
                                     SettingsPane.Appearance -> Crossfade(facts.pointedSection == "Library", animationSpec = tween(250), label = "appearance") { library ->
                                         if (library) LibraryPreview(app.settings) else AppearancePreview(app.settings)
                                     }
-                                    // a card drawn by the system's web engine isn't faded by Compose, so it's told it's going
-                                    SettingsPane.Anki -> CardPreview(app, facts, leaving = transition.targetState == EnterExitState.PostExit, viewport = viewport)
+                                    // The native web view needs to fade with both the pane and the whole screen.
+                                    SettingsPane.Anki -> CardPreview(
+                                        app, facts, leaving = closing || transition.targetState == EnterExitState.PostExit,
+                                        viewport = viewport,
+                                    )
                                     SettingsPane.Keyboard -> KeyboardPreview(app.settings, facts)
                                     SettingsPane.About -> Unit
                                 }

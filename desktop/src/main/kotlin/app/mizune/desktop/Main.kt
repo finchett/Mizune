@@ -419,7 +419,10 @@ private fun Browse(
     Crossfade(targetState = screen is Screen.Settings, animationSpec = fade, label = "settings") { settings ->
         if (settings) {
             // the panes live in a sidebar that runs the whole height, under the lights
-            SettingsChrome(app, pane, onPane = { pane = it }, onBack = { navigate(library) }, onRestartToUpdate)
+            SettingsChrome(
+                app, pane, onPane = { pane = it }, onBack = { navigate(library) }, onRestartToUpdate,
+                closing = screen !is Screen.Settings,
+            )
         } else {
             // the library's header and its grid are one surface, the way a Mac window's toolbar is
             Chrome(

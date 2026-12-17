@@ -131,6 +131,7 @@ fun SettingsChrome(
     onPane: (SettingsPane) -> Unit,
     onBack: () -> Unit,
     onRestartToUpdate: () -> Unit = {},
+    closing: Boolean = false,
 ) {
     val facts = remember { PaneFacts() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -142,7 +143,7 @@ fun SettingsChrome(
             body = { SettingsBody(app, pane, onRestartToUpdate, facts, previewBeside = beside) },
             leading = { SettingsSidebar(app, pane, onPane = onPane, onBack = onBack) },
             trailing = if (beside) {
-                { SettingsPreview(app, pane, facts, Modifier.width(previewWidth)) }
+                { SettingsPreview(app, pane, facts, Modifier.width(previewWidth), closing) }
             } else null,
         )
     }
