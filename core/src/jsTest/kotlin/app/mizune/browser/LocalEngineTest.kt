@@ -52,6 +52,7 @@ class LocalEngineTest {
         // simple lookup: the word's meaning in its line, and its marks
         val simple = JSON.parse<dynamic>(engine.handle("""{"type":"lookup","text":"猫だ","start":0,"simple":true,"translation":"It's a cat."}"""))
         assertEquals(0, simple.plain.entry)
+        assertEquals(9, simple.plain.rank)
         assertEquals("cat", simple.plain.meaning)
         assertEquals(true, simple.plain.inContext)
         assertEquals("common", simple.plain.marks[0].kind)
@@ -60,6 +61,22 @@ class LocalEngineTest {
         val words = JSON.parse<dynamic>(engine.handle("""{"type":"lineWords","text":"ほら猫だ"}"""))
         assertEquals(2, words.words[0][0])
         assertEquals(3, words.words[0][1])
+        val settings = """{"anki":true,"vocabulary":{"highlight":true,"decks":["Study"]}}"""
+        engine.handle("""{"type":"hello","settings":$settings}""")
+        fun pick() = JSON.parse<dynamic>(engine.handle("""{"type":"lookupLine","text":"猫が食べた","simple":true}"""))
+        assertEquals(0, pick().start)
+        engine.setWords(settings, arrayOf("猫", "食べる"), arrayOf("猫"))
+        val young = pick()
+        assertEquals(2, young.start)
+        assertEquals("食べる", young.plain.deckWord)
+        val styles = JSON.parse<dynamic>(engine.handle("""{"type":"lineWords","text":"猫が食べた"}""")).styles
+        assertEquals(true, styles[0][3])
+        assertEquals(false, styles[1][3])
+        // A late answer for the old deck must not dim words in the new deck.
+        engine.handle("""{"type":"hello","settings":${settings.replace("Study", "Other")}}""")
+        engine.setWords(settings, arrayOf("猫"), arrayOf("猫"))
+        assertEquals(0, pick().start)
+        assertEquals(null, pick().plain.deckWord)
         val simpleOn = JSON.parse<dynamic>(engine.handle("""{"type":"hello","settings":{"simpleLookup":true}}"""))
         assertEquals(true, simpleOn.simpleLookup)
 

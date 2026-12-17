@@ -9,6 +9,7 @@ import app.mizune.browser.ExtensionEngine
 import app.mizune.browser.ExtensionEngine.Attachments
 import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.JdbcSql
+import app.mizune.ui.kanaTokens
 import app.mizune.ui.AppTheme
 import app.mizune.ui.ThemeFamily
 import app.mizune.ui.ThemeMode
@@ -43,10 +44,16 @@ class BrowserHost(
     private val database = DictionaryDatabase { JdbcSql("jdbc:sqlite:" + File(dataDir, "dictionaries.db").path) }
 
     /** The extension's own engine, set up from the app's settings and with its video tools for card media. */
-    private val engine = ExtensionEngine(database, { AppSetup(settings()) }, ::logError)
+    private val engine = ExtensionEngine(database, { AppSetup(settings()) }, ::kanaTokens, ::logError)
 
     private inner class AppSetup(private val s: Settings) : ExtensionEngine.Setup {
         override val ankiEnabled get() = s.ankiEnabled
+        override val decks get() = s.decksToCheck
+        override val highlight get() = s.highlightWithAnki
+        override val matureOnly get() = s.matureOnly
+        override val deckKey get() = listOf(s.ankiUrl, decks, s.wordMappingKey.toString(), highlight, matureOnly)
+        override fun wordField(type: String, fields: List<String>) = s.wordField(type, fields)
+        override fun ankiClosed() = s.ankiUrl == AnkiConnect.DEFAULT_URL && !AnkiLauncher.running()
         override val targetLanguage get() = s.targetLanguage
         override fun cardTarget() = s.cardTarget()
         override fun anki() = anki(s)
@@ -64,6 +71,11 @@ class BrowserHost(
                 "family" to s.themeFamily.name,
                 "light" to s.themeFamily.light?.let(::colors),
                 "dark" to s.themeFamily.dark?.let(::colors),
+            ),
+            "vocabulary" to mapOf(
+                "frequency" to s.frequencyColours, "thresholds" to s.frequencyPalette.thresholds,
+                "colours" to s.frequencyPalette.overrides, "highlight" to highlight,
+                "matureOnly" to matureOnly, "decks" to s.subtitleDecks,
             ),
             "lineSize" to s.subtitleSize,
             "peekLanguage" to s.peekLanguage,
@@ -125,6 +137,16 @@ class BrowserHost(
         if (changes.has("peekLanguage")) s.updatePeekLanguage(changes.optString("peekLanguage").ifEmpty { null })
         if (changes.has("pauseOnLookup")) s.updatePauseOnLookup(changes.getBoolean("pauseOnLookup"))
         if (changes.has("simpleLookup")) s.updateSimpleLookup(changes.getBoolean("simpleLookup"))
+        changes.optJSONObject("vocabulary")?.let { v ->
+            s.updateFrequencyColours(v.getBoolean("frequency"))
+            s.updateHighlightWithAnki(v.getBoolean("highlight"))
+            s.updateMatureOnly(v.getBoolean("matureOnly"))
+            s.updateSubtitleDecks(v.optJSONArray("decks")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() })
+            val thresholds = v.getJSONArray("thresholds")
+            val colours = v.getJSONArray("colours")
+            repeat(3) { s.updateThreshold(it, thresholds.getInt(it)) }
+            repeat(4) { s.updateWordColour(it, if (colours.isNull(it)) null else colours.getInt(it)) }
+        }
         if (changes.has("copyLines")) s.updateCopyLines(changes.getBoolean("copyLines"))
         if (changes.has("autoPause")) s.updateAutoPause(changes.getBoolean("autoPause"))
         changes.optJSONObject("keys")?.let { keys ->

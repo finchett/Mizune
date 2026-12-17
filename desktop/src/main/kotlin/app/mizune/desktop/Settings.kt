@@ -94,12 +94,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         private set
     var matureOnly by mutableStateOf(prefs.getBoolean("subtitle_mature_only", true))
         private set
-    internal var frequencyPalette by mutableStateOf(FrequencyPalette(
-        thresholds = FrequencyPalette.choices.mapIndexed { i, choices ->
-            prefs.getInt("frequency_limit_$i", 0).takeIf { it in choices } ?: FrequencyPalette.defaults[i]
-        },
-        overrides = List(4) { prefs.getInt("frequency_rgb_$it", -1).takeIf { rgb -> rgb in 0..0xFFFFFF } },
-    ))
+    internal var frequencyPalette by mutableStateOf(readPalette())
         private set
 
     /**
@@ -198,12 +193,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         private set
 
     /** Null follows the card destination. An explicit selection stays put when that changes. */
-    var subtitleDecks by mutableStateOf(prefs.get("subtitle_decks", null)?.let { json ->
-        runCatching {
-            val names = JSONArray(json)
-            (0 until names.length()).map { names.getString(it) }.toSet()
-        }.getOrDefault(emptySet())
-    })
+    var subtitleDecks by mutableStateOf(readDecks())
         private set
     val decksToCheck: Set<String> get() = subtitleDecks ?: setOf(ankiDeck)
 
@@ -377,6 +367,20 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         if (value.isDefault) prefs.remove("key_map") else prefs.put("key_map", value.toJson())
     }
 
+    private fun readPalette() = FrequencyPalette(
+        thresholds = FrequencyPalette.choices.mapIndexed { i, choices ->
+            prefs.getInt("frequency_limit_$i", 0).takeIf { it in choices } ?: FrequencyPalette.defaults[i]
+        },
+        overrides = List(4) { prefs.getInt("frequency_rgb_$it", -1).takeIf { rgb -> rgb in 0..0xFFFFFF } },
+    )
+
+    private fun readDecks() = prefs.get("subtitle_decks", null)?.let { json ->
+        runCatching {
+            val names = JSONArray(json)
+            (0 until names.length()).map { names.getString(it) }.toSet()
+        }.getOrDefault(emptySet())
+    }
+
     /**
      * The settings the browser extension shares (BrowserHost.update), read again: the extension
      * writes them from the host's own process, so a running app has the old ones until this.
@@ -389,6 +393,11 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         autoPause = prefs.getBoolean("auto_pause", autoPause)
         pauseOnLookup = prefs.getBoolean("pause_on_lookup", pauseOnLookup)
         simpleLookup = prefs.getBoolean("simple_lookup", simpleLookup)
+        frequencyColours = prefs.getBoolean("frequency_colours", true)
+        highlightWithAnki = prefs.getBoolean("underline_new_words", false)
+        matureOnly = prefs.getBoolean("subtitle_mature_only", true)
+        frequencyPalette = readPalette()
+        subtitleDecks = readDecks()
         copyLines = prefs.getBoolean("copy_lines", copyLines)
         peekLanguage = prefs.get("peek_language", "en").ifEmpty { null }
         keyMap = prefs.get("key_map", null)?.let { KeyMap.fromJson(it).map } ?: KeyMap.DEFAULT

@@ -12,6 +12,9 @@ import app.mizune.anki.MinedWord
 import app.mizune.anki.MizuneNoteType
 import app.mizune.anki.OggOpus
 import app.mizune.anki.Picture
+import app.mizune.array
+import app.mizune.text
+import app.mizune.dictionary.KanaToken
 import app.mizune.boolean
 import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryDatabase
@@ -40,15 +43,45 @@ import org.khronos.webgl.Uint8Array
 @JsExport
 class LocalEngine(db: dynamic) {
     private val database = DictionaryDatabase { SqliteWasmSql(db) }
-    private val engine = ExtensionEngine(database, { BrowserSetup(parseJson(it) as? JsonObject ?: JsonObject(emptyMap())) })
+    private var tokenizer: ((String) -> dynamic)? = null
+    private val engine = ExtensionEngine(database, { BrowserSetup(parseJson(it) as? JsonObject ?: JsonObject(emptyMap())) },
+        tokenize = { text ->
+            val tokens = tokenizer?.invoke(text)
+            buildMap {
+                if (tokens != null) for (i in 0 until (tokens.length as Int)) {
+                    val token = tokens[i]
+                    put(token.start as Int, KanaToken(token.length as Int, token.particle as Boolean))
+                }
+            }
+        })
+
+    fun setTokenizer(tokenize: (String) -> dynamic) {
+        tokenizer = tokenize
+    }
+
+    fun setWords(settings: String, all: Array<String>?, known: Array<String>?) {
+        val source = BrowserSetup(parseJson(settings) as JsonObject).deckKey
+        engine.vocabulary.snapshot = all?.let { BrowserAnki.Words(source, it.toSet(), known?.toSet()) }
+    }
 
     init {
         // an import the worker didn't live to finish
         database.deleteIncomplete()
     }
 
-    private class BrowserSetup(private val settings: JsonObject) : ExtensionEngine.Setup {
+    internal class BrowserSetup(private val settings: JsonObject) : ExtensionEngine.Setup {
         override val ankiEnabled get() = settings["anki"].boolean() == true
+        private val options = settings.obj("vocabulary") ?: JsonObject(emptyMap())
+        override val decks get() = options.array("decks")?.mapNotNull { it.text() }?.toSet()
+            ?: setOf(settings.string("deck").ifEmpty { MizuneNoteType.DECK })
+        override val highlight get() = options["highlight"].boolean() == true
+        override val matureOnly get() = options["matureOnly"].boolean() != false
+        override val deckKey get() = listOf(settings["ankiUrl"], settings["cardFormats"], decks, highlight, matureOnly)
+        override fun wordField(type: String, fields: List<String>): String? {
+            val saved = settings.obj("cardFormats")?.obj(type) ?: return CardFormats.wordField(fields)
+            return CardFormats.upgrade(CardFormat.fromJson(type, saved.toString())).fields.entries
+                .firstOrNull { it.value == CardSource.Word && it.key in fields }?.key
+        }
         override val targetLanguage get() = settings.string("targetLanguage", "ja")
 
         override fun anki(): AnkiBackend = AnkiConnect(settings.string("ankiUrl").ifEmpty { AnkiConnect.DEFAULT_URL })
@@ -223,4 +256,20 @@ class LocalEngine(db: dynamic) {
 private fun cardFormat(settings: JsonObject, noteType: String, fieldNames: List<String>): CardFormat {
     val saved = settings.obj("cardFormats")?.obj(noteType)?.let { CardFormats.upgrade(CardFormat.fromJson(noteType, it.toString())) }
     return CardFormats.fill(saved, noteType, fieldNames)
+}
+
+/** Lives in a separate worker so synchronous AnkiConnect reads never block the dictionary. */
+@OptIn(ExperimentalJsExport::class)
+@JsExport
+class LocalAnki {
+    private val anki = BrowserAnki()
+
+    fun handle(message: String): String {
+        val request = parseJson(message) as JsonObject
+        val setup = LocalEngine.BrowserSetup(request.obj("settings") ?: JsonObject(emptyMap()))
+        return anki.handle(request.string("type"), request.string("word"), setup).toString()
+    }
+
+    fun all() = anki.snapshot?.all?.toTypedArray()
+    fun known() = anki.snapshot?.known?.toTypedArray()
 }
