@@ -172,6 +172,10 @@ export interface Settings {
   simpleLookup: boolean;
   copyLines: boolean;
   autoPause: boolean;
+  /** Show the known-word score for a complete Japanese caption track in the player menu. */
+  showComprehension: boolean;
+  /** The target used when describing how close the score is. */
+  comprehensionTarget: number;
   audioPadding: number;
   /** The picture's height on cards, in pixels. */
   imageHeight: number;
@@ -213,6 +217,8 @@ export const DEFAULT_SETTINGS: Settings = {
   simpleLookup: false,
   copyLines: false,
   autoPause: false,
+  showComprehension: false,
+  comprehensionTarget: 90,
   audioPadding: 0.3,
   imageHeight: 360,
   imageAnimated: true,

@@ -34,6 +34,8 @@ class DesktopApp(
 ) {
     val database = DictionaryDatabase { JdbcSql("jdbc:sqlite:" + File(dataDir, "dictionaries.db").path) }
     val lookup = DictionaryLookup(database)
+    internal var dictionaryChanges by mutableStateOf(0)
+    internal val comprehensionCache = ComprehensionCache(File(cacheDir, "comprehension"))
     private val subtitleCache = EmbeddedSubtitleCache(File(cacheDir, "subtitles"))
     val thumbnails = Thumbnails(cacheDir)
     /**
@@ -225,8 +227,10 @@ class DesktopApp(
         }
     }
 
+    internal fun subtitleSources(video: File) = listOf(identity(video)) + sidecarsFor(video).map(::identity)
+
     private fun sidecarsFor(video: File): List<File> = video.parentFile?.listFiles().orEmpty()
-        .filter { it.isFile && SubtitleFiles.isSidecarFor(video.name, it.name) }
+        .filter { SubtitleFiles.isSidecarFor(video.name, it.name) && it.isFile }
         .sortedBy { it.name }
 
     private fun identity(video: File) = "${video.absolutePath}|${video.length()}|${video.lastModified()}"

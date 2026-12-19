@@ -977,7 +977,7 @@ private fun Controls(
             if (app.settings.panelHidden) LineStopButton(app, session, color = muted, hoverColor = white, accent = accent)
             VolumeControl(app.settings, session, color = muted, hoverColor = white, accent = accent)
             // on macOS the panel's header has the same cog, so it's only here while the panel is away
-            if (ownsFrame || app.settings.panelHidden) TrackMenu(app.settings, session, onMenu, color = muted, hoverColor = white)
+            if (ownsFrame || app.settings.panelHidden) TrackMenu(app, session, onMenu, color = muted, hoverColor = white)
             ShaderMenu(app, session, onMenu, accent)
             PanelButton(app, color = muted, hoverColor = white)
             if (!isMac) FullscreenButton(keys, app.settings.keyMap.label(PlayerAction.FullScreen), color = muted, hoverColor = white)
@@ -1274,7 +1274,7 @@ private fun PanelHeader(app: DesktopApp, session: PlayerSession, note: String?, 
         }
         // the play bar has the same menu, and leaves it to this one while the panel is open; where
         // the window's buttons end the header, it'd sit oddly beside them, so only macOS has it here
-        if (!ownsFrame) TrackMenu(app.settings, session)
+        if (!ownsFrame) TrackMenu(app, session)
     }
 }
 
@@ -1284,12 +1284,13 @@ private fun PanelHeader(app: DesktopApp, session: PlayerSession, note: String?, 
  */
 @Composable
 private fun TrackMenu(
-    settings: Settings,
+    app: DesktopApp,
     session: PlayerSession,
     onMenu: (Boolean) -> Unit = {},
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     hoverColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
+    val settings = app.settings
     val audioTracks by session.audioTracks.collectAsState()
     val audioTrack by session.audioTrack.collectAsState()
     val tracks by session.tracks.collectAsState()
@@ -1337,7 +1338,12 @@ private fun TrackMenu(
             MenuGroup("Subtitles to study")
             // Japanese first; the rest folded away
             folded("study", tracks, { SubtitleFiles.isJapanese(it) }, { it === primary }) { track ->
-                item(track.shortName, track === primary, track.detail) { session.selectPrimary(track) }
+                val known = LocalKnownWords.current
+                val score = if (open && known != null && SubtitleFiles.isJapanese(track)) {
+                    rememberComprehension(app, known, session.video, track)
+                } else null
+                val detail = if (score == null) track.detail else "${score.label} · ${track.detail}"
+                item(track.shortName, track === primary, detail) { session.selectPrimary(track) }
             }
             MenuGroup("Translation", note = "Hold to peek")
             item("None", secondary == null) { session.selectSecondary(null) }

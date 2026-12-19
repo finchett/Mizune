@@ -34,6 +34,8 @@ import app.mizune.subs.SubtitleEncoding
 import app.mizune.subs.SubtitleFiles
 import app.mizune.toJson
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlin.math.roundToInt
 import kotlin.io.encoding.Base64
 
 /**
@@ -123,9 +125,10 @@ class ExtensionEngine(
         }
         "lookup" -> lookup(message.string("text"), message.int("start"), message.int("length"), simple(message))
         "lookupLine" -> lookupLine(message.string("text"), simple(message), message["frequency"].boolean() != false)
+        "comprehension" -> comprehension(message)
         "lineWords" -> {
             val line = split(message.string("text"))
-            val known = vocabulary.words?.known
+            val known = vocabulary.words?.highlighted
             jsonOf("type" to "lineWords", "words" to line.ranges.map { listOf(it.first, it.last + 1) },
                 "styles" to line.words.filter { it.study }.map {
                     listOf(it.start, it.end, it.rank, known?.contains(it.expression) == true)
@@ -180,8 +183,19 @@ class ExtensionEngine(
         if (length > 0) lookup.lookup(text, start, length) else LineLookup(lookup, text, tokenize).at(start)
 
     private fun lookupLine(text: String, simple: Simple?, frequency: Boolean): JsonObject {
-        val pick = LineLookup(lookup, text, tokenize).automatic(split(text), vocabulary.words?.known, frequency, logError)
+        val pick = LineLookup(lookup, text, tokenize).automatic(split(text), vocabulary.words?.highlighted, frequency, logError)
         return lookup(text, pick.start, 0, simple, pick.result)
+    }
+
+    /** Scores a complete Japanese caption track against the words currently in the selected decks. */
+    private fun comprehension(message: JsonObject): JsonObject {
+        val lines = (message["lines"] as? JsonArray)?.mapNotNull { it.text() } ?: emptyList()
+        val known = vocabulary.words?.known ?: return jsonOf("type" to "comprehension", "percentage" to null)
+        val counts = app.mizune.dictionary.Comprehension.index(lines) { split(it) }.counts
+        val total = counts.values.sum()
+        val matched = counts.entries.sumOf { (word, count) -> if (word in known) count else 0 }
+        val score = if (total == 0) null else (100.0 * matched / total).roundToInt()
+        return jsonOf("type" to "comprehension", "percentage" to score, "matched" to matched, "total" to total)
     }
 
     /** What a lookup asks of a simple lookup: the word's meaning in its line, said in [translation]. */

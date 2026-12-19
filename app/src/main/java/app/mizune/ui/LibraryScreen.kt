@@ -39,6 +39,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -405,6 +407,10 @@ private fun FolderGrid(
         Entry.Folder(it, shown.episodeCounts[uri] ?: 0, shown.covers[uri], shown.watchedCounts[uri] ?: 0, shown.shares[uri].orEmpty())
     }
     val videos = shown.videos.mapIndexed { i, video -> Entry.Video(video, i + 1) }
+    val known = rememberComprehensionDeck(app)
+    val target = app.prefs.comprehensionTarget
+    val scores = remember(folder, known) { mutableStateMapOf<String, AndroidScore>() }
+    val recommendation by remember(scores, target) { derivedStateOf { closestAndroidVideo(scores, target) } }
     val detail = listOfNotNull(count(folders.size, "folder"), count(videos.size, "video")).joinToString(" · ")
     LazyVerticalGrid(
         state = gridState,
@@ -464,8 +470,18 @@ private fun FolderGrid(
             val number = entry.number.takeIf { app.prefs.episodeNumbers && !namesEpisode(name) }
             // drawn again when a menu clears a video's progress, which the card reads as it's drawn
             key(changes) {
+                val key = entry.file.uri.toString()
+                val score = rememberEpisodeScore(app, known, entry.file, shown.all)
+                if (score != null) {
+                    DisposableEffect(scores, key, score) {
+                        scores[key] = score
+                        onDispose { scores.remove(key) }
+                    }
+                }
                 VideoCard(
                     app, entry.file, name, number,
+                    score = score,
+                    recommended = recommendation == key,
                     menu = { close -> VideoMenu(app, entry.file, close, onPlay = { onOpenVideo(entry.file, shown.all) }, onChanged = { changes++ }) },
                 ) { onOpenVideo(entry.file, shown.all) }
             }
@@ -658,6 +674,8 @@ private fun rememberThumbnail(app: App, key: String): android.graphics.Bitmap? {
 private fun VideoCard(
     app: App, video: LibraryFile, title: String, number: Int?,
     detail: String? = null, leftOff: Boolean = false,
+    score: AndroidScore? = null,
+    recommended: Boolean = false,
     // what a long press offers, if anything, given a way to close it
     menu: (@Composable (close: () -> Unit) -> Unit)? = null,
     onClick: () -> Unit,
@@ -709,6 +727,19 @@ private fun VideoCard(
                 // each kind of mark can be turned off in settings, or all of them
                 if (watched && app.prefs.showProgress && app.prefs.progressChecks) WatchedMark(Modifier.align(Alignment.TopEnd).padding(8.dp))
                 if (progress > 0f && app.prefs.showProgress && app.prefs.videoProgress) ProgressLine(progress, Modifier.align(Alignment.BottomStart))
+                score?.let {
+                    val percentage = (if (it.estimated) "Est. " else "") + "${it.percent}%"
+                    val label = if (recommended) "Closest · $percentage" else "$percentage known"
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (recommended) scheme.onPrimary else Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 19.dp)
+                            .background(if (recommended) scheme.primary else Color.Black.copy(alpha = 0.76f), RoundedCornerShape(5.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                }
             }
             Column(Modifier.padding(start = 2.dp, end = 2.dp, bottom = 4.dp)) {
                 Text(

@@ -74,7 +74,19 @@ internal fun HighlightSettings(app: App, ankiEnabled: Boolean, frequencySetup: @
     SettingRow("Highlight words with Anki", "Dim known words and favour new words in automatic lookup.") {
         Switch(dim, { dim = it; prefs.highlightWithAnki = it })
     }
-    if (dim) SettingSwitchRow("Mature cards only", "Dim words with a review interval of at least 21 days.",
+    var showScores by remember { mutableStateOf(prefs.showComprehension) }
+    SettingRow("Show known word percentage", "Score Japanese text subtitles against your selected Anki decks.") {
+        Switch(showScores, { showScores = it; prefs.showComprehension = it })
+    }
+    if (showScores) {
+        var target by remember { mutableIntStateOf(prefs.comprehensionTarget) }
+        ChoiceRow("Known word target", "$target%", (80..100 step 5).map { "$it%" },
+            "Highlight the video closest to this target among the scores in view.") {
+            target = it.removeSuffix("%").toInt()
+            prefs.comprehensionTarget = target
+        }
+    }
+    if (dim || showScores) SettingSwitchRow("Mature cards only", "Count words with a review interval of at least 21 days.",
         prefs.matureOnly) { prefs.matureOnly = it }
     var decks by remember { mutableStateOf(prefs.checkedDecks) }
     var choosing by remember { mutableStateOf(false) }

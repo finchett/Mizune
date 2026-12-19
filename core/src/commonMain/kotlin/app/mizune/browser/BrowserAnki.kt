@@ -7,7 +7,9 @@ import kotlin.concurrent.Volatile
 
 /** Only the background Anki queue touches note ids. Lookups read one immutable snapshot. */
 internal class BrowserAnki {
-    class Words(val source: Any, val all: Set<String>, val known: Set<String>?)
+    class Words(val source: Any, val all: Set<String>, val known: Set<String>?, val highlight: Boolean) {
+        val highlighted get() = known.takeIf { highlight }
+    }
 
     private object Unconfigured
     @Volatile private var source: Any? = Unconfigured
@@ -53,15 +55,13 @@ internal class BrowserAnki {
                 }
                 val decks = setup.decks
                 val all = anki.deckWords(decks, notes, wordField = setup::wordField)
-                val known = when {
-                    !setup.highlight -> null
-                    setup.matureOnly -> anki.deckWords(decks, all, true, setup::wordField)
-                    else -> all
-                }
+                // Keep the known-word snapshot even when visual Anki highlighting is off. The
+                // comprehension score is opt-in and uses the same deck and maturity rules.
+                val known = if (setup.matureOnly) anki.deckWords(decks, all, true, setup::wordField) else all
                 notes = all
                 loaded = true
                 snapshot = if (decks.isEmpty() || (all.isNotEmpty() && all.values.all { it.isBlank() })) null
-                    else Words(requested, all.values.toSet(), known?.values?.toSet())
+                    else Words(requested, all.values.toSet(), known.values.toSet(), setup.highlight)
                 jsonOf("type" to type)
             }
             else -> error("Unknown Anki request")

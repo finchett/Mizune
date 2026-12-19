@@ -69,7 +69,7 @@ channel.onmessage = async (event: MessageEvent) => {
       if (['ankiStatus', 'ankiDecks', 'refreshDeck', 'deckNames'].includes(type)) {
         return reply(id, { message: await readAnki(local, request.message) });
       }
-      if (['lookup', 'lineWords', 'lookupLine', 'checkCard', 'addCard'].includes(type)) {
+      if (['lookup', 'lineWords', 'lookupLine', 'comprehension', 'checkCard', 'addCard'].includes(type)) {
         tokenizer ??= loadTokenizer();
         local.setTokenizer(await tokenizer);
       }

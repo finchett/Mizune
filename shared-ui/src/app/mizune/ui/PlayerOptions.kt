@@ -83,6 +83,7 @@ fun PlayerOptionsCard(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     warning: @Composable (() -> Unit)? = null,
+    studyScore: (@Composable (SubtitleTrack) -> String?)? = null,
 ) {
     // one field open at a time, so the card stays short
     var open by remember { mutableStateOf<String?>(null) }
@@ -105,7 +106,9 @@ fun PlayerOptionsCard(
                 Choice(track.name, track.detail, track.id == audioTrack) { onAudio(track) }
             }
             val studyChoices = tracks.map { track ->
-                Choice(track.shortName, track.detail, track === primary) { onPrimary(track) }
+                val score = if (open == "study" || track === primary) studyScore?.invoke(track) else null
+                val detail = if (score == null) track.detail else "$score · ${track.detail}"
+                Choice(track.shortName, detail, track === primary) { onPrimary(track) }
             }
             val translationChoices = listOf(Choice("None", null, secondary == null) { onSecondary(null) }) +
                 tracks.filter { it !== primary }.map { track ->
