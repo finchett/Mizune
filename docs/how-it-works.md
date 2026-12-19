@@ -152,8 +152,10 @@ and their contents, asking how to play a video, fetching subtitle text and artwo
 progress and marking videos watched. `JellyfinServer` and `PlexServer` implement it.
 `JellyfinSignIn` signs in with a password or Quick Connect, and `JellyfinDiscovery` finds servers
 on the local network. `PlexSignIn` has the user approve a PIN on plex.tv in the browser, then keeps
-the token of the server they choose along with its local, remote and relayed addresses. The calls
-for Plex progress and watched state follow python-plexapi.
+the token of the server they choose along with its local, remote and relayed addresses. A local
+address can belong to a different machine on another network, so `PlexServer` sends the token only
+to an address whose `/identity` has named the chosen server. The calls for Plex progress and
+watched state follow python-plexapi.
 
 ### Playback
 

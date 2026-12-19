@@ -16,9 +16,20 @@ class PlexServerTest {
     private fun account(vararg addresses: String) =
         ServerAccount("local-1", ServerKind.Plex, "Home server", "machine-1", addresses.toList(), "7", "Sample")
 
+    /** What the server was asked, apart from who it is. */
+    private val FakeHttp.asked get() = requests.filter { it.path != "/identity" }
+
+    private fun identity(machine: String) = container(""""machineIdentifier":"$machine"""")
+
+    /** A server that says it's the account's own and answers the rest as [handle] does. */
+    private fun thisServer(handle: (FakeHttp.Request) -> Reply) = FakeHttp { request ->
+        if (request.path == "/identity") identity("machine-1") else handle(request)
+    }
+
     private fun withServer(handle: (FakeHttp.Request) -> Reply, test: (PlexServer, FakeHttp) -> Unit) {
-        FakeHttp(handle).use { fake ->
+        thisServer(handle).use { fake ->
             test(PlexServer(account(fake.address), "secret-token", client), fake)
+            assertTrue(fake.requests.none { it.path == "/identity" && "x-plex-token" in it.headers })
             assertTrue(fake.requests.none { "secret-token" in it.query || it.query.lowercase().contains("x-plex-token") })
         }
     }
@@ -58,7 +69,7 @@ class PlexServerTest {
         val libraries = server.libraries()
         assertEquals(listOf("Shows", "Films"), libraries.map { it.name })
         assertEquals(listOf(ItemType.Show, ItemType.Film), libraries.map { it.holds })
-        val request = fake.requests.single()
+        val request = fake.asked.single()
         assertEquals("/library/sections", request.path)
         assertEquals("secret-token", request.headers["x-plex-token"])
         assertEquals("device-1", request.headers["x-plex-client-identifier"])
@@ -78,8 +89,8 @@ class PlexServerTest {
             val shows = server.children(ServerItem("1", ItemType.Folder, "Shows", holds = ItemType.Show))
             assertEquals(count, shows.size)
             assertEquals("449", shows.last().id)
-            assertEquals(listOf("0", "200", "400"), fake.requests.map { it.headers["x-plex-container-start"] })
-            assertEquals("/library/sections/1/all", fake.requests[0].path)
+            assertEquals(listOf("0", "200", "400"), fake.asked.map { it.headers["x-plex-container-start"] })
+            assertEquals("/library/sections/1/all", fake.asked[0].path)
         }
     }
 
@@ -129,7 +140,7 @@ class PlexServerTest {
         container(""""Hub":[{"Metadata":[$episode]}]""")
     }) { server, fake ->
         assertEquals(listOf("30"), server.resume().map { it.id })
-        assertEquals("/hubs/continueWatching", fake.requests.single().path)
+        assertEquals("/hubs/continueWatching", fake.asked.single().path)
     }
 
     @Test
@@ -137,7 +148,7 @@ class PlexServerTest {
         if (request.path == "/library/onDeck") container(""""Metadata":[$episode]""") else Reply(404)
     }) { server, fake ->
         assertEquals(listOf("30"), server.resume().map { it.id })
-        assertEquals(listOf("/hubs/continueWatching", "/library/onDeck"), fake.requests.map { it.path })
+        assertEquals(listOf("/hubs/continueWatching", "/library/onDeck"), fake.asked.map { it.path })
     }
 
     @Test
@@ -145,7 +156,7 @@ class PlexServerTest {
         container(""""Metadata":[{"ratingKey":"10","type":"show","title":"Show Name","OnDeck":{"Metadata":$episode}}]""")
     }) { server, fake ->
         assertEquals("30", server.nextUp("10")?.id)
-        assertEquals("includeOnDeck=1", fake.requests.single().query)
+        assertEquals("includeOnDeck=1", fake.asked.single().query)
     }
 
     @Test
@@ -174,7 +185,7 @@ class PlexServerTest {
         assertNull(server.subtitleText(playback, embedded))
         assertNull(server.subtitleText(playback, picture))
         assertNull(server.subtitleText(playback, elsewhere))
-        assertEquals(1, fake.requests.size)
+        assertEquals(1, fake.asked.size)
 
         val text = server.subtitleText(playback, external)!!
         assertEquals("/library/streams/103", fake.requests.last().path)
@@ -194,7 +205,7 @@ class PlexServerTest {
         server.setPlayed("30", true)
         server.setPlayed("30", false)
         server.signOut()
-        val reports = fake.requests.drop(1)
+        val reports = fake.asked.drop(1)
         assertTrue(reports.all { it.method == "GET" })
         val common = "ratingKey=30&key=%2Flibrary%2Fmetadata%2F30"
         val end = "&duration=1440000&identifier=com.plexapp.plugins.library"
@@ -246,7 +257,7 @@ class PlexServerTest {
     @Test
     fun checksThatTheRightServerAnswers() {
         fun handle(machine: String): (FakeHttp.Request) -> Reply = { request ->
-            if (request.path == "/identity") container(""""machineIdentifier":"$machine"""") else container(""""size":0""")
+            if (request.path == "/identity") identity(machine) else container(""""size":0""")
         }
         FakeHttp(handle("another")).use { other ->
             FakeHttp(handle("machine-1")).use { right ->
@@ -263,9 +274,7 @@ class PlexServerTest {
 
     @Test
     fun mapsRefusalsAndFailures() {
-        withServer({ request ->
-            if (request.path == "/identity") container(""""machineIdentifier":"machine-1"""") else Reply(401)
-        }) { server, _ ->
+        withServer({ Reply(401) }) { server, _ ->
             assertThrows(ServerSignedOut::class.java) { server.libraries() }
             assertThrows(ServerSignedOut::class.java) { server.playback("30") }
             assertThrows(ServerSignedOut::class.java) { server.image("30", 100) }
@@ -293,9 +302,45 @@ class PlexServerTest {
 
     @Test
     fun usesTheNextAddressWhenOneDoesntAnswer() {
-        FakeHttp(::playing).use { fake ->
+        thisServer(::playing).use { fake ->
             val server = PlexServer(account(FakeHttp.deadAddress(), fake.address), "secret-token", client)
             assertTrue(server.playback("30").url.startsWith(fake.address))
+        }
+    }
+
+    @Test
+    fun neverSendsTheTokenToAnotherMachine() {
+        val others = listOf(identity("another"), Reply(404), Reply("not Plex"), container(""))
+        for (answer in others) {
+            FakeHttp { request -> if (request.path == "/identity") answer else playing(request) }.use { other ->
+                val alone = PlexServer(account(FakeHttp.deadAddress(), other.address), "secret-token", client)
+                assertThrows(ServerUnreachable::class.java) { alone.libraries() }
+                assertThrows(ServerUnreachable::class.java) { alone.playback("30") }
+                thisServer(::playing).use { right ->
+                    val server = PlexServer(
+                        account(FakeHttp.deadAddress(), other.address, right.address), "secret-token", client,
+                    )
+                    assertTrue(server.playback("30").url.startsWith(right.address))
+                }
+                assertTrue(other.requests.all { it.path == "/identity" && "x-plex-token" !in it.headers })
+            }
+        }
+    }
+
+    @Test
+    fun asksAgainWhoIsThereAfterACheckFindsAnotherMachine() {
+        var machine = "machine-1"
+        FakeHttp { request ->
+            if (request.path == "/identity") identity(machine) else container(""""size":0""")
+        }.use { fake ->
+            val server = PlexServer(account(fake.address), "secret-token", client)
+            server.libraries()
+            server.libraries()
+            assertEquals(1, fake.requests.count { it.path == "/identity" })
+            machine = "another"
+            assertEquals(ServerStatus.Unreachable, server.check())
+            assertThrows(ServerUnreachable::class.java) { server.libraries() }
+            assertEquals(2, fake.asked.size)
         }
     }
 }

@@ -4,6 +4,7 @@ import app.mizune.servers.JellyfinHttp.Companion.encode
 import app.mizune.subs.SubtitleEncoding
 import app.mizune.subs.SubtitleFiles
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A Plex Media Server. [token] is the server's own (see [PlexResource.accessToken]) and only ever
@@ -23,15 +24,14 @@ class PlexServer(
     private val addresses: List<String>
         get() = address.let { first -> listOf(first) + account.addresses.filter { it != first } }
 
-    /**
-     * Looks for an address where this server, and not some other machine that has the same local
-     * address on another network, answers `/identity`, which needs no token.
-     */
+    /** The addresses where `/identity` has named this server. The token goes to no other. */
+    private val confirmed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Looks for an address where this server answers, asking each who it is again. */
     override fun check(): ServerStatus {
         for (base in addresses) {
             try {
-                val identity = http.request(base, "GET", "/identity")
-                if (!identity.ok || identity.container().string("machineIdentifier") != account.serverId) continue
+                if (!confirm(base)) continue
                 address = base
                 send("/library/sections")
                 return ServerStatus.Ok
@@ -232,21 +232,40 @@ class PlexServer(
     }
 
     /**
-     * Sends the request to the first of the account's addresses that answers, and says which that
-     * was. Everything a server is asked here is a GET.
+     * Whether this server, and not some other machine that has the same local address on another
+     * network, is at [base]. It asks `/identity`, which needs no token.
+     */
+    private fun confirm(base: String): Boolean {
+        val identity = http.request(base, "GET", "/identity")
+        val machine = if (identity.ok) {
+            runCatching { identity.container().string("machineIdentifier") }.getOrNull()
+        } else {
+            null
+        }
+        val same = machine == account.serverId
+        if (same) confirmed.add(base) else confirmed.remove(base)
+        return same
+    }
+
+    /**
+     * Sends the request to the first of the account's addresses that answers as this server, and
+     * says which that was. An address that stops answering has to be confirmed again, as the
+     * network may have changed. Everything a server is asked here is a GET.
      */
     private fun exchange(path: String, headers: Map<String, String> = emptyMap()): Pair<String, PlexHttp.Response> {
         var failure: ServerUnreachable? = null
         for (base in addresses) {
             try {
+                if (base !in confirmed && !confirm(base)) continue
                 val response = http.request(base, "GET", path, token, headers)
                 address = base
                 return base to response
             } catch (e: ServerUnreachable) {
+                confirmed.remove(base)
                 failure = e
             }
         }
-        throw failure!!
+        throw failure ?: ServerUnreachable()
     }
 
     /** Only 401 is about the token; other refusals, such as of remote playback, carry their own message. */
