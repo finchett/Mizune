@@ -71,7 +71,7 @@ class MediaServersTest {
         jellyfin.signedOut = true
         servers.check()
         assertEquals(ServerStatus.SignedOut, servers.status(account()))
-        assertFalse(servers.signedOutByUser(account()))
+        assertFalse(servers.hasNoToken(account()))
     }
 
     @Test
@@ -83,16 +83,16 @@ class MediaServersTest {
         assertNull(secrets.read("one"))
         assertNull(servers.server(account()))
         assertEquals(ServerStatus.SignedOut, servers.status(account()))
-        assertTrue(servers.signedOutByUser(account()))
+        assertTrue(servers.hasNoToken(account()))
         servers.check()
         assertEquals(ServerStatus.SignedOut, servers.status(account()))
         assertEquals(listOf(account()), servers.accounts)
         // as at a later launch, with only what was kept
         val later = MediaServers(settings, secrets, discover = { emptyList() }, openPage = {})
         later.check()
-        assertTrue(later.signedOutByUser(account()))
+        assertTrue(later.hasNoToken(account()))
         servers.add(account(), "another")
-        assertFalse(servers.signedOutByUser(account()))
+        assertFalse(servers.hasNoToken(account()))
     }
 
     @Test

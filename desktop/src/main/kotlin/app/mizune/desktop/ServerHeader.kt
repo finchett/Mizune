@@ -85,8 +85,8 @@ private fun ServerIcon(app: DesktopApp, account: ServerAccount, color: Color, ho
             MenuGroup(account.name, note = account.kind.name, first = true)
             val wrong = when (status) {
                 ServerStatus.Unreachable -> "Can't be reached at ${account.addresses.first().substringAfter("://").trimEnd('/')}"
-                ServerStatus.SignedOut -> if (app.servers.signedOutByUser(account)) {
-                    "You signed out of this server."
+                ServerStatus.SignedOut -> if (app.servers.hasNoToken(account)) {
+                    "Mizune isn't signed in to this server."
                 } else {
                     "The server signed Mizune out."
                 }

@@ -154,14 +154,14 @@ class ServerLibraryTest {
     }
 
     @Test
-    fun theMenuSaysWhenTheUserSignedOut() {
+    fun theMenuSaysMizuneIsNotSignedInAfterSigningOut() {
         fixture.signIn()
         library {
             waitFor("Another Show")
             app.servers.signOut(fixture.account)
             waitFor("Another Show", 0)
             onNode(hasContentDescription("Home server, Jellyfin server")).performClick()
-            waitFor("You signed out of this server.")
+            waitFor("Mizune isn't signed in to this server.")
             assertEquals(0, count("The server signed Mizune out."))
         }
     }

@@ -69,8 +69,8 @@ class MediaServers(
     /** Null until the account has been checked. */
     fun status(account: ServerAccount): ServerStatus? = statuses[account.id]
 
-    /** Whether a signed out account is so by the user's choice, rather than the server refusing its token. */
-    fun signedOutByUser(account: ServerAccount): Boolean = withoutToken[account.id] == true
+    /** Whether a signed out account is so for want of a token, rather than the server refusing it. */
+    fun hasNoToken(account: ServerAccount): Boolean = withoutToken[account.id] == true
 
     /** The account's server, or null when the account is signed out or gone. */
     fun server(account: ServerAccount): MediaServer? = synchronized(lock) {
