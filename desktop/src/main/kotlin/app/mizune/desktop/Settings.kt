@@ -485,6 +485,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         } else {
             videos.putDouble("$k.pos", seconds)
         }
+        videos.remove("$k.hidden")
         markPlayed(path)
     }
 
@@ -520,6 +521,18 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         recent = recent - path
         prefs.put("recent", recent.joinToString("\n"))
     }
+
+    /**
+     * Keeps a media server's video out of Continue watching until it's played here again: the
+     * server has a list of its own, which would otherwise put it straight back.
+     */
+    fun hideFromRow(key: String) {
+        videos.putBoolean("${key(key)}.hidden", true)
+        forgetRecent(key)
+        progressChanges++
+    }
+
+    fun hiddenFromRow(key: String): Boolean = videos.getBoolean("${key(key)}.hidden", false)
 
     /**
      * Where a media server's video starts, in seconds: the later of where it was left here and on

@@ -333,6 +333,20 @@ class ServerPlaybackTest {
         assertEquals(0, fake.count("/stream"))
     }
 
+    @Test
+    fun theNextEpisodeCrossesIntoTheNextSeason() {
+        app.servers.check()
+        fun after(video: Video) = (nextVideo(app, video) as ServerVideo?)?.item?.id
+        fun episode(season: Int, number: Int) = ServerVideo(
+            account,
+            ServerItem("e$season$number", ItemType.Episode, "", seriesId = "show", seriesName = "Show Name", episodeIndex = number, seasonIndex = season),
+        )
+        assertEquals("e12", after(episode(1, 1)))
+        assertEquals("e21", after(episode(1, 2)))
+        assertEquals(null, after(episode(2, 2)))
+        assertEquals(null, after(ServerVideo(account, ServerItem("film", ItemType.Film, "Lighthouse"))))
+    }
+
     @Test(timeout = 90_000)
     fun aCardsClipIsCutFromTheProxy() {
         needsMpv()

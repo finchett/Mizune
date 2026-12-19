@@ -61,7 +61,9 @@ internal class ServerLibrary(private val servers: MediaServers, private val logE
     private val homes = mutableStateMapOf<String, Home>()
     private val listings = mutableStateMapOf<Pair<String, String>, List<ServerItem>>()
 
-    /** Counts changes made from the app, so that it lists again. */
+    private val items = mutableStateMapOf<Pair<String, String>, ServerItem>()
+
+    /** Counts changes made from the app, so that the library lists again. */
     var changes by mutableIntStateOf(0)
         private set
 
@@ -74,6 +76,13 @@ internal class ServerLibrary(private val servers: MediaServers, private val logE
 
     /** What's directly inside [copy], or null until it has been listed. */
     fun children(copy: ServerCopy): List<ServerItem>? = listings[copy.account.id to copy.item.id]
+
+    /** The item [id] of [account]'s server, or null until [loadItem] has asked for it. */
+    fun item(account: ServerAccount, id: String): ServerItem? = items[account.id to id]
+
+    fun loadItem(account: ServerAccount, id: String) = load(account) { server ->
+        items[account.id to id] = server.item(id)
+    }
 
     /** Something was watched on a server, so what it has is listed again. */
     fun changed() {

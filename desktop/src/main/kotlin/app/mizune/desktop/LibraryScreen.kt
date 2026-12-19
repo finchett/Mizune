@@ -55,6 +55,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +90,7 @@ import app.mizune.library.isVideoName
 import app.mizune.servers.ItemType
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerItem
+import app.mizune.servers.ServerKeys
 import app.mizune.servers.ServerKind
 import app.mizune.ui.CopyIcon
 import app.mizune.ui.FolderMark
@@ -169,11 +171,127 @@ private fun videosIn(folder: File): List<File> =
     folder.listFiles().orEmpty().filter { it.isFile && !it.isHidden && isVideoName(it.name) }
         .sortedWith(compareBy(NaturalOrder) { it.name })
 
-/** The video after [video] in its folder, in the order the library lists them, or null for the last one. */
-fun nextVideo(video: Video): Video? = when (video) {
-    is LocalVideo -> nextFile(video.file)
-    // the server's next episode comes with playback
-    is ServerVideo -> null
+/**
+ * The video after [video]: the next one in its folder, in the order the library lists them, or for
+ * an episode of a show that a media server has, the next of the show as its pages list it, on into
+ * the next season. Null for the last one, and for a server's film. It may ask the servers, so call
+ * it off the UI thread.
+ */
+internal fun nextVideo(app: DesktopApp, video: Video): Video? = when (video) {
+    is LocalVideo -> {
+        val show = showFolder(app, video.file)
+        val copies = show?.let { copiesOf(app, it) }.orEmpty()
+        val next = if (copies.isEmpty()) null else nextInShow(app, show, copies, video)
+        // a file the show's pages don't list goes on through its folder
+        if (next == null) nextFile(video.file) else next.video
+    }
+    is ServerVideo -> nextEpisode(app, video)
+}
+
+/** The next video of a show, [video] null for the last one. */
+private class Next(val video: Video?)
+
+/** The folder of the show [file] is an episode of: one at the top of the library, or a season's folder in one. */
+private fun showFolder(app: DesktopApp, file: File): File? {
+    val root = app.settings.libraryRoot?.let(::File) ?: return null
+    val folder = file.parentFile ?: return null
+    return when {
+        folder.parentFile == root -> folder
+        folder.parentFile?.parentFile == root && seasonNumber(folder.name) != null -> folder.parentFile
+        else -> null
+    }
+}
+
+private fun nextEpisode(app: DesktopApp, video: ServerVideo): Video? {
+    val item = video.item
+    val series = item.seriesId?.takeIf { item.type == ItemType.Episode } ?: return null
+    val alone = listOf(ServerCopy(video.account, ServerItem(series, ItemType.Show, item.seriesName.orEmpty())))
+    val name = item.seriesName?.takeIf { app.settings.serverShowsMixed(video.account.id) }
+    val folder = name?.let {
+        app.settings.libraryRoot?.let(::File)?.let(::foldersIn)?.firstOrNull { dir ->
+            titleKey(app.settings.title(dir.name)) == titleKey(name)
+        }
+    }
+    val copies = folder?.let { copiesOf(app, it) }.orEmpty()
+        .takeIf { copies -> copies.any { it.account.id == video.account.id && it.item.id == series } }
+    return nextInShow(app, folder.takeIf { copies != null }, copies ?: alone, video)?.video
+}
+
+/**
+ * What follows [video] in the show with [copies] on servers and perhaps a local [folder], in the
+ * order of the show's pages ([pageSections]); null when [video] isn't found there.
+ */
+private fun nextInShow(app: DesktopApp, folder: File?, copies: List<ServerCopy>, video: Video): Next? {
+    copies.forEach(app.serverLibrary::loadChildren)
+    val seasons = seasonsOf(app, copies) ?: return null
+    val local = folder?.let(::foldersIn).orEmpty().mapNotNull { dir -> seasonNumber(dir.name)?.let { it to dir } }.toMap()
+    val bySeason = seasons.groupBy { it.item.seasonIndex }
+    val split = bySeason.size > 1 || local.isNotEmpty()
+    val beside = folder?.let(::videosIn).orEmpty()
+    val numbers: List<Int?> = if (split) seasonOrder(local.keys + bySeason.keys) else listOf(null)
+
+    /** A season's episodes, or the whole of a show that isn't split into seasons. */
+    fun episodes(number: Int?): List<Card> {
+        val holders = if (split) bySeason[number].orEmpty() else seasons
+        // a show without seasons holds its own episodes, listed above
+        holders.filter { it !in copies }.forEach(app.serverLibrary::loadChildren)
+        val own = if (split) local[number]?.let(::videosIn).orEmpty() else beside
+        val (files, fileNumbers) = seasonFiles(app, own, if (split) beside else emptyList(), number)
+        return episodeCards(app, files, fileNumbers, episodesIn(app, holders).orEmpty(), number)
+    }
+
+    fun videoOf(card: Card): Video? = when (card) {
+        is Card.LocalFile -> card.video
+        is Card.RemoteVideo -> card.video
+        else -> null
+    }
+
+    // where it is by itself, or else by its number: a server's episode that's listed as the file here
+    val at = when (video) {
+        is LocalVideo -> numbers.firstOrNull { number -> !split || video.file.parentFile == local[number] || video.file in beside }
+        is ServerVideo -> video.item.seasonIndex.takeIf { split }
+    }
+    val season = if (video is LocalVideo && video.file in beside && split) {
+        Titles.episodeNumbers(beside.map { it.name })[beside.indexOf(video.file)]?.let { it.season ?: 1 } ?: return null
+    } else {
+        at
+    }
+    if (season !in numbers) return null
+    val cards = episodes(season)
+    var index = cards.indexOfFirst { videoOf(it)?.key == video.key }
+    if (index < 0 && video is ServerVideo && video.item.episodeIndex != null) {
+        val files = cards.filterIsInstance<Card.LocalFile>()
+        val parsed = Titles.episodeNumbers(files.map { it.video.name })
+        val file = files.indices.firstOrNull { parsed[it]?.episode == video.item.episodeIndex }
+        if (file != null) index = cards.indexOf(files[file])
+    }
+    if (index < 0) return null
+    cards.getOrNull(index + 1)?.let { return Next(videoOf(it)) }
+    // on to the next season, but never from the seasons into the specials or out of them
+    if (season == null || season == 0) return Next(null)
+    val later = numbers.drop(numbers.indexOf(season) + 1).filter { it != null && it != 0 }
+    return Next(later.firstNotNullOfOrNull { episodes(it).firstOrNull()?.let(::videoOf) })
+}
+
+/** Specials after the seasons, and any without a number after those. */
+private fun seasonOrder(numbers: Collection<Int?>): List<Int?> =
+    numbers.distinct().sortedBy { if (it == null) Int.MAX_VALUE else if (it == 0) Int.MAX_VALUE - 1 else it }
+
+/**
+ * The files of the season [number]: [own], those of its folder, and those [beside] the season
+ * folders whose names say they're of it; each with the number its name gives.
+ */
+private fun seasonFiles(
+    app: DesktopApp,
+    own: List<File>,
+    beside: List<File>,
+    number: Int?,
+): Pair<List<Card.LocalFile>, List<Titles.EpisodeNumber?>> {
+    val besideNumbers = Titles.episodeNumbers(beside.map { it.name })
+    val inSeason = beside.indices.filter { i -> besideNumbers[i]?.let { (it.season ?: 1) == number } == true }
+    val besideCards = fileCards(app, beside)
+    val files = fileCards(app, own) + inSeason.map { besideCards[it] }
+    return files to Titles.episodeNumbers(own.map { it.name }) + inSeason.map { besideNumbers[it] }
 }
 
 private fun nextFile(file: File): Video? {
@@ -240,38 +358,76 @@ private fun coverIn(folder: File, depth: Int = 3): File? {
         .firstNotNullOfOrNull { dir -> videosIn(dir).firstOrNull() ?: coverIn(dir, depth - 1) }
 }
 
-/** The media servers' own continue watching lists. */
+/** The videos on [account]'s server that were stopped partway here, by their ids, newest first. */
+private fun playedHere(app: DesktopApp, account: ServerAccount): List<String> {
+    val prefix = ServerKeys.of(account, "")
+    return app.settings.recent.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
+}
+
+/**
+ * What to go on with on the media servers: what was stopped partway here, and the servers' own
+ * continue watching lists, a video in both listed once.
+ */
 private fun serverResume(app: DesktopApp): List<Resume> = app.serverLibrary.accounts.flatMap { account ->
-    app.serverLibrary.home(account)?.resume.orEmpty()
-        .filter { it.position > 0 && (it.runtime ?: 0.0) > 0 && it.type in PLAYABLE }
-        // a show once, as for local videos
-        .distinctBy { it.seriesId ?: it.id }
-        .map { item ->
+    val settings = app.settings
+    val theirs = app.serverLibrary.home(account)?.resume.orEmpty()
+    val mine = playedHere(app, account).mapNotNull { id ->
+        val key = ServerKeys.of(account, id)
+        val item = app.serverLibrary.item(account, id) ?: theirs.firstOrNull { it.id == id }
+        item?.takeIf { settings.position(key) > 0 && settings.duration(key) > 0 }
+    }
+    val recent = settings.recent
+    (mine + theirs).distinctBy { it.id }
+        .filter { it.type in PLAYABLE && !settings.hiddenFromRow(ServerKeys.of(account, it.id)) }
+        .sortedBy { recent.indexOf(ServerKeys.of(account, it.id)).takeIf { at -> at >= 0 } ?: Int.MAX_VALUE }
+        .mapNotNull { item ->
+            val key = ServerKeys.of(account, item.id)
+            val length = item.runtime?.takeIf { it > 0 } ?: settings.duration(key)
+            val position = settings.startPosition(key, item.position, item.played)
+            if (position <= 0 || length <= 0) return@mapNotNull null
             val number = item.episodeIndex?.let { if ((item.seasonIndex ?: 1) > 1) "S${item.seasonIndex} E$it" else "Episode $it" }
             val show = item.seriesName.takeIf { item.type == ItemType.Episode }
             val title = number.takeIf { show != null } ?: item.name
-            Resume(
+            item to Resume(
                 video = ServerVideo(account, item),
                 show = show,
                 title = title,
-                left = RecentVideos.timeLeft(item.runtime!! - item.position),
-                progress = item.share,
+                left = RecentVideos.timeLeft(length - position),
+                progress = (position / length).toFloat().coerceIn(0f, 1f),
                 of = show?.let(::titleKey),
                 faded = !app.serverLibrary.reachable(account),
             )
         }
+        // a show once, as for local videos
+        .distinctBy { (item, _) -> item.seriesId ?: item.id }
+        .map { it.second }
+}
+
+/** Asks the servers about the videos stopped partway here, again after changes. */
+@Composable
+private fun LoadPlayedHere(app: DesktopApp) {
+    for (account in app.serverLibrary.accounts) for (id in playedHere(app, account)) key(account.id, id) {
+        val status = app.servers.status(account)
+        LaunchedEffect(status, app.serverLibrary.changes) {
+            withContext(Dispatchers.IO) { app.serverLibrary.loadItem(account, id) }
+        }
+    }
 }
 
 /**
  * Local and server videos to go on with, those played here latest first and then the server's. A
- * show that's mixed in and in both places is picked up once.
+ * show that's mixed in and in both places is picked up once, where it was last played here.
  */
 private fun continueWatching(app: DesktopApp, local: List<Resume>, server: List<Resume>): List<Resume> {
     if (server.isEmpty()) return local
-    val here = local.mapNotNullTo(HashSet()) { it.of }
-    val others = server.filterNot { it.of in here && app.settings.serverShowsMixed((it.video as ServerVideo).account.id) }
     val recent = app.settings.recent
-    return (local + others).sortedBy { recent.indexOf(it.video.key).takeIf { at -> at >= 0 } ?: Int.MAX_VALUE }
+    fun rank(item: Resume) = recent.indexOf(item.video.key).takeIf { at -> at >= 0 } ?: Int.MAX_VALUE
+    fun mixed(item: Resume) = app.settings.serverShowsMixed((item.video as ServerVideo).account.id)
+    val here = local.filter { it.of != null }.associateBy { it.of }
+    // the server's copy of a show that's here gives way, unless it was played more lately
+    val others = server.filterNot { item -> mixed(item) && here[item.of]?.let { rank(it) <= rank(item) } == true }
+    val newer = others.filter(::mixed).mapNotNullTo(HashSet()) { it.of }
+    return (local.filterNot { it.of in newer } + others).sortedBy(::rank)
 }
 
 private val PLAYABLE = setOf(ItemType.Episode, ItemType.Film, ItemType.Video)
@@ -474,9 +630,7 @@ private fun pageSections(
 
     if (split && season == null && place !is ServerPlace.Season) {
         val show = place as? ServerPlace.Show ?: ServerPlace.Show(shows)
-        val numbers = (localSeasons.keys + bySeason.keys)
-            // specials after the seasons, and any without a number after those
-            .sortedBy { if (it == null) Int.MAX_VALUE else if (it == 0) Int.MAX_VALUE - 1 else it }
+        val numbers = seasonOrder(localSeasons.keys + bySeason.keys)
         val cards = numbers.map { number ->
             val copies = bySeason[number].orEmpty()
             localSeasons[number]?.let { Card.LocalFolder(it, app.settings.title(it.dir.name), copies) }
@@ -498,15 +652,10 @@ private fun pageSections(
 
     // one season's episodes
     val number = (place as? ServerPlace.Season)?.number ?: season
-    val own = if (place is ServerPlace.Season) emptyList() else fileCards(app, listing.videos)
-    val ownNumbers = if (place is ServerPlace.Season) emptyList() else Titles.episodeNumbers(listing.videos.map { it.name })
+    val own = if (place is ServerPlace.Season) emptyList() else listing.videos
     // the files of this season that lie in the show's folder itself
     val beside = if (place is ServerPlace.Season) listing.videos else above
-    val besideNumbers = Titles.episodeNumbers(beside.map { it.name })
-    val inSeason = beside.indices.filter { i -> besideNumbers[i]?.let { (it.season ?: 1) == number } == true }
-    val besideCards = fileCards(app, beside)
-    val files = own + inSeason.map { besideCards[it] }
-    val numbers = ownNumbers + inSeason.map { besideNumbers[it] }
+    val (files, numbers) = seasonFiles(app, own, beside, number)
     val episodes = episodesIn(app, holders)
     // a local folder is shown without waiting for its server
     val listed = episodes != null && (shows.isEmpty() || seasons != null)
@@ -744,6 +893,9 @@ private fun FolderContents(
     }
     val shown = listing ?: return
     if (!looked) return
+    if (wanted) LoadPlayedHere(app)
+    // read here, so a video taken out of the row or marked goes at once
+    app.settings.progressChanges
     val continuing = if (wanted) continueWatching(app, resume, serverResume(app)) else emptyList()
     // the library's own folder by its name too, as every folder below it is; the header says Library
     val title = place?.title ?: folder?.let { app.settings.title(it.name) }.orEmpty().ifEmpty { "Your library" }
@@ -1217,6 +1369,7 @@ private fun VideoMenu(
                 app.serverLibrary.setPlayed(copy, false)
             }
         }
+        if (onGoToFolder != null) Choice("Remove from row", close, { RemoveIcon(it) }) { app.settings.hideFromRow(key) }
         Unit
     }
 }

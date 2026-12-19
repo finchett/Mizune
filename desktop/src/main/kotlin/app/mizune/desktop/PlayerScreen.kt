@@ -207,7 +207,7 @@ internal fun PlayerScreen(
     val scope = rememberCoroutineScope()
 
     var next by remember { mutableStateOf<Video?>(null) }
-    LaunchedEffect(session) { next = withContext(Dispatchers.IO) { runCatching { nextVideo(session.video) }.getOrNull() } }
+    LaunchedEffect(session) { next = withContext(Dispatchers.IO) { runCatching { nextVideo(app, session.video) }.getOrNull() } }
 
     var subtitleStatus by remember { mutableStateOf<String?>("Reading subtitles…") }
     // the text tracks, read or not; picture tracks come in later
