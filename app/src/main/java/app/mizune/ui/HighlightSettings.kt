@@ -80,8 +80,8 @@ internal fun HighlightSettings(app: App, ankiEnabled: Boolean, frequencySetup: @
     }
     if (showScores) {
         var target by remember { mutableIntStateOf(prefs.comprehensionTarget) }
-        ChoiceRow("Known word target", "$target%", (80..100 step 5).map { "$it%" },
-            "Highlight the video in each folder closest to this target.") {
+        ChoiceRow("Known word target", "$target%", comprehensionTargets.map { "$it%" },
+            "Badge colours show how each video compares with this target.") {
             target = it.removeSuffix("%").toInt()
             prefs.comprehensionTarget = target
         }

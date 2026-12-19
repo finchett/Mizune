@@ -2,6 +2,7 @@ package app.mizune.desktop
 
 import app.mizune.ui.FrequencyIcon
 import app.mizune.ui.FrequencyPalette
+import app.mizune.ui.comprehensionTargets
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -681,7 +682,7 @@ private fun PlaybackPane(app: DesktopApp) {
             if (settings.showComprehension && settings.ankiEnabled) {
                 NestedDivider()
                 Box(Modifier.padding(start = NESTED_INSET)) {
-                    SettingRow("Target percentage", "Mizune recommends the video closest to this percentage of known words.") {
+                    SettingRow("Target percentage", "Badge colours show how each video compares with this percentage of known words.") {
                         Select(
                             "${settings.comprehensionTarget}%", comprehensionTargets.map { "$it%" },
                             { settings.updateComprehensionTarget(comprehensionTargets[it]) }, width = 90.dp,

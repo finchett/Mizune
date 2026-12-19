@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.ScoreBand
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.SideEffect
@@ -23,11 +24,11 @@ import java.util.prefs.Preferences
 class ScoreMarkTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    @Test fun recommendationClearsEpisodeMarksAndProgressWithoutMovingTheTitle() {
+    @Test fun theBadgeKeepsItsSizeAndPlaceWhileItLoads() {
         val node = "app/mizune-test/score-mark"
         try {
             val app = DesktopApp(tmp.root, tmp.newFolder(), Settings(node))
-            val score = mutableStateOf<ComprehensionScore?>(null)
+            val score = mutableStateOf(ComprehensionScore(null))
             lateinit var cardDensity: Density
             runDesktopComposeUiTest {
                 setContent {
@@ -36,33 +37,38 @@ class ScoreMarkTest {
                         SideEffect { cardDensity = density }
                         Box(Modifier.width(232.dp)) {
                             LibraryCard(app, null, "123", 0.65f, "Lesson", null, {}, watched = true,
-                                scoreMark = { score.value?.let { ScoreMark(it, 90) } })
+                                scoreMark = { ScoreMark(score.value, 90) })
                         }
                     }
                 }
                 fun bounds(text: String) = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                fun badge(description: String) =
+                    onNodeWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                waitForIdle()
                 val title = bounds("Lesson")
-                score.value = ComprehensionScore(null)
-                waitForIdle()
-                onNodeWithContentDescription("Working out known words", useUnmergedTree = true).assertExists()
-                score.value = ComprehensionScore(100)
-                waitForIdle()
-                val mark = onNodeWithContentDescription("Closest to your 90% target. 100% known",
-                    useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-                val episodeNumber = bounds("123")
-                assertTrue(mark.left > episodeNumber.right)
-                assertTrue(mark.top > episodeNumber.bottom)
+                val loading = badge("Working out known words")
+                for (percent in listOf(8, 100)) {
+                    score.value = ComprehensionScore(percent)
+                    waitForIdle()
+                    assertEquals(loading, badge("$percent% of words are in your Anki decks"))
+                    assertEquals(title, bounds("Lesson"))
+                }
+                assertTrue(loading.left > bounds("123").right)
                 // The title starts 10.dp below the image. The progress track ends 11.dp above its bottom.
-                val progressGap = with(cardDensity) { (title.top - mark.bottom).toDp() } - 10.dp - 11.dp
+                val progressGap = with(cardDensity) { (title.top - loading.bottom).toDp() } - 10.dp - 11.dp
                 assertEquals(8f, progressGap.value, 1f)
-                assertEquals(title, bounds("Lesson"))
-                score.value = ComprehensionScore(89)
-                waitForIdle()
-                onNodeWithContentDescription("Closest to your 90% target. 89% known", useUnmergedTree = true).assertExists()
-                assertEquals(title, bounds("Lesson"))
             }
         } finally {
             Preferences.userRoot().node(node).removeNode()
         }
+    }
+
+    @Test fun coloursFollowTheTarget() {
+        val bands = listOf(100, 94, 93, 87, 86, 77, 76, 0).map { ScoreBand.of(it, 90) }
+        assertEquals(
+            listOf(ScoreBand.Easier, ScoreBand.Easier, ScoreBand.Near, ScoreBand.Near,
+                ScoreBand.Harder, ScoreBand.Harder, ScoreBand.MuchHarder, ScoreBand.MuchHarder),
+            bands,
+        )
     }
 }

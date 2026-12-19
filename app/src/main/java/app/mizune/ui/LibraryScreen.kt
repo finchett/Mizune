@@ -35,14 +35,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.rememberTooltipState
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -415,12 +415,10 @@ private fun FolderGrid(
     }
     val videos = shown.videos.mapIndexed { i, video -> Entry.Video(video, i + 1) }
     val known = rememberComprehensionDeck(app)
-    val target = app.prefs.comprehensionTarget
     val onScreen by remember(gridState) {
         derivedStateOf { gridState.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key } }
     }
     val scores = rememberFolderScores(app, known, shown.videos, shown.all) { it in onScreen }
-    val recommendation by remember(scores, target) { derivedStateOf { closestAndroidVideo(scores, target) } }
     val detail = listOfNotNull(count(folders.size, "folder"), count(videos.size, "video")).joinToString(" · ")
     LazyVerticalGrid(
         state = gridState,
@@ -484,7 +482,6 @@ private fun FolderGrid(
                 VideoCard(
                     app, entry.file, name, number,
                     score = scores[key],
-                    recommended = recommendation == key,
                     menu = { close -> VideoMenu(app, entry.file, close, onPlay = { onOpenVideo(entry.file, shown.all) }, onChanged = { changes++ }) },
                 ) { onOpenVideo(entry.file, shown.all) }
             }
@@ -678,7 +675,6 @@ private fun VideoCard(
     app: App, video: LibraryFile, title: String, number: Int?,
     detail: String? = null, leftOff: Boolean = false,
     score: AndroidScore? = null,
-    recommended: Boolean = false,
     // what a long press offers, if anything, given a way to close it
     menu: (@Composable (close: () -> Unit) -> Unit)? = null,
     onClick: () -> Unit,
@@ -731,23 +727,7 @@ private fun VideoCard(
                 if (watched && app.prefs.showProgress && app.prefs.progressChecks) WatchedMark(Modifier.align(Alignment.TopEnd).padding(8.dp))
                 if (progress > 0f && app.prefs.showProgress && app.prefs.videoProgress) ProgressLine(progress, Modifier.align(Alignment.BottomStart))
                 score?.let {
-                    // still being worked out: the badge's shape, pulsing, with no figure
-                    val pending = it.percent == null
-                    val pulse = if (!pending) 1f else rememberInfiniteTransition(label = "score").animateFloat(
-                        0.35f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "score",
-                    ).value
-                    val label = if (recommended) "Closest · ${it.percent}%" else "${it.percent ?: 0}% known"
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (pending) Color.Transparent else if (recommended) scheme.onPrimary else Color.White,
-                        maxLines = 1,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 19.dp)
-                            .graphicsLayer { alpha = pulse }
-                            .then(if (pending) Modifier.clearAndSetSemantics { contentDescription = "Working out known words" } else Modifier)
-                            .background(if (recommended) scheme.primary else Color.Black.copy(alpha = 0.76f), RoundedCornerShape(5.dp))
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                    )
+                    ScoreMark(it, app.prefs.comprehensionTarget, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 19.dp))
                 }
             }
             Column(Modifier.padding(start = 2.dp, end = 2.dp, bottom = 4.dp)) {
@@ -884,4 +864,29 @@ private fun coverIn(context: Context, files: List<LibraryFile>, depth: Int = 3):
             children.filter { it.isVideo }.minWithOrNull(compareBy(NaturalOrder) { it.name })
                 ?: coverIn(context, children, depth - 1)
         }
+}
+
+/** The badge, which says what its figure means when tapped. The rest of the card still plays the video. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScoreMark(score: AndroidScore, target: Int, modifier: Modifier) {
+    val percent = score.percent
+    if (percent == null) return ScoreBadge(null, target, modifier)
+    val state = rememberTooltipState(isPersistent = true)
+    val scope = rememberCoroutineScope()
+    Box(modifier) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above, 4.dp),
+            tooltip = { PlainTooltip { Text(scoreExplanation(percent)) } },
+            state = state,
+            focusable = false,
+            enableUserInput = false,
+        ) {
+            ScoreBadge(percent, target, Modifier.clickable {
+                if (state.isVisible) state.dismiss() else scope.launch {
+                    withTimeoutOrNull(2500) { state.show() }
+                }
+            })
+        }
+    }
 }

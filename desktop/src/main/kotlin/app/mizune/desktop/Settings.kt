@@ -1,6 +1,7 @@
 package app.mizune.desktop
 
 import app.mizune.ui.FrequencyPalette
+import app.mizune.ui.comprehensionTargets
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf

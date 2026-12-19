@@ -1,5 +1,6 @@
 package app.mizune
 
+import app.mizune.ui.comprehensionTargets
 import app.mizune.ui.FrequencyPalette
 import android.content.Context
 import androidx.compose.runtime.mutableStateOf
@@ -112,8 +113,8 @@ class Prefs(context: Context) {
 
     /** The desired comprehension for the library's episode suggestion. */
     var comprehensionTarget: Int
-        get() = prefs.getInt("comprehension_target", 90).takeIf { it in 80..100 && it % 5 == 0 } ?: 90
-        set(value) = prefs.edit { putInt("comprehension_target", value.coerceIn(80, 100)) }
+        get() = prefs.getInt("comprehension_target", 90).takeIf { it in comprehensionTargets } ?: 90
+        set(value) = prefs.edit { putInt("comprehension_target", value) }
 
     var showComprehension: Boolean
         get() = prefs.getBoolean("show_comprehension", false)

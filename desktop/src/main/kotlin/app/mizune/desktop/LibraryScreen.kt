@@ -1,5 +1,7 @@
 package app.mizune.desktop
 
+import app.mizune.ui.ScoreBadge
+import app.mizune.ui.scoreExplanation
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -50,10 +52,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,7 +60,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -390,17 +387,10 @@ private fun FolderContents(
             maxOf((maxWidth.roundToPx() - 64.dp.roundToPx() + spacing) / (232.dp.roundToPx() + spacing), 1)
         }
         val grid = rememberLazyGridState()
-        // Compare the folder's videos, without rearranging episodes.
         val onScreen by remember(grid) {
             derivedStateOf { grid.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key } }
         }
         val scores = rememberFolderScores(app, LocalKnownWords.current, shown.videos) { it.path in onScreen }
-        val closest by remember(folder, app) {
-            derivedStateOf {
-                val done = scores.mapNotNull { (video, score) -> score.percent?.let { video to it } }.toMap()
-                if (done.size < 2) null else closestVideo(done, app.settings.comprehensionTarget)
-            }
-        }
         // about half the window, but never so short it's a strip or so tall the grid's out of sight
         val pictureHeight = (maxHeight * 0.56f).coerceIn(300.dp, 620.dp)
         // the header goes clear while the picture is under it, and solid once it has scrolled away
@@ -440,7 +430,7 @@ private fun FolderContents(
                 LibraryCard(
                     app = app,
                     thumbnailOf = item.video,
-                    scoreMark = { rememberComprehension(app, LocalKnownWords.current, item.video)?.let { ScoreMark(it) } },
+                    scoreMark = { rememberComprehension(app, LocalKnownWords.current, item.video)?.let { ScoreMark(it, app.settings.comprehensionTarget) } },
                     leftOff = true,
                     badge = null,
                     progress = item.progress,
@@ -484,7 +474,7 @@ private fun FolderContents(
                     thumbnailOf = video,
                     scoreMark = {
                         scores[video]?.let {
-                            ScoreMark(it, if (closest == video) app.settings.comprehensionTarget else null)
+                            ScoreMark(it, app.settings.comprehensionTarget)
                         }
                     },
                     // a title that already says which episode it is needs no place number beside it
@@ -563,7 +553,7 @@ private fun LargePicture(
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.66f)))),
         )
         rememberComprehension(app, LocalKnownWords.current, item.video)?.let {
-            Box(Modifier.align(Alignment.TopEnd).padding(top = HeaderHeight + 32.dp, end = 32.dp)) { ScoreMark(it) }
+            Box(Modifier.align(Alignment.TopEnd).padding(top = HeaderHeight + 32.dp, end = 32.dp)) { ScoreMark(it, app.settings.comprehensionTarget) }
         }
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
@@ -832,38 +822,8 @@ private fun rememberThumbnail(app: DesktopApp, video: File, leftOff: Boolean = f
 internal val ComprehensionScore.label: String get() = "$percent% known"
 
 @Composable
-internal fun ScoreMark(score: ComprehensionScore, closestTarget: Int? = null) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(6.dp)
-    if (score.percent == null) {
-        // still being worked out: the badge's shape, pulsing, with no figure
-        val pulse by rememberInfiniteTransition().animateFloat(
-            0.35f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse),
-        )
-        Text(
-            "00% known",
-            style = MaterialTheme.typography.labelMedium,
-            color = Color.Transparent,
-            maxLines = 1,
-            modifier = Modifier.clearAndSetSemantics { contentDescription = "Working out known words" }
-                .graphicsLayer { alpha = pulse }
-                .background(Color.Black.copy(alpha = 0.76f), shape)
-                .padding(horizontal = 7.dp, vertical = 2.dp),
-        )
-        return
-    }
-    val closest = closestTarget != null
-    val description = buildString {
-        if (closest) append("Closest to your $closestTarget% target. ")
-        append("${score.percent}% known")
-    }
-    Text(
-        if (closest) "Closest · ${score.percent}%" else score.label,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (closest) scheme.onPrimary else Color.White,
-        maxLines = 1,
-        modifier = Modifier.clearAndSetSemantics { contentDescription = description }
-            .background(if (closest) scheme.primary else Color.Black.copy(alpha = 0.76f), shape)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-    )
+internal fun ScoreMark(score: ComprehensionScore, target: Int) {
+    val percent = score.percent
+    if (percent == null) ScoreBadge(null, target)
+    else Hint(scoreExplanation(percent), null) { ScoreBadge(percent, target) }
 }

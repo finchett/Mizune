@@ -21,7 +21,6 @@ import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.SubtitleTrack
 import java.io.File
 import java.security.MessageDigest
-import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -63,7 +62,7 @@ internal fun rememberComprehensionDeck(app: App): Set<String>? {
     return known
 }
 
-/** Scores every video in a folder, on screen or not, so that only one of them is the closest. */
+/** Scores every video in a folder: those on screen first, then the rest so they are ready when scrolled to. */
 @Composable
 internal fun rememberFolderScores(
     app: App, known: Set<String>?, videos: List<LibraryFile>, siblings: List<LibraryFile>,
@@ -181,9 +180,3 @@ private suspend fun analyseTrack(
     }
     return Comprehension(counts)
 }
-
-internal fun closestAndroidVideo(scores: Map<String, AndroidScore>, target: Int): String? =
-    scores.filterValues { it.percent != null }.takeIf { it.size >= 2 }?.entries?.minWithOrNull(
-        compareBy<Map.Entry<String, AndroidScore>> { abs(it.value.percent!! - target) }
-            .thenByDescending { it.value.percent!! }.thenBy { it.key },
-    )?.key

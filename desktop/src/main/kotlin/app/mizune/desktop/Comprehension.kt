@@ -58,7 +58,7 @@ internal suspend fun indexTrack(
     return Comprehension(counts)
 }
 
-/** Scores every video in a folder, on screen or not, so that only one of them is the closest. */
+/** Scores every video in a folder: those on screen first, then the rest so they are ready when scrolled to. */
 @Composable
 internal fun rememberFolderScores(
     app: DesktopApp, known: Set<String>?, videos: List<File>, visible: (File) -> Boolean = { true },

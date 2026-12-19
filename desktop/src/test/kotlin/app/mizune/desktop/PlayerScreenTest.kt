@@ -207,7 +207,8 @@ class PlayerScreenTest {
             runDesktopComposeUiTest {
                 setContent { scores = rememberFolderScores(app, setOf("写真"), videos) }
                 waitUntil(timeoutMillis = 20_000) { scores.size == 30 && scores.values.all { it.percent != null } }
-                assertEquals(videos.last(), closestVideo(scores.mapValues { it.value.percent!! }, 90))
+                assertEquals(100, scores[videos.last()]?.percent)
+                assertEquals(0, scores[videos.first()]?.percent)
             }
         } finally {
             Preferences.userRoot().node(prefs).removeNode()

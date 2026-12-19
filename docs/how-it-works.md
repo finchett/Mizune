@@ -37,10 +37,11 @@
   the selected decks. **Mature cards only** applies even when highlighting is off.
   For longer tracks, Mizune first shows a figure from a sample of lines, then updates it
   once it has checked the remaining lines. Mizune keeps completed counts and the last
-  successful word list locally. Mizune scores every video in the open folder
-  and marks the one nearest your target as **Closest**. Videos on screen are scored
-  first, each showing an empty badge until its figure is ready, and the mark can move until
-  all the scores are in. The target starts at 90%. Episode order stays the same.
+  successful word list locally. Videos on screen are scored
+  first, then the rest of the open folder, each showing an empty badge until its figure is
+  ready. The badge's colour compares the figure with your target, which starts at 90%:
+  green within 3 points, blue above that, amber up to 13 points below, and red further
+  below. Point at the badge on desktop, or tap it on Android, to see what it counts.
   On desktop, choose **Refresh** beside **Decks to check** to read the list again.
 - When a video opens, Mizune reads the field mapped to Word for each note type. For note
   types without a saved mapping, Mizune recognises fields such as Word and Expression.
