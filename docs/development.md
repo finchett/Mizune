@@ -75,6 +75,13 @@ MIZUNE_TEST_MP4_SRT=episode.srt \  # ffmpeg -i episode.mp4 -map 0:s:0 episode.sr
 ./gradlew :core:jvmTest
 ```
 
+The stores for media server sign-ins are tried against the system's real keychain or keyring only
+when asked, under a throwaway name:
+
+```sh
+MIZUNE_TEST_KEYCHAIN=1 ./gradlew :desktop:test --tests '*ServerSecretsTest'
+```
+
 The README's screenshots come from `ReadmeScreenshots`, which renders the real screens at twice
 the size. Its header says what it needs.
 
