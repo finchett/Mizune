@@ -57,6 +57,19 @@ class LineWords(val text: String, val words: List<Word>) {
 
     /** The word holding the character at [index], if one does. */
     fun wordAt(index: Int): IntRange? = words.firstOrNull { index >= it.start && index < it.end }?.let { it.start until it.end }
+
+    /**
+     * Where the word after (or before) the one looked up at [start], [length] long, begins, for the
+     * keys that step through a line; null at the line's end. Punctuation is stepped over. With no
+     * [start], the line's first word, or going back its last.
+     */
+    fun step(start: Int?, length: Int, forward: Boolean): Int? {
+        val stops = words.filter { word -> (word.start until word.end).any { text[it].isLetterOrDigit() } }
+        return when {
+            forward -> stops.firstOrNull { start == null || it.start >= start + maxOf(length, 1) }
+            else -> stops.lastOrNull { start == null || it.start < start }
+        }?.start
+    }
 }
 
 /** Where a line's word is, as the panel picks one for each line, and what was found there; null where nothing was. */

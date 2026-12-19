@@ -476,6 +476,7 @@ export class Tutorial {
     };
     switch (step) {
       case 'words':
+        hint(hints, [...caps('PreviousWord'), ...caps('NextWord')], 'The previous or next word');
         if (anki) hint(hints, caps('AddCard'), 'Save the word as an Anki card');
         break;
       case 'lines':

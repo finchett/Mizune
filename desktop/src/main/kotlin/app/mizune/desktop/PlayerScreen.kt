@@ -180,6 +180,8 @@ class PlayerKeys {
     var fullscreen by mutableStateOf(false)
     /** Makes an Anki card of the word looked up first, when cards are turned on. */
     var onAddCard: () -> Unit = {}
+    /** Looks up the next word of the line, or with false the one before. */
+    var onStepWord: (forward: Boolean) -> Unit = {}
     /** Opens the next episode, while the end-of-video prompt offers one. */
     var onPlayNext: (() -> Unit)? = null
     /** Closes what's open over the video (a word's lookup), if anything is: Esc does this first. */
@@ -493,8 +495,11 @@ internal fun PlayerScreen(
     val panelHidden = settings.panelHidden
     var popupOpen by remember { mutableStateOf(false) }
     var resumeAfterPopup by remember { mutableStateOf(false) }
+    // opened from the keyboard, the entries over the video stay up with the pointer elsewhere
+    var openedByKey by remember { mutableStateOf(false) }
     LaunchedEffect(lineIndex, panelHidden) {
         popupOpen = false
+        openedByKey = false
         resumeAfterPopup = false
     }
     // switching between simple lookup and the traditional one: over the video, the entries open stay
@@ -509,8 +514,41 @@ internal fun PlayerScreen(
         if (!popupOpen) resumeAfterPopup = settings.pauseOnLookup && !session.paused.value
         popupOpen = true
     }
+    // the word a key press last asked for, so that presses faster than their lookups still move on
+    var stepped by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    fun stepWord(forward: Boolean) {
+        val line = lineIndex
+        val text = primary?.cues?.getOrNull(line)?.text?.takeIf { it.isNotEmpty() } ?: return
+        val asked = generation
+        scope.launch {
+            val words = splitLines[text] ?: withContext(Dispatchers.IO) {
+                runCatching { lineWords(app, text) }.onFailure { app.logError("split '$text'", it) }.getOrNull()
+            } ?: return@launch
+            keep(words)
+            // overtaken while the line was split: by a click, or the next line
+            if (generation != asked || session.lineIndex.value != line) return@launch
+            // with the panel put away and nothing open, no word is showing to step from
+            val showing = !settings.panelHidden || popupOpen
+            val current = lookup?.takeIf { showing && it.lineIndex == line && it.text == text }
+            val pending = stepped?.takeIf { showing && it.first == generation }?.second
+            val start = pending ?: current?.start
+            val length = if (pending != null) 1 else current?.result?.matchLength ?: 0
+            val next = words.step(start, length, forward) ?: return@launch
+            if (settings.panelHidden || settings.simpleLookup) {
+                if (!popupOpen) openedByKey = true
+                openPopup()
+            }
+            startLookup(line, text, next)
+            stepped = generation to next
+        }
+    }
+    DisposableEffect(keys, session) {
+        keys.onStepWord = ::stepWord
+        onDispose { keys.onStepWord = {} }
+    }
     val closePopup = {
         popupOpen = false
+        openedByKey = false
         // a word in another line, or nothing (a pointer on punctuation): the line playing looked up again
         if (lookup?.lineIndex != lineIndex || lookup?.result?.entries?.isEmpty() == true) relook++
         if (resumeAfterPopup) session.play()
@@ -558,6 +596,8 @@ internal fun PlayerScreen(
                             setupStatus = setupStatus,
                             controlsUp = controlsUp,
                             onClose = { closePopup?.invoke() },
+                            keptOpen = openedByKey,
+                            onPointed = { openedByKey = false },
                             onLookup = { line, text, start -> openPopup(); startLookup(line, text, start) },
                             onSelect = { line, text, start, end -> openPopup(); startLookup(line, text, start, end - start) },
                             cardButton = cardButton,
@@ -1702,6 +1742,9 @@ private fun BoxScope.LineOverVideo(
     onLookup: (Int, String, Int) -> Unit,
     onSelect: (Int, String, Int, Int) -> Unit,
     cardButton: (@Composable (TermEntry) -> Unit)?,
+    /** Opened from the keyboard: it stays without the pointer, until the pointer has been on it. */
+    keptOpen: Boolean = false,
+    onPointed: () -> Unit = {},
     /** For simple lookup, the short entry in place of the full ones; it's as tall as it needs. */
     simpleEntry: (@Composable (ActiveLookup, Modifier) -> Unit)? = null,
     /** The word holding a line's character, if the line's been split into words. */
@@ -1726,7 +1769,8 @@ private fun BoxScope.LineOverVideo(
     // never leaves both
     LaunchedEffect(lookup != null, pointedAt) {
         if (!pointedAt) pinned = false
-        if (lookup != null && !pointedAt) onClose()
+        if (pointedAt) onPointed()
+        if (lookup != null && !pointedAt && !keptOpen) onClose()
     }
     // it rises above the bar while that's up, but never moves out from under the pointer or its
     // entries: there it waits for them to be left

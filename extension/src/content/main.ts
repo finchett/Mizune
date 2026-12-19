@@ -359,6 +359,9 @@ class Session {
   private useHello(hello: Hello) {
     // an app from before Z worked in the browser
     hello.keys = { FillFit: ['Z'], SeekBack: ['Y', 'Shift+Left'], SeekForward: ['O', 'Shift+Right'], ...hello.keys };
+    // and one from before the word keys, which keeps any of them it gives to something else
+    const taken = new Set(Object.values(hello.keys).flat());
+    hello.keys = { PreviousWord: [','].filter((k) => !taken.has(k)), NextWord: ['.'].filter((k) => !taken.has(k)), ...hello.keys };
     // stopping at each line starts as the setting has it, and follows the setting when that's
     // changed; other settings read again leave it as it was last turned on or off here
     if (!this.hello || hello.autoPause !== this.hello.autoPause) this.autoPause = hello.autoPause;
@@ -1485,6 +1488,8 @@ class Session {
       case 'PreviousLineStop': this.previousLine(true); break;
       case 'NextLineStop': this.nextLine(true); break;
       case 'ReplayLine': this.replayLine(true); break;
+      case 'PreviousWord': void this.stepWord(false); break;
+      case 'NextWord': void this.stepWord(true); break;
       case 'SubtitlesEarlier': this.shiftOffset(-0.1); break;
       case 'SubtitlesLater': this.shiftOffset(0.1); break;
       case 'StopEveryLine':
@@ -1594,6 +1599,33 @@ class Session {
     const reply = await host({ type: 'lookup', text, start: index });
     const length = reply?.type === 'lookup' && reply.entries?.length ? reply.matchLength : 0;
     return length > 0 ? [index, index + length] : null;
+  }
+
+  /** The word a key press last asked for, so that presses faster than their lookups still move on. */
+  private stepped: { serial: number; start: number } | null = null;
+
+  /** Looks up the word after the one showing, or with [forward] false the one before. */
+  private async stepWord(forward: boolean) {
+    const cue = this.primary?.cues[this.lineIndex];
+    if (!cue || !this.hello?.dictionaries || this.lineHidden) return;
+    const asked = this.lookupSerial;
+    const words = (await split(cue.text))?.words;
+    // overtaken while the line was split: by a click, or the next line
+    if (!words || asked !== this.lookupSerial || !this.on || cue !== this.primary?.cues[this.lineIndex]) return;
+    // (closing a lookup moves the serial on, so a word since put away isn't stepped on from)
+    const pending = this.stepped?.serial === this.lookupSerial ? this.stepped.start : null;
+    const shown = this.lookup?.lineIndex === this.lineIndex && this.lookup.text === cue.text ? this.lookup : null;
+    const from = pending ?? shown?.start ?? null;
+    const length = pending != null ? 1 : shown?.length ?? shown?.result?.matchLength ?? 1;
+    const stops = words.filter(([start, end]) => /[\p{L}\p{N}]/u.test(cue.text.slice(start, end)));
+    const next = forward
+      ? stops.find(([start]) => from == null || start >= from + Math.max(length, 1))
+      : [...stops].reverse().find(([start]) => from == null || start < from);
+    if (!next) return;
+    this.pinned = !this.panelOut;
+    const looking = this.lookUp(next[0]);
+    this.stepped = { serial: this.lookupSerial, start: next[0] };
+    await looking;
   }
 
   private async lookUp(start: number, length?: number, pause = true) {

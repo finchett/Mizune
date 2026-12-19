@@ -22,6 +22,16 @@ class KeyMapTest {
     }
 
     @Test
+    fun aNewActionDoesNotTakeAKeyAlreadyGivenToAnother() {
+        // saved before the word keys existed, with "," on an action listed after them
+        val read = KeyMap.fromJson("""{"mizune":"keys","version":1,"keys":{"AddCard":[","]}}""")
+        assertTrue(read.problems.isEmpty())
+        assertEquals(PlayerAction.AddCard, read.map.actionFor(KeyBinding(Key.Comma)))
+        assertTrue(read.map.keysFor(PlayerAction.PreviousWord).isEmpty())
+        assertEquals(PlayerAction.NextWord, read.map.actionFor(KeyBinding(Key.Period)))
+    }
+
+    @Test
     fun shiftHeldStillReachesTheKeyWithoutIt() {
         // as before: a held Shift (or caps lock's) doesn't stop L working
         assertEquals(PlayerAction.NextLine, defaults.actionFor(KeyBinding(Key.L, shift = true)))
