@@ -42,9 +42,9 @@ class ScoreMarkTest {
                 }
                 fun bounds(text: String) = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 val title = bounds("Lesson")
-                score.value = ComprehensionScore(100, true)
+                score.value = ComprehensionScore(100)
                 waitForIdle()
-                val mark = onNodeWithContentDescription("Closest to your 90% target. Estimated 100% known",
+                val mark = onNodeWithContentDescription("Closest to your 90% target. 100% known",
                     useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 val episodeNumber = bounds("123")
                 assertTrue(mark.left > episodeNumber.right)
@@ -53,7 +53,7 @@ class ScoreMarkTest {
                 val progressGap = with(cardDensity) { (title.top - mark.bottom).toDp() } - 10.dp - 11.dp
                 assertEquals(8f, progressGap.value, 1f)
                 assertEquals(title, bounds("Lesson"))
-                score.value = ComprehensionScore(89, false)
+                score.value = ComprehensionScore(89)
                 waitForIdle()
                 onNodeWithContentDescription("Closest to your 90% target. 89% known", useUnmergedTree = true).assertExists()
                 assertEquals(title, bounds("Lesson"))

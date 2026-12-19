@@ -168,7 +168,6 @@ class Session {
   });
   private tutorialAsked = false;
   private comprehension: number | null = null;
-  private comprehensionEstimated = false;
   private comprehensionTarget = 90;
   private comprehensionRevision = 0;
 
@@ -430,20 +429,19 @@ class Session {
       total += reply.total;
       return true;
     };
-    const publish = (estimated: boolean) => {
+    const publish = () => {
       this.comprehension = total ? Math.round(100 * matched / total) : null;
-      this.comprehensionEstimated = estimated;
       this.menu.refresh();
     };
     if (sample.size) {
       if (!await count([...sample].map((i) => lines[i]))) return;
-      publish(true);
+      publish();
     }
     const rest = lines.filter((_, i) => !sample.has(i));
     for (let start = 0; start < rest.length; start += 200) {
       if (!await count(rest.slice(start, start + 200))) return;
     }
-    publish(false);
+    publish();
   }
 
   private async refreshLookup(reconsider: boolean) {
@@ -838,7 +836,7 @@ class Session {
     const target = this.comprehensionTarget;
     const difference = this.comprehension - target;
     const close = difference === 0 ? 'on target' : `${Math.abs(difference)} points ${difference > 0 ? 'above' : 'below'} the ${target}% target`;
-    return { kind: 'note', text: `${this.comprehensionEstimated ? 'Estimated known words' : 'Known words'}: ${this.comprehension}% (${close})` };
+    return { kind: 'note', text: `Known words: ${this.comprehension}% (${close})` };
   }
 
   private trackItems(): MenuItem[] {

@@ -825,10 +825,7 @@ private fun rememberThumbnail(app: DesktopApp, video: File, leftOff: Boolean = f
     return remember(video, version) { app.thumbnails.cached(video, leftOff && position > 0) }
 }
 
-private val ComprehensionScore.percentage: String
-    get() = if (estimated) "Est. $percent%" else "$percent%"
-
-internal val ComprehensionScore.label: String get() = "$percentage known"
+internal val ComprehensionScore.label: String get() = "$percent% known"
 
 @Composable
 internal fun ScoreMark(score: ComprehensionScore, closestTarget: Int? = null) {
@@ -836,11 +833,10 @@ internal fun ScoreMark(score: ComprehensionScore, closestTarget: Int? = null) {
     val closest = closestTarget != null
     val description = buildString {
         if (closest) append("Closest to your $closestTarget% target. ")
-        if (score.estimated) append("Estimated ")
         append("${score.percent}% known")
     }
     Text(
-        if (closest) "Closest · ${score.percentage}" else score.label,
+        if (closest) "Closest · ${score.percent}%" else score.label,
         style = MaterialTheme.typography.labelMedium,
         color = if (closest) scheme.onPrimary else Color.White,
         maxLines = 1,

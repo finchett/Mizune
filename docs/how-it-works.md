@@ -35,8 +35,8 @@
   artwork and in the subtitle picker. The library uses the selected study track.
   Mizune counts each occurrence of a study word and checks its dictionary form against
   the selected decks. **Mature cards only** applies even when highlighting is off.
-  For longer tracks, **Est.** marks an estimate from a sample while Mizune checks the
-  remaining lines. On desktop and Android, Mizune keeps completed counts and the last
+  For longer tracks, Mizune first shows a figure from a sample of lines, then updates it
+  once it has checked the remaining lines. On desktop and Android, Mizune keeps completed counts and the last
   successful word list locally. **Closest** marks the scored episode nearest your target
   among the episodes in view. The target starts at 90%. Episode order stays the same.
   On desktop, choose **Refresh** beside **Decks to check** to read the list again.

@@ -31,10 +31,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class AndroidScore(val percent: Int, val estimated: Boolean)
+internal data class AndroidScore(val percent: Int)
 
 private val readers = Semaphore(2)
-private val dictionary = Mutex()
+private val dictionary = SamplesFirst()
 private val cacheWrites = Mutex()
 private const val SAMPLE_SIZE = 12
 
@@ -74,7 +74,7 @@ internal fun rememberEpisodeScore(
     val peek = app.prefs.peekLanguage
     val saved = app.prefs.trackChoice(video.uri.toString(), "primary")
     val result = remember(video, siblings, track, target, peek, saved) {
-        mutableStateOf<Pair<Comprehension, Boolean>?>(null)
+        mutableStateOf<Comprehension?>(null)
     }
     LaunchedEffect(result) {
         try {
@@ -95,7 +95,7 @@ internal fun rememberEpisodeScore(
                     Comprehension(words.keys().asSequence().associateWith { words.getInt(it).also { n -> require(n > 0) } })
                 }.getOrNull()
                 if (cached != null) {
-                    result.value = cached to false
+                    result.value = cached
                     return@withContext
                 }
                 val selected = track ?: readers.withPermit {
@@ -104,8 +104,8 @@ internal fun rememberEpisodeScore(
                         ?: SubtitleFiles.pickPrimary(tracks, target)
                 }
                 if (selected == null || !SubtitleFiles.isJapanese(selected)) return@withContext
-                val full = analyseTrack(app, selected.cues.map { it.text }) { result.value = it to true }
-                result.value = full to false
+                val full = analyseTrack(app, selected.cues.map { it.text }) { result.value = it }
+                result.value = full
                 cacheWrites.withLock {
                     runCatching {
                         val output = cache.startWrite()
@@ -127,7 +127,7 @@ internal fun rememberEpisodeScore(
     }
     val index = result.value ?: return null
     return remember(index, known) {
-        index.first.percentage(known)?.let { AndroidScore(it, index.second) }
+        index.percentage(known)?.let(::AndroidScore)
     }
 }
 
@@ -136,19 +136,17 @@ private suspend fun analyseTrack(
 ): Comprehension {
     val context = currentCoroutineContext()
     val memo = mutableMapOf<String, LineWords>()
-    suspend fun index(batch: List<String>) = dictionary.withLock {
-        Comprehension.index(batch) { line ->
-            context.ensureActive()
-            memo.getOrPut(line) { SubtitleLookup(app.lookup, line).split() }
-        }
+    fun count(batch: List<String>) = Comprehension.index(batch) { line ->
+        context.ensureActive()
+        memo.getOrPut(line) { SubtitleLookup(app.lookup, line).split() }
     }
-    if (lines.size <= SAMPLE_SIZE) return index(lines)
+    if (lines.size <= SAMPLE_SIZE) return dictionary.sample { count(lines) }
     val sample = (0 until SAMPLE_SIZE).map { ((it + 0.5) * lines.size / SAMPLE_SIZE).toInt() }.toSet()
-    val first = index(sample.map(lines::get))
+    val first = dictionary.sample { count(sample.map(lines::get)) }
     estimate(first)
     val counts = first.counts.toMutableMap()
     for (batch in lines.filterIndexed { i, _ -> i !in sample }.chunked(SAMPLE_SIZE)) {
-        index(batch).counts.forEach { (word, count) -> counts[word] = (counts[word] ?: 0) + count }
+        dictionary.rest { count(batch) }.counts.forEach { (word, count) -> counts[word] = (counts[word] ?: 0) + count }
     }
     return Comprehension(counts)
 }

@@ -10,22 +10,21 @@ import app.mizune.dictionary.Comprehension
 import app.mizune.dictionary.LineWords
 import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.SubtitleTrack
+import app.mizune.ui.SamplesFirst
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-internal data class ComprehensionScore(val percent: Int, val estimated: Boolean)
-private data class Index(val words: Comprehension, val estimated: Boolean)
+internal data class ComprehensionScore(val percent: Int)
 
 private val loaders = Semaphore(2)
-private val reader = Mutex()
+private val reader = SamplesFirst()
 private const val BATCH = 12
 
 /** Sample across the whole track. Queue each subsequent batch behind other visible videos. */
@@ -38,19 +37,17 @@ internal suspend fun indexTrack(
     // Reuse dictionary work across batches, keeping only lines that occur more than once.
     val copies = lines.groupingBy { it }.eachCount()
     val repeated = mutableMapOf<String, LineWords>()
-    suspend fun batch(text: List<String>) = reader.withLock {
-        Comprehension.index(text) {
-            context.ensureActive()
-            if (copies[it] == 1) split(it) else repeated.getOrPut(it) { split(it) }
-        }
+    fun count(text: List<String>) = Comprehension.index(text) {
+        context.ensureActive()
+        if (copies[it] == 1) split(it) else repeated.getOrPut(it) { split(it) }
     }
-    if (lines.size <= BATCH) return batch(lines)
+    if (lines.size <= BATCH) return reader.sample { count(lines) }
     val sample = (0 until BATCH).map { ((it + 0.5) * lines.size / BATCH).toInt() }.toSet()
-    val first = batch(sample.map(lines::get))
+    val first = reader.sample { count(sample.map(lines::get)) }
     estimate(first)
     val counts = first.counts.toMutableMap()
     for (part in lines.filterIndexed { i, _ -> i !in sample }.chunked(BATCH)) {
-        for ((word, n) in batch(part).counts) counts[word] = (counts[word] ?: 0) + n
+        for ((word, n) in reader.rest { count(part) }.counts) counts[word] = (counts[word] ?: 0) + n
     }
     return Comprehension(counts)
 }
@@ -70,7 +67,7 @@ internal fun rememberComprehension(
     val target = app.settings.targetLanguage
     val peek = app.settings.peekLanguage
     val saved = if (track == null) app.settings.trackChoice(video.absolutePath, "primary") else null
-    val index = remember(video, track, saved, target, peek, app.dictionaryChanges, installed) { mutableStateOf<Index?>(null) }
+    val index = remember(video, track, saved, target, peek, app.dictionaryChanges, installed) { mutableStateOf<Comprehension?>(null) }
     LaunchedEffect(index) {
         try {
             withContext(Dispatchers.IO) {
@@ -82,7 +79,7 @@ internal fun rememberComprehension(
                 val file = cache.entry(sources, selection, app.database.dictionaries())
                 val cached = cache.read(file)
                 if (cached != null) {
-                    index.value = Index(cached, false)
+                    index.value = cached
                     return@withContext
                 }
                 val selected = track ?: loaders.withPermit {
@@ -90,10 +87,10 @@ internal fun rememberComprehension(
                     tracks.firstOrNull { it.name == saved } ?: SubtitleFiles.pickPrimary(tracks, target)
                 }
                 if (selected == null || !SubtitleFiles.isJapanese(selected)) return@withContext
-                val full = indexTrack(selected.cues.map { it.text }, { index.value = Index(it, true) }) {
+                val full = indexTrack(selected.cues.map { it.text }, { index.value = it }) {
                     lineWords(app, it)
                 }
-                index.value = Index(full, false)
+                index.value = full
                 cache.write(file, full)
             }
         } catch (e: CancellationException) {
@@ -105,6 +102,6 @@ internal fun rememberComprehension(
     }
     val counts = index.value ?: return null
     return remember(counts, known) {
-        counts.words.percentage(known)?.let { ComprehensionScore(it, counts.estimated) }
+        counts.percentage(known)?.let(::ComprehensionScore)
     }
 }

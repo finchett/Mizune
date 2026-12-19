@@ -728,7 +728,7 @@ private fun VideoCard(
                 if (watched && app.prefs.showProgress && app.prefs.progressChecks) WatchedMark(Modifier.align(Alignment.TopEnd).padding(8.dp))
                 if (progress > 0f && app.prefs.showProgress && app.prefs.videoProgress) ProgressLine(progress, Modifier.align(Alignment.BottomStart))
                 score?.let {
-                    val percentage = (if (it.estimated) "Est. " else "") + "${it.percent}%"
+                    val percentage = "${it.percent}%"
                     val label = if (recommended) "Closest · $percentage" else "$percentage known"
                     Text(
                         label,
