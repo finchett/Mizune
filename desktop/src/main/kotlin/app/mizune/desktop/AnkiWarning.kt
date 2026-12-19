@@ -113,11 +113,14 @@ internal val ColorScheme.warningInk: Color
 internal fun SettingsCog(color: Color) {
     Box {
         Cog(color)
-        if (LocalAnkiWarning.current != null) {
-            Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-3).dp).size(6.dp).background(Amber, CircleShape))
-        }
+        if (LocalAnkiWarning.current != null) WarningDot(Modifier.align(Alignment.TopEnd))
     }
 }
+
+/** The amber dot at the corner of a header icon when something behind it isn't working. */
+@Composable
+internal fun WarningDot(modifier: Modifier = Modifier) =
+    Box(modifier.offset(3.dp, (-3).dp).size(6.dp).background(Amber, CircleShape))
 
 @Composable
 internal fun AnkiBanner(warning: AnkiWarning, onSettings: (() -> Unit)? = null) {

@@ -608,7 +608,6 @@ private fun ServerChoice(name: String, detail: String, selected: Boolean, mono: 
 @Composable
 internal fun ServerMark() {
     val scheme = MaterialTheme.colorScheme
-    val ink = scheme.onSurfaceVariant
     Box(
         Modifier.size(28.dp)
             .clip(RoundedCornerShape(8.dp))
@@ -616,12 +615,18 @@ internal fun ServerMark() {
             .border(1.dp, scheme.controlLine, RoundedCornerShape(8.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(14.dp, 12.dp)) {
-            val line = 1.2.dp.toPx()
-            val unit = Size(size.width - line, 4.5.dp.toPx())
-            listOf(line / 2, size.height - unit.height - line / 2).forEach { top ->
-                drawRoundRect(ink, Offset(line / 2, top), unit, CornerRadius(1.5.dp.toPx()), style = Stroke(line))
-            }
+        ServerGlyph(scheme.onSurfaceVariant)
+    }
+}
+
+/** [ServerMark]'s two units on their own, for wherever a server is marked without the box. */
+@Composable
+internal fun ServerGlyph(color: Color) {
+    Canvas(Modifier.size(14.dp, 12.dp)) {
+        val line = 1.2.dp.toPx()
+        val unit = Size(size.width - line, 4.5.dp.toPx())
+        listOf(line / 2, size.height - unit.height - line / 2).forEach { top ->
+            drawRoundRect(color, Offset(line / 2, top), unit, CornerRadius(1.5.dp.toPx()), style = Stroke(line))
         }
     }
 }

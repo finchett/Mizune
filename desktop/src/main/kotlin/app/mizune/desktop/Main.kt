@@ -450,6 +450,10 @@ private fun Browse(
                         onOpenFolder = { navigate(Screen.Library(it)) },
                         onOpenSettings = { navigate(Screen.Settings(library)) },
                         onRestartToUpdate = onRestartToUpdate,
+                        onOpenServerSettings = {
+                            pane = SettingsPane.General
+                            navigate(Screen.Settings(library))
+                        },
                     )
                 },
                 body = {

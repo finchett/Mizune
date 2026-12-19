@@ -226,6 +226,7 @@ private fun locate(app: DesktopApp, folder: File?): Pair<File?, File?> {
 /**
  * Header content: the way back up from the folder being shown (the library, then each folder
  * above this one), and Settings. The folder's own name is the page title, so it isn't repeated.
+ * Each media server signed in to has its icon here too. [drawsFrame] is [ownsFrame].
  */
 @Composable
 fun LibraryHeader(
@@ -234,6 +235,8 @@ fun LibraryHeader(
     onOpenFolder: (File) -> Unit,
     onOpenSettings: () -> Unit,
     onRestartToUpdate: () -> Unit = {},
+    onOpenServerSettings: () -> Unit = onOpenSettings,
+    drawsFrame: Boolean = ownsFrame,
 ) {
     val (root, current) = locate(app, folder)
     // over the large picture, everything in the bar is light
@@ -244,10 +247,21 @@ fun LibraryHeader(
         .takeWhile { root != null && it.path.startsWith(root.path) }
         .toList().reversed()
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        if (SERVER_ICONS_AT_START) {
+            // where the app draws the frame, as far from the window's edge as from its top
+            val inset = if (drawsFrame) (HeaderStart - (HeaderHeight - ServerIconSize) / 2).coerceAtLeast(0.dp) else 0.dp
+            // a path entry brings 8 dp of its own, the home label none
+            val gap = when {
+                above.isNotEmpty() -> 4.dp
+                drawsFrame -> 12.dp
+                else -> 0.dp
+            }
+            ServerIcons(app, color, hover, onOpenServerSettings, Modifier.movedLeft(inset), Modifier.padding(end = gap))
+        }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             // at the top there's nothing to go back up to; where no traffic lights fill the
             // corner, it says where you are instead of standing empty
-            if (above.isEmpty() && ownsFrame) {
+            if (above.isEmpty() && drawsFrame) {
                 Text(
                     "Library",
                     style = MaterialTheme.typography.bodyMedium,
@@ -267,6 +281,9 @@ fun LibraryHeader(
             }
         }
         if (app.settings.updatesInHeader) UpdatePill(app, onRestartToUpdate, Modifier.padding(end = 6.dp))
+        if (!SERVER_ICONS_AT_START) {
+            ServerIcons(app, color, hover, onOpenServerSettings, Modifier, Modifier.padding(end = 4.dp))
+        }
         IconAction(onClick = onOpenSettings, color = color, hoverColor = hover) { SettingsCog(it) }
     }
 }
