@@ -102,7 +102,7 @@ fun main(args: Array<String>) {
             )
         }
         var session by remember {
-            mutableStateOf(initial?.let { PlayerSession(app.settings, player.value, it) })
+            mutableStateOf(initial?.let { app.session(player.value, it) })
         }
         val keys = remember { PlayerKeys() }
 
@@ -121,7 +121,7 @@ fun main(args: Array<String>) {
 
         fun openVideo(video: Video, from: Screen.Library) {
             session?.close()
-            session = PlayerSession(app.settings, player.value, video)
+            session = app.session(player.value, video)
             screen = Screen.Player(video, from)
         }
 
@@ -226,6 +226,7 @@ fun main(args: Array<String>) {
         fun quit() {
             session?.close()
             if (player.isInitialized()) player.value.destroy()
+            app.close()
             exitApplication()
         }
 

@@ -717,10 +717,6 @@ private fun FolderContents(
     onOpenVideo: (Video) -> Unit,
     onOpenPlace: (ServerPlace?) -> Unit,
 ) {
-    val toast = LocalToast.current
-    val open: (Video) -> Unit = { video ->
-        if (video is ServerVideo) toast("Mizune can't play videos from a media server yet.") else onOpenVideo(video)
-    }
     var listing by remember(folder) { mutableStateOf(if (folder == null) Listing(emptyList(), emptyList()) else null) }
     // the number of the season this folder holds, and the videos beside it in its show's folder
     val root = app.settings.libraryRoot?.let(::File)
@@ -819,7 +815,7 @@ private fun FolderContents(
         ) {
             if (picture != null) {
                 item(key = "picture:" + picture.video.key, span = { GridItemSpan(maxLineSpan) }) {
-                    LargePicture(app, picture, pictureHeight, open, onGoToFolder = if (atRoot) onOpenFolder else null)
+                    LargePicture(app, picture, pictureHeight, onOpenVideo, onGoToFolder = if (atRoot) onOpenFolder else null)
                 }
             } else {
                 item(key = "title", span = { GridItemSpan(maxLineSpan) }) { PageTitle(title, detail) }
@@ -838,8 +834,8 @@ private fun FolderContents(
                     progress = item.progress,
                     title = item.show ?: item.title,
                     subtitle = item.show?.let { "${item.title} · ${item.left}" } ?: item.left,
-                    onClick = { open(item.video) },
-                    menu = { close -> VideoMenu(app, item.video, close, open, onGoToFolder = onOpenFolder) },
+                    onClick = { onOpenVideo(item.video) },
+                    menu = { close -> VideoMenu(app, item.video, close, onOpenVideo, onGoToFolder = onOpenFolder) },
                     faded = item.faded,
                 )
             }
@@ -868,8 +864,8 @@ private fun FolderContents(
                                 watched = remember(video, app.settings.progressChanges) { app.settings.watched(video.key) },
                                 title = card.title,
                                 subtitle = null,
-                                onClick = { open(video) },
-                                menu = { close -> VideoMenu(app, video, close, open) },
+                                onClick = { onOpenVideo(video) },
+                                menu = { close -> VideoMenu(app, video, close, onOpenVideo) },
                             )
                         }
                         is Card.Remote -> LibraryCard(
@@ -897,8 +893,8 @@ private fun FolderContents(
                             watched = card.copy.item.played,
                             title = card.title,
                             subtitle = null,
-                            onClick = { open(card.video) },
-                            menu = { close -> VideoMenu(app, card.video, close, open) },
+                            onClick = { onOpenVideo(card.video) },
+                            menu = { close -> VideoMenu(app, card.video, close, onOpenVideo) },
                             faded = !app.serverLibrary.reachable(card.copy.account),
                             source = card.copy.account.kind.takeIf { card.marked },
                         )
@@ -1206,12 +1202,21 @@ private fun VideoMenu(
         }
         FileMenu(file, close)
     }
-    // how far it has been watched is the server's to keep
+    // how far it has been watched is kept here and on the server, so both are told
     is ServerVideo -> {
         val copy = ServerCopy(video.account, video.item)
+        val key = video.key
         val played = video.item.played
-        if (!played) Choice("Mark as watched", close, { TickIcon(it) }) { app.serverLibrary.setPlayed(copy, true) }
-        if (played || video.item.position > 0) Choice("Clear progress", close, { ResetIcon(it) }) { app.serverLibrary.setPlayed(copy, false) }
+        if (!played) Choice("Mark as watched", close, { TickIcon(it) }) {
+            app.settings.markWatched(key)
+            app.serverLibrary.setPlayed(copy, true)
+        }
+        if (played || video.item.position > 0 || app.settings.position(key) > 0 || app.settings.watched(key)) {
+            Choice("Clear progress", close, { ResetIcon(it) }) {
+                app.settings.clearProgress(key)
+                app.serverLibrary.setPlayed(copy, false)
+            }
+        }
         Unit
     }
 }

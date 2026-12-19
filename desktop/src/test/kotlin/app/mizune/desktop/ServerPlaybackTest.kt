@@ -1,0 +1,347 @@
+package app.mizune.desktop
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import app.mizune.desktop.mpv.MpvLib
+import app.mizune.desktop.mpv.MpvPlayer
+import app.mizune.servers.ItemType
+import app.mizune.servers.ServerAccount
+import app.mizune.servers.ServerItem
+import app.mizune.servers.ServerKind
+import app.mizune.ui.AppTheme
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.prefs.Preferences
+
+private const val TOKEN = "made-up-token"
+private const val TICKS = 10_000_000L
+
+/** A Jellyfin server with one show of two seasons; every episode is the same one-minute test video. */
+private class FakePlayingJellyfin : AutoCloseable {
+    class Request(val method: String, val path: String, val query: String?, val range: String?, val body: String)
+
+    val requests = CopyOnWriteArrayList<Request>()
+    /** Set to have the stream refused, in these words. */
+    @Volatile var refusal: String? = null
+    /** Where the server says the first episode was stopped, in seconds. */
+    @Volatile var position = 0.0
+    /** The codec of the only subtitle track, or null for the usual two text tracks. */
+    @Volatile var pictureTrack: String? = null
+    private val video = javaClass.getResourceAsStream("/episode.mkv")!!.use { it.readBytes() }
+    private val threads = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        executor = threads
+        createContext("/") { exchange -> runCatching { answer(exchange) }; exchange.close() }
+        start()
+    }
+    val url = "http://127.0.0.1:${server.address.port}"
+
+    fun count(path: String) = requests.count { path in it.path }
+
+    fun bodies(path: String) = requests.filter { it.path == path }.map { JSONObject(it.body) }
+
+    fun episode(season: Int, number: Int) = JSONObject()
+        .put("Id", "e$season$number").put("Type", "Episode").put("Name", "Episode s$season e$number")
+        .put("SeriesId", "show").put("SeriesName", "Show Name").put("SeasonId", "s$season")
+        .put("IndexNumber", number).put("ParentIndexNumber", season).put("RunTimeTicks", 60 * TICKS)
+        .put("UserData", JSONObject().put("PlaybackPositionTicks", (if (season == 1 && number == 1) position else 0.0).toLong() * TICKS))
+
+    private fun items(vararg items: JSONObject) = JSONObject().put("Items", JSONArray(items.toList())).put("TotalRecordCount", items.size)
+
+    private fun answer(exchange: HttpExchange) {
+        val path = exchange.requestURI.path
+        val range = exchange.requestHeaders.getFirst("Range")
+        val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+        requests += Request(exchange.requestMethod, path, exchange.requestURI.rawQuery, range, body)
+        if (TOKEN !in exchange.requestHeaders.getFirst("Authorization").orEmpty()) return send(exchange, 401, ByteArray(0))
+        fun json(value: JSONObject) = send(exchange, 200, value.toString().toByteArray())
+        when {
+            path.startsWith("/Videos/") && path.endsWith("/stream") -> stream(exchange, range)
+            path == "/Users/Me" -> json(JSONObject())
+            path == "/UserViews" || path == "/UserItems/Resume" -> json(items())
+            path.endsWith("/PlaybackInfo") -> json(playbackInfo())
+            "/Subtitles/" in path -> send(exchange, 200, subtitles(path).toByteArray())
+            path.startsWith("/Sessions/Playing") || path.startsWith("/UserPlayedItems/") -> send(exchange, 204, ByteArray(0))
+            path == "/Shows/show/Seasons" -> json(
+                items(
+                    *(1..2).map { JSONObject().put("Id", "s$it").put("Type", "Season").put("Name", "Season $it").put("IndexNumber", it).put("SeriesId", "show") }
+                        .toTypedArray(),
+                ),
+            )
+            path == "/Shows/show/Episodes" -> {
+                val season = exchange.requestURI.query.substringAfter("seasonId=s").take(1).toInt()
+                json(items(episode(season, 1), episode(season, 2)))
+            }
+            path.startsWith("/Items/e") -> json(episode(path[8].digitToInt(), path[9].digitToInt()))
+            else -> send(exchange, 404, ByteArray(0))
+        }
+    }
+
+    private fun playbackInfo(): JSONObject {
+        fun track(index: Int, language: String, codec: String) = JSONObject()
+            .put("Type", "Subtitle").put("Index", index).put("Language", language).put("Codec", codec)
+            .put("IsTextSubtitleStream", codec != "PGSSUB")
+        val tracks = pictureTrack?.let { listOf(track(2, "jpn", it)) } ?: listOf(track(2, "jpn", "srt"), track(3, "eng", "ass"))
+        val source = JSONObject().put("Id", "source").put("Container", "mkv").put("ETag", "v1")
+            .put("RunTimeTicks", 60 * TICKS).put("MediaStreams", JSONArray(tracks))
+        return JSONObject().put("MediaSources", JSONArray().put(source)).put("PlaySessionId", "play")
+    }
+
+    private fun subtitles(path: String) = if (path.endsWith(".ass")) {
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n" +
+            "Dialogue: 0,0:00:00.00,0:01:00.00,Default,,0,0,0,,Today\n"
+    } else {
+        "1\n00:00:00,000 --> 00:01:00,000\n今日は勉強\n"
+    }
+
+    private fun stream(exchange: HttpExchange, range: String?) {
+        refusal?.let { return send(exchange, 403, JSONObject().put("message", it).toString().toByteArray()) }
+        exchange.responseHeaders.add("Accept-Ranges", "bytes")
+        val bounds = range?.removePrefix("bytes=")?.split('-') ?: return send(exchange, 200, video)
+        val from = bounds[0].toInt()
+        val to = bounds.getOrNull(1)?.toIntOrNull() ?: (video.size - 1)
+        exchange.responseHeaders.add("Content-Range", "bytes $from-$to/${video.size}")
+        send(exchange, 206, video.copyOfRange(from, to + 1))
+    }
+
+    private fun send(exchange: HttpExchange, status: Int, bytes: ByteArray) {
+        exchange.sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
+        if (bytes.isNotEmpty()) exchange.responseBody.write(bytes)
+    }
+
+    override fun close() {
+        server.stop(0)
+        threads.shutdownNow()
+    }
+}
+
+/** A media server's video in the player: the real client and proxy against a fake Jellyfin. */
+@OptIn(ExperimentalTestApi::class)
+class ServerPlaybackTest {
+    private val node = "app/mizune-test-server-playback"
+    private val dir = Files.createTempDirectory("mizune-playback").toFile()
+    private val fake = FakePlayingJellyfin()
+    private val account = ServerAccount("one", ServerKind.Jellyfin, "Home server", "server-1", listOf(fake.url), "user-1", "aki")
+    private val app: DesktopApp
+
+    init {
+        Preferences.userRoot().node(node).removeNode()
+        val settings = Settings(node).apply {
+            updatePlayerTutorialSeen(true)
+            updateAnkiEnabled(false)
+            updateAnkiUrl("http://127.0.0.1:1")
+        }
+        app = DesktopApp(File(dir, "data").apply { mkdirs() }, File(dir, "cache"), settings, MemoryServerSecrets())
+        app.servers.add(account, TOKEN)
+    }
+
+    private val episode = ServerVideo(
+        account,
+        ServerItem("e11", ItemType.Episode, "Episode s1 e1", seriesId = "show", seriesName = "Show Name", episodeIndex = 1, seasonIndex = 1, runtime = 60.0),
+    )
+
+    @After
+    fun tidy() {
+        app.close()
+        fake.close()
+        Preferences.userRoot().node(node).removeNode()
+        dir.deleteRecursively()
+        // nothing ever asked with the token in an address
+        assertFalse(fake.requests.any { TOKEN in it.path || TOKEN in it.query.orEmpty() })
+    }
+
+    private fun needsMpv() = assumeTrue("no libmpv here", runCatching { MpvLib.INSTANCE }.isSuccess)
+
+    private fun waitFor(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return
+            Thread.sleep(20)
+        }
+        fail("timed out waiting for $what")
+    }
+
+    private fun withSession(block: (PlayerSession) -> Unit) {
+        needsMpv()
+        val player = MpvPlayer()
+        player.property("ao", "null")
+        val session = app.session(player, episode)
+        try {
+            block(session)
+        } finally {
+            session.close()
+            player.destroy()
+        }
+    }
+
+    private fun seconds(report: JSONObject) = report.getLong("PositionTicks").toDouble() / TICKS
+
+    @Test(timeout = 90_000)
+    fun playsThroughTheProxyAndTellsTheServer() {
+        fake.position = 10.0
+        withSession { session ->
+            waitFor("the stream") { session.opening.value is Opening.Ready && session.duration.value > 50 }
+            val source = (session.opening.value as Opening.Ready).source
+            assertTrue(source, source.startsWith("http://127.0.0.1:") && !source.startsWith(fake.url))
+            waitFor("the server's position") { session.position.value >= 9.0 }
+            assertTrue(fake.requests.any { it.path.endsWith("/stream") && it.range != null })
+
+            // no pictures are made for the seek bar from a server's video
+            session.previews.request(0, session.duration.value, 192)
+            assertFalse(session.previews.isOpen || session.previews.isMaking)
+
+            session.start(play = true)
+            waitFor("the start report") { fake.count("/Sessions/Playing") > 0 }
+            assertEquals(10.0, seconds(fake.bodies("/Sessions/Playing").single()), 0.5)
+            waitFor("playback") { !session.paused.value }
+            // long enough not to count as a look
+            session.seekTo(20.0)
+            waitFor("a report after the seek") {
+                fake.bodies("/Sessions/Playing/Progress").any { seconds(it) >= 19.0 }
+            }
+            session.pause()
+            waitFor("a report of the pause") { fake.bodies("/Sessions/Playing/Progress").any { it.getBoolean("IsPaused") } }
+            // a quarter of the video, after which a sitting is more than a look
+            Thread.sleep(16_000)
+            session.close()
+            waitFor("the stop report") { fake.count("/Sessions/Playing/Stopped") == 1 }
+            val stopped = seconds(fake.bodies("/Sessions/Playing/Stopped").single())
+            assertEquals(app.settings.position(episode.key), stopped, 0.5)
+            assertTrue("$stopped", stopped >= 19.0)
+            assertEquals(episode.key, app.settings.recent.first())
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun aQuickLookLeavesTheServersPlaceAlone() {
+        fake.position = 10.0
+        withSession { session ->
+            waitFor("the stream") { session.duration.value > 50 }
+            session.start(play = false)
+            session.seekTo(25.0)
+            session.close()
+            waitFor("the stop report") { fake.count("/Sessions/Playing/Stopped") == 1 }
+            assertEquals(10.0, seconds(fake.bodies("/Sessions/Playing/Stopped").single()), 0.01)
+            assertEquals(0.0, app.settings.position(episode.key), 0.0)
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun watchingToTheEndMarksItWatched() = withSession { session ->
+        waitFor("the stream") { session.duration.value > 50 }
+        session.start(play = true)
+        waitFor("playback") { !session.paused.value }
+        // past a quarter of the sitting's length is what keeps a place, so wait it out
+        Thread.sleep(16_000)
+        // told every so often while it plays
+        assertTrue(fake.bodies("/Sessions/Playing/Progress").any { !it.getBoolean("IsPaused") })
+        session.seekTo(55.0)
+        waitFor("the end") { session.position.value >= 54.0 }
+        session.pause()
+        waitFor("the server to hear") { fake.requests.any { it.method == "POST" && it.path == "/UserPlayedItems/e11" } }
+        assertTrue(app.settings.watched(episode.key))
+    }
+
+    @Test
+    fun theLaterPlaceWins() {
+        val settings = app.settings
+        assertEquals(40.0, settings.startPosition(episode.key, 40.0, played = false), 0.0)
+        assertEquals(0.0, settings.startPosition(episode.key, 40.0, played = true), 0.0)
+        settings.savePosition(episode.key, 50.0, 1440.0)
+        assertEquals(50.0, settings.startPosition(episode.key, 40.0, played = false), 0.0)
+        assertEquals(50.0, settings.startPosition(episode.key, 40.0, played = true), 0.0)
+        assertEquals(60.0, settings.startPosition(episode.key, 60.0, played = false), 0.0)
+    }
+
+    @Test(timeout = 60_000)
+    fun aRefusalIsShownAndNothingIsLoaded() {
+        fake.refusal = "Remote playback isn't allowed"
+        needsMpv()
+        val player = MpvPlayer()
+        val session = app.session(player, episode)
+        try {
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, PlayerKeys(), {}, {}) } }
+                waitUntil(timeoutMillis = 20_000) {
+                    onAllNodesWithText("Home server wouldn't play this video: Remote playback isn't allowed")
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            assertEquals(null, player.propertyString("path"))
+            assertEquals(0, fake.count("/Sessions/"))
+        } finally {
+            session.close()
+            player.destroy()
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun theScreenShowsTheServersSubtitles() = withSession { session ->
+        runDesktopComposeUiTest(width = 1440, height = 860) {
+            setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, PlayerKeys(), {}, {}) } }
+            waitUntil(timeoutMillis = 20_000) { onAllNodesWithText("今日は勉強", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        }
+        assertEquals("ja", app.settings.targetLanguage)
+        assertTrue(session.primary.value!!.cues.single().text == "今日は勉強")
+        assertEquals("Today", session.secondary.value!!.cues.single().text)
+    }
+
+    @Test
+    fun subtitlesAreAskedForOnce() {
+        val first = app.loadSubtitles(episode)
+        assertEquals(2, first.size)
+        assertEquals(2, fake.count("/Subtitles/"))
+        assertEquals(first, app.loadSubtitles(episode))
+        assertEquals(2, fake.count("/Subtitles/"))
+        assertEquals(listOf(episode.key, "v1"), app.subtitleSources(episode))
+        assertEquals(2, fake.count("/Subtitles/"))
+        assertEquals(0, fake.count("/stream"))
+    }
+
+    @Test
+    fun pictureSubtitlesAreSaidToBeUnreadable() {
+        fake.pictureTrack = "PGSSUB"
+        val playback = app.serverPlayback(episode)
+        val text = app.loadSubtitles(episode, playback)
+        assertEquals(emptyList<Any>(), text)
+        assertTrue(app.pictureSubtitlesOnly(playback, text))
+        assertEquals(emptyList<Any>(), app.openPictureTracks(episode, text))
+        assertEquals(0, fake.count("/Subtitles/"))
+    }
+
+    @Test(timeout = 60_000)
+    fun theKnownWordShareReadsSubtitlesAlone() = runDesktopComposeUiTest {
+        app.serverLibrary.loadHome(account)
+        app.servers.check()
+        setContent { rememberComprehension(app, setOf("今日"), episode) }
+        waitUntil(timeoutMillis = 20_000) { fake.count("/Subtitles/") == 2 }
+        assertEquals(0, fake.count("/stream"))
+    }
+
+    @Test(timeout = 90_000)
+    fun aCardsClipIsCutFromTheProxy() {
+        needsMpv()
+        val stream = ServerStream(app, episode)
+        val source = (stream.open() as Opening.Ready).source
+        val out = File(dir, "clip.ogg")
+        assertTrue(VideoClips.audioClip(source, 30.0, 32.0, null, out))
+        assertTrue(out.readBytes().take(4).toByteArray().toString(Charsets.ISO_8859_1) == "OggS")
+        assertTrue("${out.length()} bytes", out.length() in 500..20_000)
+        stream.release()
+    }
+}

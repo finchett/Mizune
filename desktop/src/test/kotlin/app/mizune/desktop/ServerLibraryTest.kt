@@ -97,7 +97,7 @@ class ServerLibraryTest {
     }
 
     @Test
-    fun aShowOfSeveralSeasonsListsThemAndAServerVideoDoesNotPlayYet() {
+    fun aShowOfSeveralSeasonsListsThemAndAServerVideoOpens() {
         fixture.signIn()
         library {
             waitFor("Station in the Rain", 2)
@@ -107,8 +107,8 @@ class ServerLibraryTest {
             waitFor("The First Train", 0)
             waitFor("Fair Weather")
             open("Fair Weather")
-            waitFor("Mizune can't play videos from a media server yet.")
-            assertEquals(emptyList<Video>(), opened)
+            waitUntil("the video to open", 10_000) { opened.isNotEmpty() }
+            assertEquals("Station in the Rain/2/1", (opened.single() as ServerVideo).item.id)
         }
     }
 

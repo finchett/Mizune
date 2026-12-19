@@ -61,7 +61,7 @@ internal class ServerLibrary(private val servers: MediaServers, private val logE
     private val homes = mutableStateMapOf<String, Home>()
     private val listings = mutableStateMapOf<Pair<String, String>, List<ServerItem>>()
 
-    /** Counts changes made from the library, so that it lists again. */
+    /** Counts changes made from the app, so that it lists again. */
     var changes by mutableIntStateOf(0)
         private set
 
@@ -74,6 +74,11 @@ internal class ServerLibrary(private val servers: MediaServers, private val logE
 
     /** What's directly inside [copy], or null until it has been listed. */
     fun children(copy: ServerCopy): List<ServerItem>? = listings[copy.account.id to copy.item.id]
+
+    /** Something was watched on a server, so what it has is listed again. */
+    fun changed() {
+        synchronized(this) { changes++ }
+    }
 
     fun loadHome(account: ServerAccount) = load(account) { server ->
         val items = server.libraries().flatMap { library ->
@@ -92,7 +97,7 @@ internal class ServerLibrary(private val servers: MediaServers, private val logE
         thread(isDaemon = true, name = "server-set-played") {
             load(copy.account) {
                 it.setPlayed(copy.item.id, played)
-                synchronized(this) { changes++ }
+                changed()
             }
         }
     }

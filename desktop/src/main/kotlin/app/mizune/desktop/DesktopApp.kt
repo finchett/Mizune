@@ -11,11 +11,13 @@ import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.JdbcSql
 import app.mizune.dictionary.YomitanImporter
 import app.mizune.servers.ClientInfo
+import app.mizune.desktop.mpv.MpvPlayer
 import app.mizune.servers.MediaServer
 import app.mizune.servers.Playback
 import app.mizune.servers.RemoteSubtitle
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerSignedOut
+import app.mizune.servers.StreamProxy
 import app.mizune.stats.UsageStats
 import app.mizune.subs.EmbeddedSubtitleCache
 import app.mizune.subs.ImageSubtitles
@@ -31,6 +33,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** App-wide services: settings, the dictionary, subtitle loading, Anki, updates. */
 class DesktopApp(
@@ -66,6 +70,11 @@ class DesktopApp(
     val updater = Updater(cacheDir, dataDir, automatic = { settings.autoUpdate }, logError = ::logError)
     val servers = MediaServers(settings, serverSecrets, logError = ::logError, connect = connectServer)
     internal val serverLibrary = ServerLibrary(servers, ::logError)
+    private val proxy = lazy { StreamProxy() }
+    /** Where the player and the card cutter read a media server's videos from. */
+    val streams: StreamProxy get() = proxy.value
+    /** What media servers are told about playback, one at a time and in order. */
+    private val reports = Executors.newSingleThreadExecutor { Thread(it, "server-reports").apply { isDaemon = true } }
     private val usageStats = UsageStats(ANALYTICS_MEASUREMENT_ID, ANALYTICS_API_SECRET)
 
     /**
@@ -93,6 +102,22 @@ class DesktopApp(
     private val _setupStatus = MutableStateFlow<String?>(null)
     /** Progress while a bundled dictionary is being installed, else null. */
     val setupStatus: StateFlow<String?> = _setupStatus.asStateFlow()
+
+    /** A session on [player] for [video], which for a media server's video also asks the server for it. */
+    fun session(player: MpvPlayer, video: Video) =
+        PlayerSession(settings, player, video, (video as? ServerVideo)?.let { ServerStream(this, it) })
+
+    /** Sends something to a media server in the background. A failure is logged, never shown. */
+    internal fun tellServer(what: String, work: () -> Unit) {
+        runCatching { reports.execute { runCatching(work).onFailure { logError(what, it) } } }
+    }
+
+    /** As the app quits: what servers are still being told gets a moment to arrive. */
+    fun close() {
+        reports.shutdown()
+        runCatching { reports.awaitTermination(3, TimeUnit.SECONDS) }
+        if (proxy.isInitialized()) streams.close()
+    }
 
     fun logError(context: String, error: Throwable) {
         runCatching {

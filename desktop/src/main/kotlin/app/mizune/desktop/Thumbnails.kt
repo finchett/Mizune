@@ -187,7 +187,7 @@ class Thumbnails(cacheDir: File, private val server: (ServerAccount) -> MediaSer
                 "hwdec" to "no", "start" to start, "frames" to "1", "keep-open" to "no",
             ).forEach { (name, value) -> lib.mpv_set_option_string(handle, name, value) }
             if (lib.mpv_initialize(handle) < 0) return
-            lib.mpv_command(handle, arrayOf("loadfile", video.source, null))
+            lib.mpv_command(handle, arrayOf("loadfile", video.key, null))
             val frame = waitForFrame(outputDir) ?: return
             frame.renameTo(out)
         } finally {

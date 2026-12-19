@@ -68,20 +68,21 @@ object VideoClips {
     /** A card's media from [video]: the line's audio, and the line animated or the frame at [frameAt]. */
     class ForCard(
         private val settings: Settings,
-        private val video: Video,
+        /** The video's file, or its address at [ServerStream]'s proxy. */
+        private val source: String,
         private val audioTrack: String?,
         private val frameAt: Double,
         mediaDir: File,
     ) : FileCardMedia(mediaDir) {
         override fun audio(word: MinedWord, out: File): Boolean {
             val padding = settings.ankiAudioPadding
-            return audioClip(video.source, word.start - padding, word.end + padding, audioTrack, out)
+            return audioClip(source, word.start - padding, word.end + padding, audioTrack, out)
         }
 
         override fun image(word: MinedWord, base: File): File? {
             val out = File(base.path + ".avif")
-            val made = if (settings.ankiImageAnimated) animation(video.source, word.start, word.end, settings.ankiImageHeight, out)
-            else screenshot(video.source, frameAt, settings.ankiImageHeight, out)
+            val made = if (settings.ankiImageAnimated) animation(source, word.start, word.end, settings.ankiImageHeight, out)
+            else screenshot(source, frameAt, settings.ankiImageHeight, out)
             return out.takeIf { made }
         }
     }
@@ -95,7 +96,9 @@ object VideoClips {
         out?.delete()
         val handle: Pointer = lib.mpv_create() ?: return false
         try {
-            (listOf("config" to "no", "terminal" to "no", "keep-open" to "no", "idle" to "no") + options)
+            // over the network, read the seconds asked for and no further ahead
+            val network = if (source.startsWith("http://")) listOf("cache" to "no") else emptyList()
+            (listOf("config" to "no", "terminal" to "no", "keep-open" to "no", "idle" to "no") + network + options)
                 .forEach { (name, value) -> lib.mpv_set_option_string(handle, name, value) }
             if (lib.mpv_initialize(handle) < 0) return false
             lib.mpv_command(handle, arrayOf("loadfile", source, null))

@@ -521,6 +521,21 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         prefs.put("recent", recent.joinToString("\n"))
     }
 
+    /**
+     * Where a media server's video starts, in seconds: the later of where it was left here and on
+     * the server. The server's place is left aside once it says [played] and nothing is kept here.
+     */
+    fun startPosition(key: String, serverPosition: Double, played: Boolean): Double {
+        val here = position(key)
+        return if (played && here <= 0) 0.0 else maxOf(here, serverPosition)
+    }
+
+    /** How a video is named over the player and on a card: a server's by the server's own name for it. */
+    fun title(video: Video): String = when (video) {
+        is LocalVideo -> title(video.name)
+        is ServerVideo -> video.item.name
+    }
+
     private fun markPlayed(path: String) {
         var kept = RecentVideos.played(path, recent)
         while (kept.isNotEmpty() && kept.joinToString("\n").length > Preferences.MAX_VALUE_LENGTH) kept = kept.dropLast(1)

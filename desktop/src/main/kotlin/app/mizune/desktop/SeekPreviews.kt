@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
  * frame small with mpv's software renderer, off the player's own threads. Points are taken in
  * steps ([stepOf]); only the latest one asked for is made, and the last [KEEP] are kept. It
  * closes again once none has been asked for in a while, so nothing runs while the seek bar isn't
- * pointed at.
+ * pointed at. A video on a media server gets no pictures, only the time.
  */
 class SeekPreviews(private val video: Video) {
     private val lib = MpvLib.INSTANCE
@@ -65,7 +65,8 @@ class SeekPreviews(private val video: Video) {
      * asked for before that isn't being made yet. [made] changes when it's there.
      */
     fun request(step: Int, duration: Double, width: Int) {
-        if (closed || cached(step) != null) return
+        // a media server's video isn't read a second time just for these
+        if (video !is LocalVideo || closed || cached(step) != null) return
         val seconds = (step + 0.5) * stepLength(duration)
         synchronized(this) {
             wanted = Wanted(step, seconds.coerceAtMost(max(0.0, duration - 0.5)), width)
@@ -149,7 +150,7 @@ class SeekPreviews(private val video: Video) {
         }
         this.handle = handle
         renderContext = out[0]!!.also { lib.mpv_render_context_set_update_callback(it, updateCallback, null) }
-        lib.mpv_command(handle, arrayOf("loadfile", video.source, null))
+        lib.mpv_command(handle, arrayOf("loadfile", video.key, null))
         if (awaitRestart(handle, 16, 16, OPEN_TIMEOUT_MS) == null) {
             shut()
             return null
