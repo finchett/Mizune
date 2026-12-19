@@ -160,7 +160,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Cursor
-import java.io.File
 import app.mizune.ui.MenuGroup
 import app.mizune.ui.MenuToggle
 import app.mizune.ui.MenuToggles
@@ -201,13 +200,13 @@ internal fun PlayerScreen(
     session: PlayerSession,
     keys: PlayerKeys,
     onBack: () -> Unit,
-    onOpenVideo: (File) -> Unit,
+    onOpenVideo: (Video) -> Unit,
     deckWords: DeckWords? = rememberDeckWords(app, session),
 ) {
     val settings = app.settings
     val scope = rememberCoroutineScope()
 
-    var next by remember { mutableStateOf<File?>(null) }
+    var next by remember { mutableStateOf<Video?>(null) }
     LaunchedEffect(session) { next = withContext(Dispatchers.IO) { runCatching { nextVideo(session.video) }.getOrNull() } }
 
     var subtitleStatus by remember { mutableStateOf<String?>("Reading subtitles…") }
@@ -218,7 +217,7 @@ internal fun PlayerScreen(
     LaunchedEffect(session) {
         val tracks = withContext(Dispatchers.IO) { runCatching { app.loadSubtitles(session.video) } }
         val text = tracks.getOrElse {
-            app.logError("subtitles ${session.video}", it)
+            app.logError("subtitles ${session.video.source}", it)
             subtitleStatus = "Couldn't read subtitles: ${it.message}"
             subtitlesRead = true
             return@LaunchedEffect
@@ -234,7 +233,7 @@ internal fun PlayerScreen(
             session.setTracks(text + list)
             if (text.isEmpty()) subtitleStatus = null
         }.onFailure {
-            app.logError("picture subtitles ${session.video}", it)
+            app.logError("picture subtitles ${session.video.source}", it)
             readingNote = "Couldn't read picture subtitles"
         }
     }
@@ -730,7 +729,7 @@ private fun VideoArea(
     session: PlayerSession,
     keys: PlayerKeys,
     loading: Boolean,
-    next: File?,
+    next: Video?,
     onPlayNext: () -> Unit,
     onBack: () -> Unit,
     dismiss: (() -> Unit)?,

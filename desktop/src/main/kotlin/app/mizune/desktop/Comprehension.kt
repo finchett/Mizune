@@ -15,7 +15,6 @@ import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.SubtitleTrack
 import app.mizune.ui.RankedTurns
 import app.mizune.ui.scoringRank
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -61,9 +60,9 @@ internal suspend fun indexTrack(
 /** Scores every video in a folder: those on screen first, then the rest so they are ready when scrolled to. */
 @Composable
 internal fun rememberFolderScores(
-    app: DesktopApp, known: Set<String>?, videos: List<File>, visible: (File) -> Boolean = { true },
-): Map<File, ComprehensionScore> {
-    val scores = remember { mutableStateMapOf<File, ComprehensionScore>() }
+    app: DesktopApp, known: Set<String>?, videos: List<Video>, visible: (Video) -> Boolean = { true },
+): Map<Video, ComprehensionScore> {
+    val scores = remember { mutableStateMapOf<Video, ComprehensionScore>() }
     for ((order, video) in videos.withIndex()) key(video) {
         val score = rememberComprehension(app, known, video, order = order) { visible(video) }
         DisposableEffect(score) {
@@ -78,7 +77,7 @@ internal fun rememberFolderScores(
 internal fun rememberComprehension(
     app: DesktopApp,
     known: Set<String>?,
-    video: File,
+    video: Video,
     track: SubtitleTrack? = null,
     order: Int = 0,
     visible: () -> Boolean = { true },
@@ -90,7 +89,7 @@ internal fun rememberComprehension(
     val installed = installs.count { it.value == DesktopApp.CatalogInstall.Done }
     val target = app.settings.targetLanguage
     val peek = app.settings.peekLanguage
-    val saved = if (track == null) app.settings.trackChoice(video.absolutePath, "primary") else null
+    val saved = if (track == null) app.settings.trackChoice(video.key, "primary") else null
     val index = remember(video, track, saved, target, peek, app.dictionaryChanges, installed) { mutableStateOf<Counted?>(null) }
     LaunchedEffect(index) {
         try {

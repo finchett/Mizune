@@ -57,7 +57,7 @@ import kotlin.system.exitProcess
 
 private sealed interface Screen {
     data class Library(val folder: File?) : Screen
-    data class Player(val video: File, val from: File?) : Screen
+    data class Player(val video: Video, val from: File?) : Screen
     data class Settings(val from: Screen) : Screen
     /** The first launch's welcome and setup. */
     data object Welcome : Screen
@@ -89,11 +89,11 @@ fun main(args: Array<String>) {
         // one mpv for the app's lifetime, created when the first video opens
         val player = remember { lazy { MpvPlayer() } }
         // a video passed on the command line ("Open with…") opens straight away
-        val initial = remember { args.firstOrNull()?.let(::File)?.takeIf { it.isFile } }
+        val initial = remember { args.firstOrNull()?.let(::File)?.takeIf { it.isFile }?.let(::LocalVideo) }
         var screen by remember {
             mutableStateOf(
                 when {
-                    initial != null -> Screen.Player(initial, initial.parentFile)
+                    initial != null -> Screen.Player(initial, initial.file.parentFile)
                     !app.settings.onboarded -> Screen.Welcome
                     else -> Screen.Library(null)
                 },
@@ -117,7 +117,7 @@ fun main(args: Array<String>) {
         fun toggleFullscreen() = setFullscreen(!isFullscreen())
         keys.onToggleFullscreen = ::toggleFullscreen
 
-        fun openVideo(video: File, from: File?) {
+        fun openVideo(video: Video, from: File?) {
             session?.close()
             session = PlayerSession(app.settings, player.value, video)
             screen = Screen.Player(video, from)
@@ -419,7 +419,7 @@ private fun Browse(
     app: DesktopApp,
     screen: Screen,
     navigate: (Screen) -> Unit,
-    onOpenVideo: (File, File?) -> Unit,
+    onOpenVideo: (Video, File?) -> Unit,
     onRestartToUpdate: () -> Unit,
 ) {
     // which settings pane is open: kept out of Screen so switching pane doesn't animate the screen
@@ -461,7 +461,7 @@ private fun Browse(
                             app, s.folder,
                             onOpenFolder = { navigate(Screen.Library(it)) },
                             // back from the player comes out in the video's folder, Continue watching's too
-                            onOpenVideo = { onOpenVideo(it, it.parentFile) },
+                            onOpenVideo = { onOpenVideo(it, (it as LocalVideo).file.parentFile) },
                         )
                     }
                 },

@@ -126,7 +126,7 @@ class PlayerScreenTest {
         val player = MpvPlayer()
         // no sound out, rather than muted, which the player's volume control would undo
         player.property("ao", "null")
-        val session = PlayerSession(app.settings, player, video)
+        val session = PlayerSession(app.settings, player, LocalVideo(video))
         try {
             Fixture(app, session).block()
         } finally {
@@ -236,14 +236,14 @@ class PlayerScreenTest {
         val prefs = "$node/folder-score"
         try {
             val videos = (1..30).map { number ->
-                File(dir, "Lesson $number.avi").apply {
+                LocalVideo(File(dir, "Lesson $number.avi").apply {
                     createNewFile()
                     File(dir, "Lesson $number.ja.srt").writeText(srt(1.0..2.0 to if (number == 30) "写真" else "食べた"))
-                }
+                })
             }
             val app = DesktopApp(dir, File(dir, "cache"), Settings(prefs))
             YomitanImporter(app.database).import("test.zip", {}) { dictionaryZip().inputStream() }
-            var scores = emptyMap<File, ComprehensionScore>()
+            var scores = emptyMap<Video, ComprehensionScore>()
             runDesktopComposeUiTest {
                 setContent { scores = rememberFolderScores(app, setOf("写真"), videos) }
                 waitUntil(timeoutMillis = 20_000) { scores.size == 30 && scores.values.all { it.percent != null } }
@@ -261,7 +261,7 @@ class PlayerScreenTest {
         val dir = Files.createTempDirectory("mizune-score").toFile()
         val prefs = "$node/score"
         try {
-            val video = File(dir, "Lesson.avi").apply { createNewFile() }
+            val video = LocalVideo(File(dir, "Lesson.avi").apply { createNewFile() })
             val sidecar = File(dir, "Lesson.ja.srt")
             sidecar.writeText(srt(1.0..2.0 to "食べた", 3.0..4.0 to "写真", 5.0..6.0 to "食べた"))
             val app = DesktopApp(dir, File(dir, "cache"), Settings(prefs))
@@ -586,7 +586,7 @@ class PlayerScreenTest {
         assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
         fixture(ja = srt(1.0..2.0 to "一つ目の行。"), en = srt(1.0..2.0 to "The first line.")) {
             val keys = PlayerKeys()
-            var opened: File? = null
+            var opened: Video? = null
             runDesktopComposeUiTest(width = 1440, height = 860) {
                 setContent {
                     DesktopTheme(AppTheme.Jade) {

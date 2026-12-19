@@ -13,7 +13,6 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
-import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.Semaphore
@@ -30,7 +29,7 @@ import kotlin.math.roundToInt
  * closes again once none has been asked for in a while, so nothing runs while the seek bar isn't
  * pointed at.
  */
-class SeekPreviews(private val video: File) {
+class SeekPreviews(private val video: Video) {
     private val lib = MpvLib.INSTANCE
     private val worker = Executors.newSingleThreadScheduledExecutor {
         Thread(it, "seek-previews").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
@@ -150,7 +149,7 @@ class SeekPreviews(private val video: File) {
         }
         this.handle = handle
         renderContext = out[0]!!.also { lib.mpv_render_context_set_update_callback(it, updateCallback, null) }
-        lib.mpv_command(handle, arrayOf("loadfile", video.path, null))
+        lib.mpv_command(handle, arrayOf("loadfile", video.source, null))
         if (awaitRestart(handle, 16, 16, OPEN_TIMEOUT_MS) == null) {
             shut()
             return null

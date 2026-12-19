@@ -184,8 +184,9 @@ class DesktopApp(
         _setupStatus.value = null
     }
 
-    /** Sidecar subtitles next to [video], and the text tracks embedded in it in languages they don't cover. */
-    fun loadSubtitles(video: File): List<SubtitleTrack> {
+    /** Sidecar subtitles next to [item], and the text tracks embedded in it in languages they don't cover. */
+    fun loadSubtitles(item: Video): List<SubtitleTrack> {
+        val video = (item as LocalVideo).file
         val languages = listOfNotNull(settings.targetLanguage, settings.peekLanguage)
         val sidecars = sidecarsFor(video).mapNotNull {
             SubtitleFiles.parseSidecar(it.name, SubtitleEncoding.decode(it.readBytes(), it.name, languages))
@@ -205,12 +206,13 @@ class DesktopApp(
     }
 
     /**
-     * [video]'s image (PGS) subtitles in the target and peek languages, when no text track in
+     * [item]'s image (PGS) subtitles in the target and peek languages, when no text track in
      * [text] covers them: ready at once with their timing, their text read by OCR as they're
      * played (see [app.mizune.subs.PictureLines]) and kept for next time. Scans
      * the file, so call it off the UI thread; the tracks are closed with the session.
      */
-    fun openPictureTracks(video: File, text: List<SubtitleTrack>): List<SubtitleTrack> {
+    fun openPictureTracks(item: Video, text: List<SubtitleTrack>): List<SubtitleTrack> {
+        val video = (item as LocalVideo).file
         if (!SubtitleFiles.isMatroska(video.name)) return emptyList()
         val languages = listOfNotNull(settings.targetLanguage, settings.peekLanguage).filter { code ->
             ImageSubtitles.model(code) != null && text.none { SubtitleFiles.isLanguage(it, code) }
@@ -227,7 +229,8 @@ class DesktopApp(
         }
     }
 
-    internal fun subtitleSources(video: File) = listOf(identity(video)) + sidecarsFor(video).map(::identity)
+    internal fun subtitleSources(item: Video) =
+        (item as LocalVideo).file.let { listOf(identity(it)) + sidecarsFor(it).map(::identity) }
 
     private fun sidecarsFor(video: File): List<File> = video.parentFile?.listFiles().orEmpty()
         .filter { SubtitleFiles.isSidecarFor(video.name, it.name) && it.isFile }

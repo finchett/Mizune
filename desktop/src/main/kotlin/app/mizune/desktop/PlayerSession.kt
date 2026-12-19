@@ -19,15 +19,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
-import java.io.File
 
 /** Playback state and line-by-line navigation for one video. Mirrors the Android PlayerSession. */
 class PlayerSession(
     private val settings: Settings,
     val player: MpvPlayer,
-    val video: File,
+    val video: Video,
 ) {
-    private val path = video.absolutePath
+    private val path = video.key
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val sitting = Sitting()
     /** Pictures of the video for over the seek bar. */
@@ -104,7 +103,7 @@ class PlayerSession(
         player.property("start", settings.position(path).toString())
         // it waits at its saved position until the screen is ready to be seen (start)
         player.setPaused(true)
-        player.load(path)
+        player.load(video.source)
         scope.launch { player.position.collect(::updateLine) }
         // a track picked for this video beats the language setting, once mpv has listed the tracks
         scope.launch {

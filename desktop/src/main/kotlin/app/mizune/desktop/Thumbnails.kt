@@ -39,13 +39,13 @@ class Thumbnails(cacheDir: File) {
      * The thumbnail if it is in memory; otherwise null, and [request] or [requestLeftOff] will
      * fetch or make it. [leftOff] for the frame from where the video was left, else its own.
      */
-    fun cached(video: File, leftOff: Boolean = false): ImageBitmap? = synchronized(memory) { memory[keyOf(video, leftOff)]?.image }
+    fun cached(video: Video, leftOff: Boolean = false): ImageBitmap? = synchronized(memory) { memory[keyOf(video, leftOff)]?.image }
 
     /** The large frame from where [video] was left, if it is in memory; [requestLarge] fetches or makes it. */
-    fun large(video: File): ImageBitmap? = synchronized(largeMemory) { largeMemory[largeKey(video)]?.image }
+    fun large(video: Video): ImageBitmap? = synchronized(largeMemory) { largeMemory[largeKey(video)]?.image }
 
     /** Loads [video]'s own thumbnail from disk, or generates it from [start] (an mpv position). It's kept as it is from then on. */
-    fun request(video: File, start: String) = load(video, keyOf(video, leftOff = false)) {
+    fun request(video: Video, start: String) = load(video, keyOf(video, leftOff = false)) {
         fileFor(video, 0.0).also { if (!it.exists()) generate(video, it, start) }
     }
 
@@ -54,7 +54,7 @@ class Thumbnails(cacheDir: File) {
      * watching. It's kept beside the video's own thumbnail, and taken again once the video has
      * been watched more than [CLOSE] seconds past it.
      */
-    fun requestLeftOff(video: File, at: Double) {
+    fun requestLeftOff(video: Video, at: Double) {
         if (synchronized(memory) { memory[keyOf(video, true)] }?.let { close(it.at, at) } == true) return
         load(video, keyOf(video, leftOff = true)) {
             val taken = leftOffFrames(video)
@@ -71,7 +71,7 @@ class Thumbnails(cacheDir: File) {
      * and its folders; [at] 0 for one never started, which has its own frame, a fifth of the way in.
      * A video's older large frame goes once a new one is taken, and only the last [LARGE_KEPT] stay.
      */
-    fun requestLarge(video: File, at: Double) {
+    fun requestLarge(video: Video, at: Double) {
         if (synchronized(largeMemory) { largeMemory[largeKey(video)] }?.let { close(it.at, at) } == true) return
         load(video, largeKey(video), largeMemory) {
             val name = nameOf(video) + LARGE + "@"
@@ -88,7 +88,7 @@ class Thumbnails(cacheDir: File) {
         }
     }
 
-    private fun load(video: File, key: String, into: LinkedHashMap<String, Frame> = memory, frame: () -> File) {
+    private fun load(video: Video, key: String, into: LinkedHashMap<String, Frame> = memory, frame: () -> File) {
         synchronized(queued) { if (!queued.add(key)) return }
         worker.execute {
             try {
@@ -96,35 +96,38 @@ class Thumbnails(cacheDir: File) {
                 val image = runCatching { Image.makeFromEncoded(file.readBytes()).toComposeImageBitmap() }.getOrNull()
                     ?: return@execute
                 synchronized(into) { into[key] = Frame(image, atOf(file)) }
-                Snapshot.withMutableSnapshot { versions[video.path] = System.nanoTime() }
+                Snapshot.withMutableSnapshot { versions[video.key] = System.nanoTime() }
             } finally {
                 synchronized(queued) { queued.remove(key) }
             }
         }
     }
 
-    private fun keyOf(video: File, leftOff: Boolean) = if (leftOff) video.path + "@" else video.path
+    private fun keyOf(video: Video, leftOff: Boolean) = if (leftOff) video.key + "@" else video.key
 
-    private fun largeKey(video: File) = video.path + LARGE
+    private fun largeKey(video: Video) = video.key + LARGE
 
 
     private fun close(a: Double, b: Double) = kotlin.math.abs(a - b) <= CLOSE
 
     // a replaced or re-encoded file gets a new thumbnail
-    private fun nameOf(video: File) = hash("${video.path}|${video.length()}|${video.lastModified()}")
+    private fun nameOf(video: Video): String {
+        val file = (video as LocalVideo).file
+        return hash("${file.path}|${file.length()}|${file.lastModified()}")
+    }
 
     /** Where a frame taken [at] seconds in goes: the position follows an @ in its name; 0 is the video's own. */
-    private fun fileFor(video: File, at: Double) =
+    private fun fileFor(video: Video, at: Double) =
         File(directory, nameOf(video) + (if (at > 0) "@${at.toLong()}" else "") + ".jpg")
 
-    private fun leftOffFrames(video: File): List<File> {
+    private fun leftOffFrames(video: Video): List<File> {
         val name = nameOf(video)
         return directory.listFiles { file -> file.name.startsWith("$name@") }.orEmpty().toList()
     }
 
     private fun atOf(file: File) = file.nameWithoutExtension.substringAfter('@', "0").toDoubleOrNull() ?: 0.0
 
-    private fun generate(video: File, out: File, start: String, width: Int = 480, quality: Int = 82) {
+    private fun generate(video: Video, out: File, start: String, width: Int = 480, quality: Int = 82) {
         val lib = MpvLib.INSTANCE
         val outputDir = File(directory, "gen").apply { deleteRecursively(); mkdirs() }
         val handle: Pointer = lib.mpv_create() ?: return
@@ -137,7 +140,7 @@ class Thumbnails(cacheDir: File) {
                 "hwdec" to "no", "start" to start, "frames" to "1", "keep-open" to "no",
             ).forEach { (name, value) -> lib.mpv_set_option_string(handle, name, value) }
             if (lib.mpv_initialize(handle) < 0) return
-            lib.mpv_command(handle, arrayOf("loadfile", video.path, null))
+            lib.mpv_command(handle, arrayOf("loadfile", video.source, null))
             val frame = waitForFrame(outputDir) ?: return
             frame.renameTo(out)
         } finally {

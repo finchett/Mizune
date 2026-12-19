@@ -113,13 +113,13 @@ private data class Folder(val dir: File, val videos: Int, val cover: File?, val 
 private data class Listing(val folders: List<Folder>, val videos: List<File>)
 
 /** A video stopped partway, to pick up again: its show (null for one at the top), name, and how far in. */
-private data class Resume(val video: File, val show: String?, val title: String, val left: String, val progress: Float)
+private data class Resume(val video: Video, val show: String?, val title: String, val left: String, val progress: Float)
 
 /**
  * What a large picture shows: a [video], under its show's [title], with the episode as [detail]
  * if there's more than one. [left] and [progress] once it's been started, to Resume; else to Play.
  */
-private data class Picture(val video: File, val title: String, val detail: String?, val left: String?, val progress: Float)
+private data class Picture(val video: Video, val title: String, val detail: String?, val left: String?, val progress: Float)
 
 private fun Resume.picture() = Picture(video, show ?: title, show?.let { title }, left, progress)
 
@@ -142,7 +142,7 @@ private fun pictureOf(app: DesktopApp, folder: File): Picture? {
     val path = video.absolutePath
     val title = settings.title(folder.name)
     return Picture(
-        video, title, detail.takeIf { it != title },
+        LocalVideo(video), title, detail.takeIf { it != title },
         left = stopped?.let { RecentVideos.timeLeft(settings.duration(path) - settings.position(path)) },
         progress = if (stopped != null) settings.progress(path) else 0f,
     )
@@ -153,10 +153,11 @@ private fun videosIn(folder: File): List<File> =
         .sortedWith(compareBy(NaturalOrder) { it.name })
 
 /** The video after [video] in its folder, in the order the library lists them, or null for the last one. */
-fun nextVideo(video: File): File? {
-    val videos = video.parentFile?.let(::videosIn).orEmpty()
-    val index = videos.indexOfFirst { it.name == video.name }
-    return if (index < 0) null else videos.getOrNull(index + 1)
+fun nextVideo(video: Video): Video? {
+    val file = (video as LocalVideo).file
+    val videos = file.parentFile?.let(::videosIn).orEmpty()
+    val index = videos.indexOfFirst { it.name == file.name }
+    return if (index < 0) null else videos.getOrNull(index + 1)?.let(::LocalVideo)
 }
 
 private fun list(folder: File, settings: Settings): Listing {
@@ -190,7 +191,7 @@ private fun stopped(app: DesktopApp, root: File): List<Resume> {
             val title = RecentVideos.title(video.name, videosIn(parent).map { it.name }, settings.tidyNames)
             val path = video.absolutePath
             Resume(
-                video = video,
+                video = LocalVideo(video),
                 show = RecentVideos.show(settings.title(parent.name).takeIf { parent != root }, title),
                 title = title,
                 left = RecentVideos.timeLeft(settings.duration(path) - settings.position(path)),
@@ -272,7 +273,7 @@ fun LibraryHeader(
 
 /** Everything below the header: the folder's contents, or a way to choose the library folder. */
 @Composable
-fun LibraryBody(app: DesktopApp, folder: File?, onOpenFolder: (File) -> Unit, onOpenVideo: (File) -> Unit) {
+fun LibraryBody(app: DesktopApp, folder: File?, onOpenFolder: (File) -> Unit, onOpenVideo: (Video) -> Unit) {
     val (root, current) = locate(app, folder)
     if (current == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -339,7 +340,7 @@ private fun FolderContents(
     folder: File,
     atRoot: Boolean,
     onOpenFolder: (File) -> Unit,
-    onOpenVideo: (File) -> Unit,
+    onOpenVideo: (Video) -> Unit,
 ) {
     var listing by remember(folder) { mutableStateOf<Listing?>(null) }
     // listed again when a menu changes what's watched, for the folders' counts
@@ -390,7 +391,8 @@ private fun FolderContents(
         val onScreen by remember(grid) {
             derivedStateOf { grid.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key } }
         }
-        val scores = rememberFolderScores(app, LocalKnownWords.current, shown.videos) { it.path in onScreen }
+        val videos = remember(shown) { shown.videos.map(::LocalVideo) }
+        val scores = rememberFolderScores(app, LocalKnownWords.current, videos) { it.key in onScreen }
         // about half the window, but never so short it's a strip or so tall the grid's out of sight
         val pictureHeight = (maxHeight * 0.56f).coerceIn(300.dp, 620.dp)
         // the header goes clear while the picture is under it, and solid once it has scrolled away
@@ -411,7 +413,7 @@ private fun FolderContents(
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             if (picture != null) {
-                item(key = "picture:" + picture.video.path, span = { GridItemSpan(maxLineSpan) }) {
+                item(key = "picture:" + picture.video.key, span = { GridItemSpan(maxLineSpan) }) {
                     LargePicture(app, picture, pictureHeight, onOpenVideo, onGoToFolder = if (atRoot) onOpenFolder else null)
                 }
             } else {
@@ -426,7 +428,7 @@ private fun FolderContents(
                 item(key = "continue", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Continue watching", Modifier.padding(top = 4.dp)) }
             }
             // the same card as any video, so it sits in the grid's rhythm; it plays from where it stopped
-            items(row.take(columns), key = { "resume:" + it.video.path }) { item ->
+            items(row.take(columns), key = { "resume:" + it.video.key }) { item ->
                 LibraryCard(
                     app = app,
                     thumbnailOf = item.video,
@@ -448,7 +450,7 @@ private fun FolderContents(
             items(shown.folders, key = { it.dir.path }) { item ->
                 LibraryCard(
                     app = app,
-                    thumbnailOf = item.cover,
+                    thumbnailOf = item.cover?.let(::LocalVideo),
                     badge = null,
                     progress = 0f,
                     shares = item.shares,
@@ -468,7 +470,7 @@ private fun FolderContents(
                 item(key = "videos", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Videos", Modifier.padding(top = 10.dp)) }
             }
             // numbered by place in the folder: names carry too many other numbers (1080p, 10bit) to guess from
-            itemsIndexed(shown.videos, key = { _, video -> video.path }) { index, video ->
+            itemsIndexed(videos, key = { _, video -> video.key }) { index, video ->
                 LibraryCard(
                     app = app,
                     thumbnailOf = video,
@@ -479,8 +481,8 @@ private fun FolderContents(
                     },
                     // a title that already says which episode it is needs no place number beside it
                     badge = if (app.settings.episodeNumbers && !namesEpisode(videoTitles[index])) "${index + 1}" else null,
-                    progress = remember(video, app.settings.progressChanges) { app.settings.progress(video.absolutePath) },
-                    watched = remember(video, app.settings.progressChanges) { app.settings.watched(video.absolutePath) },
+                    progress = remember(video, app.settings.progressChanges) { app.settings.progress(video.key) },
+                    watched = remember(video, app.settings.progressChanges) { app.settings.watched(video.key) },
                     title = videoTitles[index],
                     subtitle = null,
                     onClick = { onOpenVideo(video) },
@@ -502,7 +504,7 @@ private fun LargePicture(
     app: DesktopApp,
     item: Picture,
     height: Dp,
-    onOpenVideo: (File) -> Unit,
+    onOpenVideo: (Video) -> Unit,
     onGoToFolder: ((File) -> Unit)?,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -603,9 +605,9 @@ private fun LargePicture(
 
 /** The large frame from where [video] was left, once it's made. */
 @Composable
-private fun rememberLargeFrame(app: DesktopApp, video: File): ImageBitmap? {
-    val version = app.thumbnails.versions[video.path]
-    val position = app.settings.position(video.absolutePath)
+private fun rememberLargeFrame(app: DesktopApp, video: Video): ImageBitmap? {
+    val version = app.thumbnails.versions[video.key]
+    val position = app.settings.position(video.key)
     // one never started has its own frame, a fifth of the way in, as its card does
     LaunchedEffect(video, position) { app.thumbnails.requestLarge(video, position) }
     return remember(video, version) { app.thumbnails.large(video) }
@@ -614,7 +616,7 @@ private fun rememberLargeFrame(app: DesktopApp, video: File): ImageBitmap? {
 @Composable
 internal fun LibraryCard(
     app: DesktopApp,
-    thumbnailOf: File?,
+    thumbnailOf: Video?,
     badge: String?,
     progress: Float,
     title: String,
@@ -732,21 +734,22 @@ internal fun LibraryCard(
 @Composable
 private fun VideoMenu(
     app: DesktopApp,
-    video: File,
+    video: Video,
     close: () -> Unit,
-    onOpenVideo: (File) -> Unit,
+    onOpenVideo: (Video) -> Unit,
     onGoToFolder: ((File) -> Unit)? = null,
 ) {
-    val path = video.absolutePath
+    val file = (video as LocalVideo).file
+    val path = video.key
     val partway = app.settings.position(path) > 0
     if (partway) Choice("Play from the start", close, { StartIcon(it) }) { app.settings.clearProgress(path); onOpenVideo(video) }
     if (!app.settings.watched(path)) Choice("Mark as watched", close, { TickIcon(it) }) { app.settings.markWatched(path) }
     if (partway || app.settings.watched(path)) Choice("Clear progress", close, { ResetIcon(it) }) { app.settings.clearProgress(path) }
     if (onGoToFolder != null) {
-        Choice("Go to folder", close, { GoToFolderIcon(it) }) { onGoToFolder(video.parentFile) }
+        Choice("Go to folder", close, { GoToFolderIcon(it) }) { onGoToFolder(file.parentFile) }
         Choice("Remove from row", close, { RemoveIcon(it) }) { app.settings.forgetRecent(path) }
     }
-    FileMenu(video, close)
+    FileMenu(file, close)
 }
 
 /** What a right click on any file or folder offers: finding it outside the app. */
@@ -805,9 +808,9 @@ private fun count(n: Int, noun: String) = when (n) {
  * got; or with [leftOff], where it was left now, for Continue watching.
  */
 @Composable
-private fun rememberThumbnail(app: DesktopApp, video: File, leftOff: Boolean = false): ImageBitmap? {
-    val version = app.thumbnails.versions[video.path]
-    val position = app.settings.position(video.absolutePath)
+private fun rememberThumbnail(app: DesktopApp, video: Video, leftOff: Boolean = false): ImageBitmap? {
+    val version = app.thumbnails.versions[video.key]
+    val position = app.settings.position(video.key)
     LaunchedEffect(video, if (leftOff) position else null) {
         if (leftOff && position > 0) {
             app.thumbnails.requestLeftOff(video, position)
