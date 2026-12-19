@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -104,19 +105,26 @@ internal fun rememberAnkiWarning(
 
 private val Amber = Color(0xFFE6A035)
 
+/** Text that warns: something isn't working, or wasn't accepted. */
+internal val ColorScheme.warningInk: Color
+    get() = if (surface.luminance() > 0.5f) Color(0xFF875000) else Color(0xFFFFCA75)
+
 @Composable
 internal fun SettingsCog(color: Color) {
     Box {
         Cog(color)
-        if (LocalAnkiWarning.current != null) {
-            Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-3).dp).size(6.dp).background(Amber, CircleShape))
-        }
+        if (LocalAnkiWarning.current != null) WarningDot(Modifier.align(Alignment.TopEnd))
     }
 }
 
+/** The amber dot at the corner of a header icon when something behind it isn't working. */
+@Composable
+internal fun WarningDot(modifier: Modifier = Modifier) =
+    Box(modifier.offset(3.dp, (-3).dp).size(6.dp).background(Amber, CircleShape))
+
 @Composable
 internal fun AnkiBanner(warning: AnkiWarning, onSettings: (() -> Unit)? = null) {
-    val ink = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color(0xFF875000) else Color(0xFFFFCA75)
+    val ink = MaterialTheme.colorScheme.warningInk
     val link = if (onSettings == null) Modifier else Modifier.clickable(onClick = onSettings).pointerHoverIcon(PointerIcon.Hand)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Amber.copy(alpha = 0.12f))

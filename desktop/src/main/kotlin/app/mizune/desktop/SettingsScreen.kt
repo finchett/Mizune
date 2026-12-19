@@ -1,5 +1,9 @@
 package app.mizune.desktop
 
+import app.mizune.servers.ServerStatus
+import app.mizune.servers.ServerAccount
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.mizune.ui.FrequencyIcon
 import app.mizune.ui.FrequencyPalette
 import app.mizune.ui.comprehensionTargets
@@ -390,6 +394,7 @@ private fun GeneralPane(app: DesktopApp) {
             }
         }
     }
+    MediaServersSection(app.servers)
     Section("Languages") {
         Card {
             SettingRow("Studying") {
@@ -441,6 +446,67 @@ private fun GeneralPane(app: DesktopApp) {
                 USAGE_STATS_DETAIL,
                 settings.usageStats, settings::updateUsageStats,
             )
+        }
+    }
+}
+
+/** The media servers signed in to, and the way to add one. */
+@Composable
+internal fun MediaServersSection(servers: MediaServers) {
+    val scope = rememberCoroutineScope()
+    var removing by remember { mutableStateOf<ServerAccount?>(null) }
+    Section("Media servers") {
+        Card {
+            servers.accounts.forEach { account ->
+                val status = servers.status(account)
+                Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ServerMark()
+                    Box(Modifier.weight(1f)) {
+                        SettingRow(
+                            account.name,
+                            detail = when (status) {
+                                ServerStatus.SignedOut -> "Signed out"
+                                ServerStatus.Unreachable -> "Can't be reached"
+                                else -> "${account.kind.name} · signed in as ${account.userName}"
+                            },
+                            detailColor = if (status == null || status == ServerStatus.Ok) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.warningInk
+                            },
+                        ) {
+                            if (status == ServerStatus.SignedOut) {
+                                TextAction("Sign in…", { servers.openSignIn(account) }, style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                TextAction(
+                                    "Sign out",
+                                    { scope.launch(Dispatchers.IO) { servers.signOut(account) } },
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            SmallButton("Remove…") { removing = account }
+                        }
+                    }
+                }
+                RowDivider()
+            }
+            SettingRow("Add a server", "Jellyfin by its address, or Plex with your Plex account") {
+                SmallButton("Add…") { servers.openSignIn() }
+            }
+        }
+        if (servers.keptInFile) {
+            Text(
+                "Your server sign-in is kept in a file in Mizune's data folder, as there's no system keyring to hold it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 2.dp, top = 8.dp),
+            )
+        }
+    }
+    removing?.let { account ->
+        RemoveServerDialog(account, onDismiss = { removing = null }) {
+            removing = null
+            scope.launch(Dispatchers.IO) { servers.remove(account) }
         }
     }
 }
@@ -1523,6 +1589,7 @@ private fun SettingRow(
     detailKey: String? = null,
     /** A second, quieter line under [detail]. */
     note: String? = null,
+    detailColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     control: @Composable () -> Unit = {},
 ) {
     Row(
@@ -1534,7 +1601,7 @@ private fun SettingRow(
             Text(title, style = MaterialTheme.typography.bodyMedium)
             if (detail != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                    val muted = detailColor
                     val before = detailKey?.let { detail.substringBefore(" $it ") }
                     if (before != null) {
                         Text("$before ", style = MaterialTheme.typography.bodySmall, color = muted)
@@ -1662,7 +1729,15 @@ internal fun Select(text: String, options: List<String>, onSelect: (Int) -> Unit
 
 /** A one-line text box in the style of [Select]; [onChange] runs on every edit. */
 @Composable
-private fun TextInput(value: String, onChange: (String) -> Unit, width: Dp = 220.dp, placeholder: String = "") {
+internal fun TextInput(
+    value: String,
+    onChange: (String) -> Unit,
+    width: Dp = 220.dp,
+    placeholder: String = "",
+    modifier: Modifier = Modifier,
+    password: Boolean = false,
+    onSubmit: (() -> Unit)? = null,
+) {
     val scheme = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodySmall.copy(color = scheme.onSurface)
     BasicTextField(
@@ -1671,7 +1746,12 @@ private fun TextInput(value: String, onChange: (String) -> Unit, width: Dp = 220
         singleLine = true,
         textStyle = style,
         cursorBrush = SolidColor(scheme.primary),
-        modifier = Modifier.width(width),
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        modifier = modifier.width(width).onPreviewKeyEvent {
+            val enter = onSubmit != null && (it.key == Key.Enter || it.key == Key.NumPadEnter)
+            if (enter && it.type == KeyEventType.KeyDown) onSubmit?.invoke()
+            enter
+        },
         decorationBox = { field ->
             Box(
                 Modifier.fillMaxWidth()

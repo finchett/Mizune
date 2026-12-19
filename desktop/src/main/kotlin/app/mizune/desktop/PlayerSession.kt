@@ -4,12 +4,15 @@ import app.mizune.desktop.mpv.MpvPlayer
 import app.mizune.library.RecentVideos
 import app.mizune.library.Sitting
 import app.mizune.media.AudioTrack
+import app.mizune.servers.Playback
 import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.SubtitleTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,19 +22,41 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
-import java.io.File
 
-/** Playback state and line-by-line navigation for one video. Mirrors the Android PlayerSession. */
-class PlayerSession(
+/** How far opening a video has got: a media server is asked for its own before it can load. */
+sealed interface Opening {
+    data object Waiting : Opening
+
+    /** Loading from [source]; [playback] is what a media server said of it. */
+    class Ready(val source: String, val playback: Playback? = null) : Opening
+
+    /** It can't be played, for the reason in [message]. */
+    class Failed(val message: String) : Opening
+}
+
+/**
+ * Playback state and line-by-line navigation for one video. Mirrors the Android PlayerSession.
+ * A video on a media server comes with its [stream] (see [DesktopApp.session]).
+ */
+class PlayerSession internal constructor(
     private val settings: Settings,
     val player: MpvPlayer,
-    val video: File,
+    val video: Video,
+    private val stream: ServerStream? = null,
 ) {
-    private val path = video.absolutePath
+    private val path = video.key
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val sitting = Sitting()
     /** Pictures of the video for over the seek bar. */
     val previews = SeekPreviews(video)
+
+    private val _opening = MutableStateFlow<Opening>(Opening.Waiting)
+    val opening: StateFlow<Opening> = _opening.asStateFlow()
+    /** Held while loading and closing, so nothing is loaded once it's closed. */
+    private val loading = Any()
+    private var closed = false
+    /** Asked for after a seek or a pause, to tell a media server where playback is. */
+    private val progressDue = Channel<Unit>(Channel.CONFLATED)
 
     val position: StateFlow<Double> get() = player.position
     val duration: StateFlow<Double> get() = player.duration
@@ -101,10 +126,18 @@ class PlayerSession(
         player.property("alang", SubtitleFiles.mpvLanguages(settings.targetLanguage))
         // the player is shared, so a track picked in the last video mustn't carry over
         player.property("aid", "auto")
-        player.property("start", settings.position(path).toString())
-        // it waits at its saved position until the screen is ready to be seen (start)
-        player.setPaused(true)
-        player.load(path)
+        when (video) {
+            is LocalVideo -> {
+                load(video.file.absolutePath, settings.position(path))
+                _opening.value = Opening.Ready(video.file.absolutePath)
+            }
+            is ServerVideo -> {
+                // nothing of the last video stays up while the server is asked
+                player.unload()
+                player.setPaused(true)
+                scope.launch(Dispatchers.IO) { open(checkNotNull(stream)) }
+            }
+        }
         scope.launch { player.position.collect(::updateLine) }
         // a track picked for this video beats the language setting, once mpv has listed the tracks
         scope.launch {
@@ -118,18 +151,64 @@ class PlayerSession(
         if (keepsAudioAwake) scope.keepAudioAwake(player.paused)
     }
 
+    private fun load(source: String, position: Double) {
+        player.property("start", position.toString())
+        // it waits at its saved position until the screen is ready to be seen (start)
+        player.setPaused(true)
+        player.load(source)
+    }
+
+    private fun open(stream: ServerStream) {
+        val opened = stream.open()
+        synchronized(loading) {
+            if (closed) return stream.release()
+            if (opened is Opening.Ready) load(opened.source, stream.startAt)
+            _opening.value = opened
+        }
+    }
+
     /** Called once the player can be seen: plays the video, unless [play] is false (the tutorial holds it). */
     fun start(play: Boolean) {
+        val first = !started
         started = true
+        if (first && stream != null) report(stream)
         if (play) play()
     }
 
+    /** Tells the media server that playback started, then where it is: every so often, and after a pause or seek. */
+    private fun report(stream: ServerStream) {
+        stream.started()
+        scope.launch {
+            for (due in progressDue) {
+                // the seek or pause that asked for it takes a moment to show
+                delay(PROGRESS_SETTLE_MS)
+                if (player.duration.value > 0) stream.progress(player.position.value, player.paused.value)
+                delay(PROGRESS_GAP_MS)
+            }
+        }
+        scope.launch { player.paused.drop(1).collect { progressDue.trySend(Unit) } }
+        scope.launch {
+            while (true) {
+                delay(PROGRESS_EVERY_MS)
+                if (!player.paused.value) progressDue.trySend(Unit)
+            }
+        }
+    }
+
     fun close() {
+        synchronized(loading) { closed = true }
         savePosition()
+        val position = player.position.value
+        val looked = player.duration.value <= 0 || RecentVideos.skimmed(sitting.seconds, player.duration.value)
         previews.close()
         _tracks.value.forEach { it.pictures?.close() }
         scope.cancel()
         player.command("stop")
+        if (stream != null) {
+            // a quick look leaves the server's place as it was, too
+            if (started) stream.stopped(if (looked) stream.startAt else position)
+            stream.release()
+        }
     }
 
     /** Picks the line and peek tracks by the languages chosen in settings; a track picked for this video still wins. */
@@ -201,6 +280,7 @@ class PlayerSession(
     fun seekTo(seconds: Double) {
         player.seek(seconds.coerceAtLeast(0.0))
         updateLine(seconds)
+        if (stream != null && started) progressDue.trySend(Unit)
     }
 
     fun seekBy(seconds: Double) = seekTo(player.position.value + seconds)
@@ -259,9 +339,12 @@ class PlayerSession(
 
     fun savePosition() {
         if (!started) return
+        // a stream that hasn't come in yet has no place to keep
+        if (stream != null && player.duration.value <= 0) return
         // a quick look leaves the video as it was
         if (RecentVideos.skimmed(sitting.seconds, player.duration.value)) return
         settings.savePosition(path, player.position.value, player.duration.value)
+        if (RecentVideos.finished(player.position.value, player.duration.value)) stream?.finished()
     }
 
     private fun updateLine(videoTime: Double) {
@@ -302,5 +385,9 @@ class PlayerSession(
         private const val END_MARGIN = 0.05
         /** Paused less than this into a line counts as at its start, where "previous" goes further back. */
         private const val REPLAY_MARGIN = 0.5
+        private const val PROGRESS_EVERY_MS = 10_000L
+        private const val PROGRESS_SETTLE_MS = 300L
+        /** At least this long between two reports, however often the user seeks. */
+        private const val PROGRESS_GAP_MS = 1_000L
     }
 }

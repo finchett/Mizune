@@ -10,6 +10,14 @@ import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.JdbcSql
 import app.mizune.dictionary.YomitanImporter
+import app.mizune.servers.ClientInfo
+import app.mizune.desktop.mpv.MpvPlayer
+import app.mizune.servers.MediaServer
+import app.mizune.servers.Playback
+import app.mizune.servers.RemoteSubtitle
+import app.mizune.servers.ServerAccount
+import app.mizune.servers.ServerSignedOut
+import app.mizune.servers.StreamProxy
 import app.mizune.stats.UsageStats
 import app.mizune.subs.EmbeddedSubtitleCache
 import app.mizune.subs.ImageSubtitles
@@ -25,25 +33,29 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** App-wide services: settings, the dictionary, subtitle loading, Anki, updates. */
 class DesktopApp(
     val dataDir: File = AppDirs.data,
     private val cacheDir: File = AppDirs.cache,
     val settings: Settings = Settings(),
+    serverSecrets: ServerSecrets = ServerSecrets.system(dataDir),
+    connectServer: (ServerAccount, String, ClientInfo) -> MediaServer = ::mediaServer,
 ) {
     val database = DictionaryDatabase { JdbcSql("jdbc:sqlite:" + File(dataDir, "dictionaries.db").path) }
     val lookup = DictionaryLookup(database)
     internal var dictionaryChanges by mutableStateOf(0)
     internal val comprehensionCache = ComprehensionCache(File(cacheDir, "comprehension"))
     private val subtitleCache = EmbeddedSubtitleCache(File(cacheDir, "subtitles"))
-    val thumbnails = Thumbnails(cacheDir)
+    val thumbnails: Thumbnails = Thumbnails(cacheDir) { servers.server(it) }
     /**
-     * The library folder whose large picture is under the header bar right now, or null: the bar
+     * The library folder, or place on a media server, whose large picture is under the header bar right now, or null: the bar
      * goes clear over it, and the window's own buttons light. Each folder clears only its own, so
      * the one sliding out can't undo the one sliding in.
      */
-    var pictureUnderHeader by mutableStateOf<File?>(null)
+    var pictureUnderHeader by mutableStateOf<Any?>(null)
     val anki = AnkiCards(
         connect = { AnkiConnect(settings.ankiUrl) },
         target = settings::cardTarget,
@@ -56,6 +68,13 @@ class DesktopApp(
     internal val cardPreviewDir = File(cacheDir, "card-preview")
     /** Started by main, so tests never touch the feed. */
     val updater = Updater(cacheDir, dataDir, automatic = { settings.autoUpdate }, logError = ::logError)
+    val servers = MediaServers(settings, serverSecrets, logError = ::logError, connect = connectServer)
+    internal val serverLibrary = ServerLibrary(servers, ::logError)
+    private val proxy = lazy { StreamProxy() }
+    /** Where the player and the card cutter read a media server's videos from. */
+    val streams: StreamProxy get() = proxy.value
+    /** What media servers are told about playback, one at a time and in order. */
+    private val reports = Executors.newSingleThreadExecutor { Thread(it, "server-reports").apply { isDaemon = true } }
     private val usageStats = UsageStats(ANALYTICS_MEASUREMENT_ID, ANALYTICS_API_SECRET)
 
     /**
@@ -83,6 +102,22 @@ class DesktopApp(
     private val _setupStatus = MutableStateFlow<String?>(null)
     /** Progress while a bundled dictionary is being installed, else null. */
     val setupStatus: StateFlow<String?> = _setupStatus.asStateFlow()
+
+    /** A session on [player] for [video], which for a media server's video also asks the server for it. */
+    fun session(player: MpvPlayer, video: Video) =
+        PlayerSession(settings, player, video, (video as? ServerVideo)?.let { ServerStream(this, it) })
+
+    /** Sends something to a media server in the background. A failure is logged, never shown. */
+    internal fun tellServer(what: String, work: () -> Unit) {
+        runCatching { reports.execute { runCatching(work).onFailure { logError(what, it) } } }
+    }
+
+    /** As the app quits: what servers are still being told gets a moment to arrive. */
+    fun close() {
+        reports.shutdown()
+        runCatching { reports.awaitTermination(3, TimeUnit.SECONDS) }
+        if (proxy.isInitialized()) streams.close()
+    }
 
     fun logError(context: String, error: Throwable) {
         runCatching {
@@ -184,8 +219,63 @@ class DesktopApp(
         _setupStatus.value = null
     }
 
-    /** Sidecar subtitles next to [video], and the text tracks embedded in it in languages they don't cover. */
-    fun loadSubtitles(video: File): List<SubtitleTrack> {
+    /**
+     * Sidecar subtitles next to [item], and the text tracks embedded in it in languages they don't
+     * cover. For a media server's video, the text tracks its server gives: [playback] is how the
+     * server said to play it, asked for here when the caller doesn't have it.
+     */
+    fun loadSubtitles(item: Video, playback: Playback? = null): List<SubtitleTrack> = when (item) {
+        is LocalVideo -> loadSubtitles(item.file)
+        is ServerVideo -> loadSubtitles(item, playback ?: serverPlayback(item))
+    }
+
+    private fun server(video: ServerVideo): MediaServer = servers.server(video.account) ?: throw ServerSignedOut()
+
+    /** How [video]'s server says to play it. Asks the server, so call it off the UI thread. */
+    fun serverPlayback(video: ServerVideo): Playback = server(video).playback(video.item.id)
+
+    /** Tracks that aren't kept, as some are still to be had. */
+    private class NotKept(val tracks: List<SubtitleTrack>) : Exception()
+
+    private fun loadSubtitles(video: ServerVideo, playback: Playback): List<SubtitleTrack> = try {
+        subtitleCache.load("${video.key}|${playback.version}") {
+            val server = server(video)
+            val tracks = mutableListOf<SubtitleTrack>()
+            var failure: Exception? = null
+            for (remote in playback.subtitles.filterNot(RemoteSubtitle::picture)) {
+                try {
+                    val text = server.subtitleText(playback, remote) ?: continue
+                    val track = SubtitleFiles.parseSidecar(text.fileName, text.text) ?: continue
+                    // two tracks of one title and language still have to be told apart
+                    tracks += if (tracks.none { it.name == track.name }) track
+                    else SubtitleTrack("${remote.index} ${track.name}", track.language, track.cues)
+                } catch (e: Exception) {
+                    logError("media server subtitles ${video.key}", e)
+                    failure = e
+                }
+            }
+            if (tracks.isEmpty()) failure?.let { throw it }
+            // nothing at all isn't kept either, so subtitles added on the server are found next time
+            if (tracks.isEmpty() || failure != null) throw NotKept(tracks)
+            tracks
+        }
+    } catch (e: NotKept) {
+        e.tracks
+    }
+
+    /**
+     * Whether the server has subtitles in the study or peek language only as pictures, with no
+     * track among [text] in that language.
+     */
+    internal fun pictureSubtitlesOnly(playback: Playback, text: List<SubtitleTrack>): Boolean {
+        val languages = listOfNotNull(settings.targetLanguage, settings.peekLanguage)
+        return playback.subtitles.any { track ->
+            val language = SubtitleFiles.codeForTag(track.language)
+            track.picture && language != null && language in languages && text.none { SubtitleFiles.isLanguage(it, language) }
+        }
+    }
+
+    private fun loadSubtitles(video: File): List<SubtitleTrack> {
         val languages = listOfNotNull(settings.targetLanguage, settings.peekLanguage)
         val sidecars = sidecarsFor(video).mapNotNull {
             SubtitleFiles.parseSidecar(it.name, SubtitleEncoding.decode(it.readBytes(), it.name, languages))
@@ -205,12 +295,18 @@ class DesktopApp(
     }
 
     /**
-     * [video]'s image (PGS) subtitles in the target and peek languages, when no text track in
+     * [item]'s image (PGS) subtitles in the target and peek languages, when no text track in
      * [text] covers them: ready at once with their timing, their text read by OCR as they're
      * played (see [app.mizune.subs.PictureLines]) and kept for next time. Scans
-     * the file, so call it off the UI thread; the tracks are closed with the session.
+     * the file, so call it off the UI thread; the tracks are closed with the session. A media
+     * server's pictures aren't read.
      */
-    fun openPictureTracks(video: File, text: List<SubtitleTrack>): List<SubtitleTrack> {
+    fun openPictureTracks(item: Video, text: List<SubtitleTrack>): List<SubtitleTrack> = when (item) {
+        is LocalVideo -> openPictureTracks(item.file, text)
+        is ServerVideo -> emptyList()
+    }
+
+    private fun openPictureTracks(video: File, text: List<SubtitleTrack>): List<SubtitleTrack> {
         if (!SubtitleFiles.isMatroska(video.name)) return emptyList()
         val languages = listOfNotNull(settings.targetLanguage, settings.peekLanguage).filter { code ->
             ImageSubtitles.model(code) != null && text.none { SubtitleFiles.isLanguage(it, code) }
@@ -227,7 +323,11 @@ class DesktopApp(
         }
     }
 
-    internal fun subtitleSources(video: File) = listOf(identity(video)) + sidecarsFor(video).map(::identity)
+    /** What [item]'s subtitles are read from, which changes when they may have. */
+    internal fun subtitleSources(item: Video, playback: Playback? = null): List<String> = when (item) {
+        is LocalVideo -> listOf(identity(item.file)) + sidecarsFor(item.file).map(::identity)
+        is ServerVideo -> listOf(item.key, (playback ?: serverPlayback(item)).version.orEmpty())
+    }
 
     private fun sidecarsFor(video: File): List<File> = video.parentFile?.listFiles().orEmpty()
         .filter { SubtitleFiles.isSidecarFor(video.name, it.name) && it.isFile }

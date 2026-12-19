@@ -17,6 +17,7 @@ import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.library.RecentVideos
 import app.mizune.library.Titles
 import app.mizune.library.isVideoName
+import app.mizune.servers.ServerAccount
 import app.mizune.ui.AppTheme
 import app.mizune.ui.ThemeFamily
 import app.mizune.ui.ThemeMode
@@ -368,6 +369,37 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         prefs.get("install_id", null) ?: java.util.UUID.randomUUID().toString().also { prefs.put("install_id", it) }
     }
 
+    /**
+     * The media servers signed in to (MediaServers), without their tokens, which are in
+     * ServerSecrets.
+     */
+    var serverAccounts by mutableStateOf(readServerAccounts())
+        private set
+    fun updateServerAccounts(accounts: List<ServerAccount>) {
+        prefs.put("server_accounts", JSONArray(accounts.map { it.toJson() }).toString())
+        serverAccounts = accounts
+    }
+
+    private fun readServerAccounts(): List<ServerAccount> {
+        val kept = runCatching { JSONArray(prefs.get("server_accounts", "[]")) }.getOrElse { JSONArray() }
+        return (0 until kept.length()).mapNotNull { runCatching { ServerAccount.fromJson(kept.getJSONObject(it)) }.getOrNull() }
+    }
+
+    /** What media servers know this install by; its own, so as not to share the usage counts' id. */
+    val serverDeviceId: String by lazy {
+        prefs.get("server_device_id", null)
+            ?: java.util.UUID.randomUUID().toString().also { prefs.put("server_device_id", it) }
+    }
+
+    private var groupedServers by mutableStateOf(prefs.get("grouped_servers", "").split(',').filter { it.isNotEmpty() }.toSet())
+
+    /** Whether an account's shows are mixed in with local ones, rather than in a group of their own. */
+    fun serverShowsMixed(accountId: String): Boolean = accountId !in groupedServers
+    fun setServerShowsMixed(accountId: String, mixed: Boolean) {
+        groupedServers = if (mixed) groupedServers - accountId else groupedServers + accountId
+        prefs.put("grouped_servers", groupedServers.joinToString(","))
+    }
+
     /** Whether the first-play tutorial has been through (PlayerTutorial); Settings › Keyboard brings it back. */
     var playerTutorialSeen by mutableStateOf(prefs.getBoolean("player_tutorial_seen", false))
         private set
@@ -453,6 +485,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         } else {
             videos.putDouble("$k.pos", seconds)
         }
+        videos.remove("$k.hidden")
         markPlayed(path)
     }
 
@@ -487,6 +520,33 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     fun forgetRecent(path: String) {
         recent = recent - path
         prefs.put("recent", recent.joinToString("\n"))
+    }
+
+    /**
+     * Keeps a media server's video out of Continue watching until it's played here again: the
+     * server has a list of its own, which would otherwise put it straight back.
+     */
+    fun hideFromRow(key: String) {
+        videos.putBoolean("${key(key)}.hidden", true)
+        forgetRecent(key)
+        progressChanges++
+    }
+
+    fun hiddenFromRow(key: String): Boolean = videos.getBoolean("${key(key)}.hidden", false)
+
+    /**
+     * Where a media server's video starts, in seconds: the later of where it was left here and on
+     * the server. The server's place is left aside once it says [played] and nothing is kept here.
+     */
+    fun startPosition(key: String, serverPosition: Double, played: Boolean): Double {
+        val here = position(key)
+        return if (played && here <= 0) 0.0 else maxOf(here, serverPosition)
+    }
+
+    /** How a video is named over the player and on a card: a server's by the server's own name for it. */
+    fun title(video: Video): String = when (video) {
+        is LocalVideo -> title(video.name)
+        is ServerVideo -> video.item.name
     }
 
     private fun markPlayed(path: String) {

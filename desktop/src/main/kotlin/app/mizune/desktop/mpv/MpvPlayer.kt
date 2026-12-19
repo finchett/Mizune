@@ -197,6 +197,17 @@ class MpvPlayer {
     private fun cString(value: String) = Memory(value.length + 1L).apply { setString(0, value) }
 
     fun load(path: String) {
+        forget()
+        command("loadfile", path)
+    }
+
+    /** Lets go of the loaded file, and of what was known about it. */
+    fun unload() {
+        command("stop")
+        forget()
+    }
+
+    private fun forget() {
         _position.value = 0.0
         _duration.value = 0.0
         _ended.value = false
@@ -205,7 +216,6 @@ class MpvPlayer {
         _pictureUp.value = false
         awaitingPicture = false
         serialAtLoad = serial
-        command("loadfile", path)
     }
     fun togglePause() = command("cycle", "pause")
     fun setPaused(paused: Boolean) = property("pause", if (paused) "yes" else "no")

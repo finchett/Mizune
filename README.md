@@ -70,6 +70,13 @@ Mizune remembers where you stopped and offers the next episode.
 Subtitles can be files next to the video or tracks inside it: SRT, ASS and WebVTT, plus picture
 subtitles (PGS), which are read with OCR (Tesseract on a computer, Google's ML Kit on Android).
 
+On desktop, Mizune can also play from a [Jellyfin](https://jellyfin.org/) or
+[Plex](https://www.plex.tv/) server, with the same lookups and Anki cards, using the server's text
+subtitles. Add a server under Settings › General › Media servers. Its shows are mixed in with the
+ones in your folder unless you keep them in a group of their own, which you choose from the
+server's icon at the top left of the library. The icon also shows when the server can't be reached
+or has signed Mizune out, and its menu lets you try again or sign in.
+
 ### And the rest
 
 - **Themes.** Jade, Sakura, Nord, Paper, Adwaita, Breeze and OLED Black, in light and dark,
@@ -129,6 +136,13 @@ on Android). The code is in [`UsageStats`](core/src/jvmMain/kotlin/app/mizune/st
 The browser extension sends the same once a day, with your browser in place of the platform.
 In Firefox it only does once you've allowed it; in Chrome it's on unless you turn it off in the
 extension's settings. The code is in [`usage.ts`](extension/src/usage.ts).
+
+If you add a media server, Mizune tells that server what you play from it and how far you've got,
+which keeps your progress in step with your other apps. The server also sees your computer's name
+in its list of devices. Signing in to Plex goes through plex.tv in your browser. Mizune doesn't
+store your password. It keeps the sign-in in the macOS Keychain, the Windows Credential Manager or
+the Secret Service on Linux, or, on a Linux system without a keyring, in a file only your user can
+read.
 
 ## Keys (desktop)
 
@@ -192,6 +206,11 @@ The app shows these once, on first run.
 - Picture subtitles can only be read in English and Japanese. Other peek languages need text
   subtitles.
 - Subtitle files next to a video aren't found when the video is opened from another app.
+- Mizune can't read picture subtitles (such as PGS) from a media server. From a Plex server it
+  only reads separate subtitle files, not the subtitle tracks inside a video.
+- Media servers send Mizune the original file without transcoding it, so your connection has to be
+  fast enough for that file. Seek bar previews are off for these videos.
+- Plex asks for Plex Pass or Remote Watch Pass to play from a server away from your network.
 - Lookups only undo Japanese conjugation.
 - The browser extension reads subtitles itself only on Netflix and YouTube, and is for desktop
   browsers. In Firefox, Netflix cards have no audio, as Firefox can't record protected video.

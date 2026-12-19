@@ -160,7 +160,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Cursor
-import java.io.File
 import app.mizune.ui.MenuGroup
 import app.mizune.ui.MenuToggle
 import app.mizune.ui.MenuToggles
@@ -201,24 +200,32 @@ internal fun PlayerScreen(
     session: PlayerSession,
     keys: PlayerKeys,
     onBack: () -> Unit,
-    onOpenVideo: (File) -> Unit,
+    onOpenVideo: (Video) -> Unit,
     deckWords: DeckWords? = rememberDeckWords(app, session),
 ) {
     val settings = app.settings
     val scope = rememberCoroutineScope()
 
-    var next by remember { mutableStateOf<File?>(null) }
-    LaunchedEffect(session) { next = withContext(Dispatchers.IO) { runCatching { nextVideo(session.video) }.getOrNull() } }
+    var next by remember { mutableStateOf<Video?>(null) }
+    LaunchedEffect(session) { next = withContext(Dispatchers.IO) { runCatching { nextVideo(app, session.video) }.getOrNull() } }
 
     var subtitleStatus by remember { mutableStateOf<String?>("Reading subtitles…") }
     // the text tracks, read or not; picture tracks come in later
     var subtitlesRead by remember { mutableStateOf(false) }
     // shown in the panel header when a video's picture (PGS) subtitles couldn't be opened
     var readingNote by remember { mutableStateOf<String?>(null) }
+    val opening by session.opening.collectAsState()
+    val refusal = (opening as? Opening.Failed)?.message
     LaunchedEffect(session) {
-        val tracks = withContext(Dispatchers.IO) { runCatching { app.loadSubtitles(session.video) } }
+        val opened = session.opening.first { it !is Opening.Waiting }
+        if (opened is Opening.Failed) {
+            subtitleStatus = opened.message
+            return@LaunchedEffect
+        }
+        val playback = (opened as Opening.Ready).playback
+        val tracks = withContext(Dispatchers.IO) { runCatching { app.loadSubtitles(session.video, playback) } }
         val text = tracks.getOrElse {
-            app.logError("subtitles ${session.video}", it)
+            app.logError("subtitles ${session.video.key}", it)
             subtitleStatus = "Couldn't read subtitles: ${it.message}"
             subtitlesRead = true
             return@LaunchedEffect
@@ -226,6 +233,10 @@ internal fun PlayerScreen(
         session.setTracks(text)
         subtitleStatus = if (text.isEmpty()) "No text subtitles found for this video." else null
         subtitlesRead = true
+        if (playback != null && app.pictureSubtitlesOnly(playback, text)) {
+            val note = "Picture subtitles from a media server can't be read yet."
+            if (text.isEmpty()) subtitleStatus = note else readingNote = note
+        }
 
         // picture subtitles come in a moment later: their timing now, their text as they play
         val pictures = withContext(Dispatchers.IO) { runCatching { app.openPictureTracks(session.video, text) } }
@@ -234,7 +245,7 @@ internal fun PlayerScreen(
             session.setTracks(text + list)
             if (text.isEmpty()) subtitleStatus = null
         }.onFailure {
-            app.logError("picture subtitles ${session.video}", it)
+            app.logError("picture subtitles ${session.video.key}", it)
             readingNote = "Couldn't read picture subtitles"
         }
     }
@@ -377,6 +388,11 @@ internal fun PlayerScreen(
     // covered until the picture, the subtitles and the line's lookup are all in, then played
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(session) {
+        // the server is waited for however long it takes, as there's nothing to play until it answers
+        if (session.opening.first { it !is Opening.Waiting } is Opening.Failed) {
+            loading = false
+            return@LaunchedEffect
+        }
         withTimeoutOrNull(LOADING_LIMIT_MS) {
             snapshotFlow {
                 val cue = primary?.cues?.getOrNull(lineIndex)?.takeIf { it.text.isNotEmpty() }
@@ -399,7 +415,10 @@ internal fun PlayerScreen(
             wordLength = entry.sourceLength,
             entry = entry,
             translation = session.secondary.value?.translationFor(cue.start, cue.end),
-            videoName = app.settings.title(session.video.name),
+            videoName = when (val video = session.video) {
+                is LocalVideo -> app.settings.title(video.name)
+                is ServerVideo -> listOfNotNull(video.item.seriesName, video.item.name).joinToString(" - ")
+            },
             start = cue.start + offset,
             end = cue.end + offset,
         )
@@ -418,11 +437,12 @@ internal fun PlayerScreen(
 
     fun addCard(entry: TermEntry) {
         val word = minedWord(entry) ?: return
+        val source = (session.opening.value as? Opening.Ready)?.source ?: return
         keepCurrentLookup()
         // the frame on screen, if it's from this line; otherwise one from the middle of it
         val position = session.position.value
         val frameAt = if (position in word.start..word.end) position else (word.start + word.end) / 2
-        app.anki.add(word, VideoClips.ForCard(settings, session.video, session.player.propertyString("aid"), frameAt, app.anki.mediaDir))
+        app.anki.add(word, VideoClips.ForCard(settings, source, session.player.propertyString("aid"), frameAt, app.anki.mediaDir))
     }
 
     DisposableEffect(keys, settings.ankiEnabled) {
@@ -582,6 +602,8 @@ internal fun PlayerScreen(
                 keys,
                 loading = loading,
                 next = next,
+                // with the panel away, the video has to say why it isn't playing
+                refusal = refusal.takeIf { panelHidden },
                 onPlayNext = { next?.let(onOpenVideo) },
                 onBack = onBack,
                 dismiss = closePopup,
@@ -730,7 +752,8 @@ private fun VideoArea(
     session: PlayerSession,
     keys: PlayerKeys,
     loading: Boolean,
-    next: File?,
+    next: Video?,
+    refusal: String?,
     onPlayNext: () -> Unit,
     onBack: () -> Unit,
     dismiss: (() -> Unit)?,
@@ -819,6 +842,14 @@ private fun VideoArea(
             .dragMovesWindow(),
     ) {
         VideoSurface(session.player, Modifier.fillMaxSize())
+        if (refusal != null) {
+            Text(
+                refusal,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(32.dp),
+            )
+        }
         val notice = keys.notice
         var showNotice by remember { mutableStateOf(false) }
         LaunchedEffect(notice) {
@@ -847,7 +878,7 @@ private fun VideoArea(
             exit = fadeOut(tween(150)),
             modifier = Modifier.align(Alignment.Center),
         ) {
-            next?.let { NextEpisode(app.settings.title(it.name), accentOnVideo(), onPlayNext) }
+            next?.let { NextEpisode(app.settings.title(it), accentOnVideo(), onPlayNext) }
         }
         AnimatedVisibility(
             visible,

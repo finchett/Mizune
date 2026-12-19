@@ -320,7 +320,7 @@ internal class BrowserMedia(
         return try {
             recording.writeBytes(bytes)
             // the recording is the line already, padding and all
-            VideoClips.audioClip(recording, 0.0, 600.0, null, out)
+            VideoClips.audioClip(recording.path, 0.0, 600.0, null, out)
         } finally {
             recording.delete()
         }
@@ -333,7 +333,7 @@ internal class BrowserMedia(
         val out = File(base.path + ".avif")
         return try {
             still.writeBytes(bytes)
-            out.takeIf { VideoClips.screenshot(still, 0.0, settings.ankiImageHeight, out) }
+            out.takeIf { VideoClips.screenshot(still.path, 0.0, settings.ankiImageHeight, out) }
         } finally {
             still.delete()
         }
