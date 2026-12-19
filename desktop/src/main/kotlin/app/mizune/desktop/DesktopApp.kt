@@ -12,7 +12,10 @@ import app.mizune.dictionary.JdbcSql
 import app.mizune.dictionary.YomitanImporter
 import app.mizune.servers.ClientInfo
 import app.mizune.servers.MediaServer
+import app.mizune.servers.Playback
+import app.mizune.servers.RemoteSubtitle
 import app.mizune.servers.ServerAccount
+import app.mizune.servers.ServerSignedOut
 import app.mizune.stats.UsageStats
 import app.mizune.subs.EmbeddedSubtitleCache
 import app.mizune.subs.ImageSubtitles
@@ -191,11 +194,60 @@ class DesktopApp(
         _setupStatus.value = null
     }
 
-    /** Sidecar subtitles next to [item], and the text tracks embedded in it in languages they don't cover. */
-    fun loadSubtitles(item: Video): List<SubtitleTrack> = when (item) {
+    /**
+     * Sidecar subtitles next to [item], and the text tracks embedded in it in languages they don't
+     * cover. For a media server's video, the text tracks its server gives: [playback] is how the
+     * server said to play it, asked for here when the caller doesn't have it.
+     */
+    fun loadSubtitles(item: Video, playback: Playback? = null): List<SubtitleTrack> = when (item) {
         is LocalVideo -> loadSubtitles(item.file)
-        // the server's tracks come with playback
-        is ServerVideo -> emptyList()
+        is ServerVideo -> loadSubtitles(item, playback ?: serverPlayback(item))
+    }
+
+    private fun server(video: ServerVideo): MediaServer = servers.server(video.account) ?: throw ServerSignedOut()
+
+    /** How [video]'s server says to play it. Asks the server, so call it off the UI thread. */
+    fun serverPlayback(video: ServerVideo): Playback = server(video).playback(video.item.id)
+
+    /** Tracks that aren't kept, as some are still to be had. */
+    private class NotKept(val tracks: List<SubtitleTrack>) : Exception()
+
+    private fun loadSubtitles(video: ServerVideo, playback: Playback): List<SubtitleTrack> = try {
+        subtitleCache.load("${video.key}|${playback.version}") {
+            val server = server(video)
+            val tracks = mutableListOf<SubtitleTrack>()
+            var failure: Exception? = null
+            for (remote in playback.subtitles.filterNot(RemoteSubtitle::picture)) {
+                try {
+                    val text = server.subtitleText(playback, remote) ?: continue
+                    val track = SubtitleFiles.parseSidecar(text.fileName, text.text) ?: continue
+                    // two tracks of one title and language still have to be told apart
+                    tracks += if (tracks.none { it.name == track.name }) track
+                    else SubtitleTrack("${remote.index} ${track.name}", track.language, track.cues)
+                } catch (e: Exception) {
+                    logError("media server subtitles ${video.key}", e)
+                    failure = e
+                }
+            }
+            if (tracks.isEmpty()) failure?.let { throw it }
+            // nothing at all isn't kept either, so subtitles added on the server are found next time
+            if (tracks.isEmpty() || failure != null) throw NotKept(tracks)
+            tracks
+        }
+    } catch (e: NotKept) {
+        e.tracks
+    }
+
+    /**
+     * Whether the server has subtitles in the study or peek language only as pictures, with no
+     * track among [text] in that language.
+     */
+    internal fun pictureSubtitlesOnly(playback: Playback, text: List<SubtitleTrack>): Boolean {
+        val languages = listOfNotNull(settings.targetLanguage, settings.peekLanguage)
+        return playback.subtitles.any { track ->
+            val language = SubtitleFiles.codeForTag(track.language)
+            track.picture && language != null && language in languages && text.none { SubtitleFiles.isLanguage(it, language) }
+        }
     }
 
     private fun loadSubtitles(video: File): List<SubtitleTrack> {
@@ -221,7 +273,8 @@ class DesktopApp(
      * [item]'s image (PGS) subtitles in the target and peek languages, when no text track in
      * [text] covers them: ready at once with their timing, their text read by OCR as they're
      * played (see [app.mizune.subs.PictureLines]) and kept for next time. Scans
-     * the file, so call it off the UI thread; the tracks are closed with the session.
+     * the file, so call it off the UI thread; the tracks are closed with the session. A media
+     * server's pictures aren't read.
      */
     fun openPictureTracks(item: Video, text: List<SubtitleTrack>): List<SubtitleTrack> = when (item) {
         is LocalVideo -> openPictureTracks(item.file, text)
@@ -245,9 +298,10 @@ class DesktopApp(
         }
     }
 
-    internal fun subtitleSources(item: Video): List<String> = when (item) {
+    /** What [item]'s subtitles are read from, which changes when they may have. */
+    internal fun subtitleSources(item: Video, playback: Playback? = null): List<String> = when (item) {
         is LocalVideo -> listOf(identity(item.file)) + sidecarsFor(item.file).map(::identity)
-        is ServerVideo -> listOf(item.key)
+        is ServerVideo -> listOf(item.key, (playback ?: serverPlayback(item)).version.orEmpty())
     }
 
     private fun sidecarsFor(video: File): List<File> = video.parentFile?.listFiles().orEmpty()

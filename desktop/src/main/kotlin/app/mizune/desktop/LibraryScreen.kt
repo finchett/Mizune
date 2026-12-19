@@ -887,6 +887,11 @@ private fun FolderContents(
                         is Card.RemoteVideo -> LibraryCard(
                             app = app,
                             thumbnailOf = card.video,
+                            // only while the card is on screen: a server isn't asked about the whole season
+                            scoreMark = {
+                                rememberComprehension(app, LocalKnownWords.current, card.video)
+                                    ?.let { ScoreMark(it, app.settings.comprehensionTarget) }
+                            },
                             badge = card.number?.takeIf { app.settings.episodeNumbers && !namesEpisode(card.title) }?.toString(),
                             progress = if (card.copy.item.played) 0f else card.copy.item.share,
                             watched = card.copy.item.played,

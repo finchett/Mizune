@@ -28,6 +28,8 @@ internal data class ComprehensionScore(val percent: Int?)
 private class Counted(val words: Comprehension?)
 
 private val loaders = RankedTurns(2)
+/** A media server is asked about one video at a time. */
+private val serverLoader = RankedTurns(1)
 private val reader = RankedTurns(1)
 private const val BATCH = 12
 
@@ -83,8 +85,9 @@ internal fun rememberComprehension(
     visible: () -> Boolean = { true },
 ): ComprehensionScore? {
     if (known == null || track?.pictures != null) return null
-    // counting a server video's words needs its subtitles from the server, which playback brings
-    if (track == null && video is ServerVideo) return null
+    // counting a server video's words needs its subtitles from the server
+    val remote = (video as? ServerVideo)?.takeIf { track == null }
+    if (remote != null && !app.serverLibrary.reachable(remote.account)) return null
     val setup by app.setupStatus.collectAsState()
     if (setup != null) return null
     val installs by app.catalogInstalls.collectAsState()
@@ -92,13 +95,17 @@ internal fun rememberComprehension(
     val target = app.settings.targetLanguage
     val peek = app.settings.peekLanguage
     val saved = if (track == null) app.settings.trackChoice(video.key, "primary") else null
-    val index = remember(video, track, saved, target, peek, app.dictionaryChanges, installed) { mutableStateOf<Counted?>(null) }
+    val index = remember(video.key, track, saved, target, peek, app.dictionaryChanges, installed) { mutableStateOf<Counted?>(null) }
     LaunchedEffect(index) {
         try {
             withContext(Dispatchers.IO) {
                 val cache = app.comprehensionCache
+                // its version and tracks, which the video itself isn't read for
+                val playback = remote?.let {
+                    serverLoader.take({ scoringRank(visible(), true, order) }) { app.serverPlayback(it) }
+                }
                 // The picker can still have the old track open after a sidecar changes.
-                val sources = if (track == null) app.subtitleSources(video) else track.cues.map { it.text }
+                val sources = if (track == null) app.subtitleSources(video, playback) else track.cues.map { it.text }
                 val selection = if (track == null) listOf("library", saved, target, peek)
                     else listOf("picker", track.name, track.language)
                 val file = cache.entry(sources, selection, app.database.dictionaries())
@@ -107,8 +114,8 @@ internal fun rememberComprehension(
                     index.value = Counted(cached)
                     return@withContext
                 }
-                val selected = track ?: loaders.take({ scoringRank(visible(), true, order) }) {
-                    val tracks = app.loadSubtitles(video)
+                val selected = track ?: (if (remote == null) loaders else serverLoader).take({ scoringRank(visible(), true, order) }) {
+                    val tracks = app.loadSubtitles(video, playback)
                     tracks.firstOrNull { it.name == saved } ?: SubtitleFiles.pickPrimary(tracks, target)
                 }
                 if (selected == null || !SubtitleFiles.isJapanese(selected)) {
