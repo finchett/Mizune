@@ -45,6 +45,8 @@ class MediaServers(
     /** Counts each account's sign-ins and sign-outs, so a slow check can't undo one. */
     private val revisions = HashMap<String, Int>()
     private val statuses = mutableStateMapOf<String, ServerStatus>()
+    /** The accounts with no token, as of the last call here. */
+    private val withoutToken = mutableStateMapOf<String, Boolean>()
 
     /** Whether tokens are in a file for want of a keyring (Linux), as of the last call here. */
     var keptInFile by mutableStateOf(false)
@@ -67,6 +69,9 @@ class MediaServers(
     /** Null until the account has been checked. */
     fun status(account: ServerAccount): ServerStatus? = statuses[account.id]
 
+    /** Whether a signed out account is so by the user's choice, rather than the server refusing its token. */
+    fun signedOutByUser(account: ServerAccount): Boolean = withoutToken[account.id] == true
+
     /** The account's server, or null when the account is signed out or gone. */
     fun server(account: ServerAccount): MediaServer? = synchronized(lock) {
         val current = accounts.firstOrNull { it.id == account.id } ?: return null
@@ -83,11 +88,19 @@ class MediaServers(
 
     private fun check(account: ServerAccount) {
         val revision = synchronized(lock) { revisions[account.id] }
-        val status = runCatching { server(account)?.check() ?: ServerStatus.SignedOut }
+        var noToken = false
+        val status = runCatching {
+            val server = server(account)
+            noToken = server == null
+            server?.check() ?: ServerStatus.SignedOut
+        }
             .onFailure { logError("check media server", it) }
             .getOrDefault(ServerStatus.Unreachable)
         synchronized(lock) {
-            if (revisions[account.id] == revision && accounts.any { it.id == account.id }) statuses[account.id] = status
+            if (revisions[account.id] == revision && accounts.any { it.id == account.id }) {
+                withoutToken[account.id] = noToken
+                statuses[account.id] = status
+            }
         }
     }
 
@@ -105,19 +118,24 @@ class MediaServers(
             if (old == null) accounts + kept else accounts.map { if (it.id == old.id) kept else it },
         )
         changed(kept.id)
+        withoutToken.remove(kept.id)
         statuses[kept.id] = ServerStatus.Ok
         keptInFile = secrets.keptInFile
         kept
     }
 
     /** Forgets the token and asks the server to; the account stays, to sign in again. */
-    fun signOut(account: ServerAccount) = forget(account) { statuses[account.id] = ServerStatus.SignedOut }
+    fun signOut(account: ServerAccount) = forget(account) {
+        withoutToken[account.id] = true
+        statuses[account.id] = ServerStatus.SignedOut
+    }
 
     /** Signs out and takes the account away. */
     fun remove(account: ServerAccount) = forget(account) {
         settings.updateServerAccounts(accounts.filter { it.id != account.id })
         settings.setServerShowsMixed(account.id, true)
         statuses.remove(account.id)
+        withoutToken.remove(account.id)
     }
 
     private fun forget(account: ServerAccount, then: () -> Unit) {

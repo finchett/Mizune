@@ -154,6 +154,19 @@ class ServerLibraryTest {
     }
 
     @Test
+    fun theMenuSaysWhenTheUserSignedOut() {
+        fixture.signIn()
+        library {
+            waitFor("Another Show")
+            app.servers.signOut(fixture.account)
+            waitFor("Another Show", 0)
+            onNode(hasContentDescription("Home server, Jellyfin server")).performClick()
+            waitFor("You signed out of this server.")
+            assertEquals(0, count("The server signed Mizune out."))
+        }
+    }
+
+    @Test
     fun artworkIsFetchedOnceAndKept() {
         fixture.signIn()
         val show = ServerVideo(fixture.account, fixture.server.item("Another Show"))
