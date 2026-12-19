@@ -75,6 +75,14 @@ MIZUNE_TEST_MP4_SRT=episode.srt \  # ffmpeg -i episode.mp4 -map 0:s:0 episode.sr
 ./gradlew :core:jvmTest
 ```
 
+The media server tests run with the others, against stand-in servers on this computer, so they
+need no Jellyfin or Plex server. To run only them:
+
+```sh
+./gradlew :core:jvmTest --tests 'app.mizune.servers.*'
+./gradlew :desktop:test --tests '*Server*'
+```
+
 The stores for media server sign-ins are tried against the system's real keychain or keyring only
 when asked, under a throwaway name:
 
@@ -114,6 +122,7 @@ core/       Kotlin Multiplatform, shared by every platform. commonMain also buil
   dictionary/  Yomitan importer, SQLite store (behind Sql), deinflector, lookup, catalogue
   mining/      card model and store for Anki export
   library/     natural sort, video names
+  servers/     Jellyfin and Plex clients, sign-in, and the loopback stream proxy
   update/      the signed update feed
 shared-ui/  Compose shared by both apps: dictionary panel, glossary renderer, themes
 app/        Android

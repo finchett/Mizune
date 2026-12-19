@@ -144,6 +144,76 @@ Other note types are matched by their field names.
   tagged `eng` is still found, an English track with Japanese song lyrics stays English, and a
   track tagged `und` is judged by its text alone.
 
+## Media servers
+
+The desktop app plays from Jellyfin (10.10 or later) and Plex. The clients are in `core`'s
+`servers` package, behind the `MediaServer` interface: checking the connection, listing libraries
+and their contents, asking how to play a video, fetching subtitle text and artwork, reporting
+progress and marking videos watched. `JellyfinServer` and `PlexServer` implement it.
+`JellyfinSignIn` signs in with a password or Quick Connect, and `JellyfinDiscovery` finds servers
+on the local network. `PlexSignIn` has the user approve a PIN on plex.tv in the browser, then keeps
+the token of the server they choose along with its local, remote and relayed addresses. The calls
+for Plex progress and watched state follow python-plexapi.
+
+### Playback
+
+mpv and the card cutter never connect to a media server themselves. `StreamProxy`, a small HTTP
+server that listens only on 127.0.0.1, fetches the file for them and adds the authentication
+headers. This way neither needs TLS support of its own, so the LGPL builds of mpv and FFmpeg stay
+as they are, and the token stays out of mpv and its logs. Each registered video has a random
+128-bit path, which another program can't guess, and the proxy only sends the headers to the
+server's own origin if it's redirected. Certificates are checked by Java, so a certificate it
+doesn't trust is refused.
+
+`ServerStream` opens a server video. It asks the server for the playback info, registers the file's
+address with the proxy, requests the first byte so that a refusal can be shown in the server's
+words, and only then gives the local address to mpv. The server always sends the original file.
+
+Mizune fetches text subtitle tracks from the server and caches the parsed tracks by the video's
+key and the file's version. A set isn't cached if it's empty or a track failed to load. Jellyfin
+can give the text of tracks inside a video as well as separate files. For Plex, only separate files
+are read, as there is no confirmed way to get an embedded track without its transcoder.
+
+The server is told when playback starts, about every ten seconds while playing, after a pause or a
+seek, and when it stops. A video watched to the end is marked watched. A quick look reports the
+position it started from when it stops. Reports are sent one at a time in the background. A failed
+one is logged and not sent again. A video resumes from the later of the position kept on this
+computer and the server's, so rewinding in another app doesn't move it back here.
+
+### Keys and sign-ins
+
+Per-video state, such as the position and the chosen tracks, is stored under a key made by
+`ServerKeys` from the server's own id and the item's id, for example
+`jellyfin:<server id>/<item id>`. It survives a change of the server's address and signing in
+again.
+
+Accounts are kept in the app's preferences without their tokens. `ServerSecrets` puts the tokens in
+the macOS Keychain, the Windows Credential Manager or the Secret Service, and falls back on Linux to
+an owner-only file in the data folder. Tests use tokens held in memory and a stand-in keyring, so
+they don't touch the real stores unless asked to
+([development.md](development.md#tests)).
+
+### The library
+
+Unless a server is set to have its own group, its shows and films are listed with the local
+folders and videos. A top-level folder of the media folder is matched with a server's show by
+title, ignoring case and character width. Their episodes are matched by season and episode number,
+and the local file is listed in place of the server's copy.
+
+This has limits. A show named differently in the two places (in Japanese in one and in romaji in
+the other, for example) is listed twice. A file without a number in its name can't be matched, and
+films are never matched with local files. Two servers' copies of a show are only combined when
+there's a local folder for it. Playing the local file doesn't tell the server anything.
+
+Listings are held in memory. The top of the library is listed again when the window regains focus,
+a show's or folder's page when it's opened, and both after something is watched. If a server stops
+being reachable, the cards already listed stay in place, faded. After a restart they don't appear
+until the server can be reached.
+
+Mizune doesn't transcode, download videos for offline use, read a server's picture subtitles or
+draw seek bar previews for server videos. Media servers aren't supported on Android or in the
+browser extension.
+
 ## Updates
 
 Both apps check the latest release's `update.json` at launch and every six hours. When there's
