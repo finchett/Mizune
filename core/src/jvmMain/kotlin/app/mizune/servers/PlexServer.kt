@@ -29,6 +29,7 @@ class PlexServer(
 
     /** Looks for an address where this server answers, asking each who it is again. */
     override fun check(): ServerStatus {
+        confirmed.clear()
         for (base in addresses) {
             try {
                 if (!confirm(base)) continue

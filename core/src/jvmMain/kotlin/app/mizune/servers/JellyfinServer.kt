@@ -24,13 +24,17 @@ class JellyfinServer(
     /** The addresses where `/System/Info/Public` has named this server. The token goes to no other. */
     private val confirmed: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    override fun check(): ServerStatus = try {
-        get("/Users/Me")
-        ServerStatus.Ok
-    } catch (e: ServerSignedOut) {
-        ServerStatus.SignedOut
-    } catch (e: ServerException) {
-        ServerStatus.Unreachable
+    /** Asks each address who it is again, as the network may have changed since it last did. */
+    override fun check(): ServerStatus {
+        confirmed.clear()
+        return try {
+            get("/Users/Me")
+            ServerStatus.Ok
+        } catch (e: ServerSignedOut) {
+            ServerStatus.SignedOut
+        } catch (e: ServerException) {
+            ServerStatus.Unreachable
+        }
     }
 
     override fun libraries(): List<ServerItem> = get("/UserViews?$user").json().objects("Items")

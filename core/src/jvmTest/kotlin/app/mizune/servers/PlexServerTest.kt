@@ -328,6 +328,24 @@ class PlexServerTest {
     }
 
     @Test
+    fun aCheckForgetsAnAddressThatDoesntAnswer() {
+        var machine: String? = "machine-1"
+        FakeHttp { request ->
+            // throwing drops the connection, as for a server that has gone away
+            val here = machine ?: error("away")
+            if (request.path == "/identity") identity(here) else container(""""size":0""")
+        }.use { fake ->
+            val server = PlexServer(account(fake.address), "secret-token", client)
+            server.libraries()
+            machine = null
+            assertEquals(ServerStatus.Unreachable, server.check())
+            machine = "another"
+            assertThrows(ServerUnreachable::class.java) { server.libraries() }
+            assertEquals(1, fake.asked.count { "x-plex-token" in it.headers })
+        }
+    }
+
+    @Test
     fun asksAgainWhoIsThereAfterACheckFindsAnotherMachine() {
         var machine = "machine-1"
         FakeHttp { request ->
