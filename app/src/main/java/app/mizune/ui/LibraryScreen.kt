@@ -35,10 +35,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -405,6 +407,11 @@ private fun FolderGrid(
         Entry.Folder(it, shown.episodeCounts[uri] ?: 0, shown.covers[uri], shown.watchedCounts[uri] ?: 0, shown.shares[uri].orEmpty())
     }
     val videos = shown.videos.mapIndexed { i, video -> Entry.Video(video, i + 1) }
+    val known = rememberComprehensionDeck(app)
+    val onScreen by remember(gridState) {
+        derivedStateOf { gridState.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key } }
+    }
+    val scores = rememberFolderScores(app, known, shown.videos, shown.all) { it in onScreen }
     val detail = listOfNotNull(count(folders.size, "folder"), count(videos.size, "video")).joinToString(" · ")
     LazyVerticalGrid(
         state = gridState,
@@ -464,8 +471,10 @@ private fun FolderGrid(
             val number = entry.number.takeIf { app.prefs.episodeNumbers && !namesEpisode(name) }
             // drawn again when a menu clears a video's progress, which the card reads as it's drawn
             key(changes) {
+                val key = entry.file.uri.toString()
                 VideoCard(
                     app, entry.file, name, number,
+                    score = scores[key],
                     menu = { close -> VideoMenu(app, entry.file, close, onPlay = { onOpenVideo(entry.file, shown.all) }, onChanged = { changes++ }) },
                 ) { onOpenVideo(entry.file, shown.all) }
             }
@@ -658,6 +667,7 @@ private fun rememberThumbnail(app: App, key: String): android.graphics.Bitmap? {
 private fun VideoCard(
     app: App, video: LibraryFile, title: String, number: Int?,
     detail: String? = null, leftOff: Boolean = false,
+    score: AndroidScore? = null,
     // what a long press offers, if anything, given a way to close it
     menu: (@Composable (close: () -> Unit) -> Unit)? = null,
     onClick: () -> Unit,
@@ -709,6 +719,9 @@ private fun VideoCard(
                 // each kind of mark can be turned off in settings, or all of them
                 if (watched && app.prefs.showProgress && app.prefs.progressChecks) WatchedMark(Modifier.align(Alignment.TopEnd).padding(8.dp))
                 if (progress > 0f && app.prefs.showProgress && app.prefs.videoProgress) ProgressLine(progress, Modifier.align(Alignment.BottomStart))
+                score?.let {
+                    ScoreMark(it, app.prefs.comprehensionTarget, Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 19.dp))
+                }
             }
             Column(Modifier.padding(start = 2.dp, end = 2.dp, bottom = 4.dp)) {
                 Text(
@@ -844,4 +857,14 @@ private fun coverIn(context: Context, files: List<LibraryFile>, depth: Int = 3):
             children.filter { it.isVideo }.minWithOrNull(compareBy(NaturalOrder) { it.name })
                 ?: coverIn(context, children, depth - 1)
         }
+}
+
+/** The badge, which says what its figure means when tapped. The rest of the card still plays the video. */
+@Composable
+private fun ScoreMark(score: AndroidScore, target: Int, modifier: Modifier) {
+    val percent = score.percent
+    if (percent == null) return ScoreBadge(null, target, modifier)
+    Box(modifier) {
+        LookupHint(scoreExplanation(percent)) { show -> ScoreBadge(percent, target, Modifier.clickable(onClick = show)) }
+    }
 }

@@ -1,5 +1,6 @@
 package app.mizune
 
+import app.mizune.ui.comprehensionTargets
 import app.mizune.ui.FrequencyPalette
 import android.content.Context
 import androidx.compose.runtime.mutableStateOf
@@ -109,6 +110,26 @@ class Prefs(context: Context) {
     var folderProgress: Boolean
         get() = prefs.getBoolean("folder_progress", false)
         set(value) = prefs.edit { putBoolean("folder_progress", value) }
+
+    /** The desired comprehension for the library's episode suggestion. */
+    var comprehensionTarget: Int
+        get() = prefs.getInt("comprehension_target", 90).takeIf { it in comprehensionTargets } ?: 90
+        set(value) = prefs.edit { putInt("comprehension_target", value) }
+
+    var showComprehension: Boolean
+        get() = prefs.getBoolean("show_comprehension", false)
+        set(value) = prefs.edit { putBoolean("show_comprehension", value) }
+
+    internal val wordMappingKey: String get() = prefs.getString("anki_formats", "{}").orEmpty()
+
+    internal fun cachedComprehensionWords(key: String): Set<String>? =
+        prefs.getStringSet("comprehension_known_words", null)
+            ?.takeIf { prefs.getString("comprehension_deck_key", null) == key }
+
+    internal fun cacheComprehensionWords(key: String, words: Set<String>) = prefs.edit {
+        putString("comprehension_deck_key", key)
+        putStringSet("comprehension_known_words", words)
+    }
 
     /** New versions download by themselves; off, they wait to be asked for (AppUpdater). */
     var autoUpdate: Boolean

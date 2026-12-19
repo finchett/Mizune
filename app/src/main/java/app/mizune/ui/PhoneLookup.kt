@@ -302,7 +302,7 @@ private fun PhoneMarks(plain: PlainEntry, decks: Set<String>, palette: Frequency
 /** Non-focusable so tapping another word or starting a swipe still reaches the player. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LookupHint(text: String, content: @Composable (() -> Unit) -> Unit) {
+internal fun LookupHint(text: String, content: @Composable (() -> Unit) -> Unit) {
     val state = rememberTooltipState(isPersistent = true)
     val scope = rememberCoroutineScope()
     TooltipBox(

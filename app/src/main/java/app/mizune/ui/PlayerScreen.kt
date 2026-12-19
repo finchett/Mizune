@@ -1737,6 +1737,9 @@ private fun CurrentLine(
 /** Per-video options, opened from the cog while paused. */
 @Composable
 private fun PlayerOptions(session: PlayerSession, onDismiss: () -> Unit) {
+    val app = LocalContext.current.applicationContext as App
+    val known = rememberComprehensionDeck(app)
+    val video = remember(session) { LibraryFile(android.net.Uri.parse(session.videoUri), session.videoName, false) }
     val audioTracks by session.audioTracks.collectAsState()
     val audioTrack by session.audioTrack.collectAsState()
     val tracks by session.tracks.collectAsState()
@@ -1776,6 +1779,9 @@ private fun PlayerOptions(session: PlayerSession, onDismiss: () -> Unit) {
                 onLandscapeLock = session::setLandscapeLock,
                 onDone = onDismiss,
                 warning = { LocalAnkiWarning.current?.let { AnkiBanner(it) } },
+                studyScore = { track ->
+                    rememberEpisodeScore(app, known, video, emptyList(), track)?.percent?.let { "$it% known" }
+                },
             )
         }
     }

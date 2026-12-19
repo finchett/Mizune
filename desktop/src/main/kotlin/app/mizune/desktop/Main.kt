@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.LaunchedEffect
@@ -286,7 +287,10 @@ fun main(args: Array<String>) {
             // macOS's own full screen (the green button) too: no lights, corners or window to move
             val edgeToEdge = fullscreen || (isMac && MacTrafficLights.fullScreen)
             DesktopTheme(app.settings.themeFamily, app.settings.themeMode) {
+                // Keep deck words warm across the library, playback and episode changes.
+                val deckWords = if (screen == Screen.Welcome) null else rememberDeckWords(app, session)
                 CompositionLocalProvider(
+                    LocalKnownWords provides if (app.settings.showComprehension) deckWords?.known else null,
                     LocalAnkiWarning provides rememberAnkiWarning(app.settings.ankiUrl.takeIf {
                         app.settings.ankiEnabled && screen !is Screen.Welcome
                     }),
@@ -295,8 +299,6 @@ fun main(args: Array<String>) {
                     LocalTrafficLights provides (isMac && !edgeToEdge),
                     LocalCorners provides Corners(if (edgeToEdge) 0.0 else MacTrafficLights.cornerRadius),
                 ) {
-                    // Keep deck words warm across the library, playback and episode changes.
-                    val deckWords = if (screen == Screen.Welcome) null else rememberDeckWords(app, session)
                     // keep the session of each player screen, so a closing player still shows its last frame
                     val sessions = remember { HashMap<Screen.Player, PlayerSession>() }
                     (screen as? Screen.Player)?.let { current -> session?.let { sessions[current] = it } }
@@ -495,3 +497,5 @@ private fun setLinuxWindowClass() {
         toolkit.javaClass.getDeclaredField("awtAppClassName").apply { isAccessible = true }.set(toolkit, "mizune-Mizune")
     }
 }
+
+internal val LocalKnownWords = compositionLocalOf<Set<String>?> { null }

@@ -1,6 +1,7 @@
 package app.mizune.desktop
 
 import app.mizune.ui.FrequencyPalette
+import app.mizune.ui.comprehensionTargets
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +92,12 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     var frequencyColours by mutableStateOf(prefs.getBoolean("frequency_colours", true))
         private set
     var highlightWithAnki by mutableStateOf(prefs.getBoolean("underline_new_words", false))
+        private set
+    var showComprehension by mutableStateOf(prefs.getBoolean("show_comprehension", false))
+        private set
+    var comprehensionTarget by mutableIntStateOf(prefs.getInt("comprehension_target", 90).takeIf { it in comprehensionTargets } ?: 90)
+        private set
+    internal var deckRefresh by mutableStateOf(0)
         private set
     var matureOnly by mutableStateOf(prefs.getBoolean("subtitle_mature_only", true))
         private set
@@ -278,6 +285,13 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     fun updateAutoPause(value: Boolean) { autoPause = value; prefs.putBoolean("auto_pause", value) }
     fun updateFrequencyColours(value: Boolean) { frequencyColours = value; prefs.putBoolean("frequency_colours", value) }
     fun updateHighlightWithAnki(value: Boolean) { highlightWithAnki = value; prefs.putBoolean("underline_new_words", value) }
+    fun updateShowComprehension(value: Boolean) { showComprehension = value; prefs.putBoolean("show_comprehension", value) }
+    internal fun updateComprehensionTarget(value: Int) {
+        require(value in comprehensionTargets)
+        comprehensionTarget = value
+        prefs.putInt("comprehension_target", value)
+    }
+    internal fun refreshDeckWords() { deckRefresh++ }
     fun updateMatureOnly(value: Boolean) { matureOnly = value; prefs.putBoolean("subtitle_mature_only", value) }
     internal fun updateThreshold(index: Int, rank: Int) {
         require(rank in FrequencyPalette.choices[index])

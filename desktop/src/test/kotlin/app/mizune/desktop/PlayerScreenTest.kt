@@ -191,6 +191,69 @@ class PlayerScreenTest {
     }
 
     @Test
+    fun aFolderScoresEveryVideoWithoutItsCards() {
+        val dir = Files.createTempDirectory("mizune-folder-score").toFile()
+        val prefs = "$node/folder-score"
+        try {
+            val videos = (1..30).map { number ->
+                File(dir, "Lesson $number.avi").apply {
+                    createNewFile()
+                    File(dir, "Lesson $number.ja.srt").writeText(srt(1.0..2.0 to if (number == 30) "写真" else "食べた"))
+                }
+            }
+            val app = DesktopApp(dir, File(dir, "cache"), Settings(prefs))
+            YomitanImporter(app.database).import("test.zip", {}) { dictionaryZip().inputStream() }
+            var scores = emptyMap<File, ComprehensionScore>()
+            runDesktopComposeUiTest {
+                setContent { scores = rememberFolderScores(app, setOf("写真"), videos) }
+                waitUntil(timeoutMillis = 20_000) { scores.size == 30 && scores.values.all { it.percent != null } }
+                assertEquals(100, scores[videos.last()]?.percent)
+                assertEquals(0, scores[videos.first()]?.percent)
+            }
+        } finally {
+            Preferences.userRoot().node(prefs).removeNode()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun libraryAndPickerCountTheSameInflectedWords() {
+        val dir = Files.createTempDirectory("mizune-score").toFile()
+        val prefs = "$node/score"
+        try {
+            val video = File(dir, "Lesson.avi").apply { createNewFile() }
+            val sidecar = File(dir, "Lesson.ja.srt")
+            sidecar.writeText(srt(1.0..2.0 to "食べた", 3.0..4.0 to "写真", 5.0..6.0 to "食べた"))
+            val app = DesktopApp(dir, File(dir, "cache"), Settings(prefs))
+            YomitanImporter(app.database).import("test.zip", {}) { dictionaryZip().inputStream() }
+            val track = app.loadSubtitles(video).single()
+            val known = mutableStateOf<Set<String>?>(setOf("食べる"))
+            var library: Int? = null
+            var picker: Int? = null
+            runDesktopComposeUiTest {
+                setContent {
+                    library = rememberComprehension(app, known.value, video)?.percent
+                    picker = rememberComprehension(app, known.value, video, track)?.percent
+                }
+                waitUntil(timeoutMillis = 10_000) { library == 67 && picker == 67 }
+                known.value = setOf("写真")
+                waitUntil(timeoutMillis = 5_000) { library == 33 && picker == 33 }
+                known.value = null
+                waitUntil(timeoutMillis = 5_000) { library == null && picker == null }
+                sidecar.writeText(srt(1.0..2.0 to "写真"))
+                known.value = setOf("写真")
+                waitUntil(timeoutMillis = 5_000) { library == 100 && picker == 33 }
+                app.database.setEnabled(app.database.dictionaries().single().id, false)
+                app.dictionaryChanges++
+                waitUntil(timeoutMillis = 5_000) { library == null && picker == null }
+            }
+        } finally {
+            Preferences.userRoot().node(prefs).removeNode()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun deckWordsRecoverBeforePlaybackAndStayWarmAcrossVideos() {
         assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

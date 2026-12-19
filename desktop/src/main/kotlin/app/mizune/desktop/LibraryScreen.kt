@@ -1,5 +1,7 @@
 package app.mizune.desktop
 
+import app.mizune.ui.ScoreBadge
+import app.mizune.ui.scoreExplanation
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -58,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -384,6 +387,10 @@ private fun FolderContents(
             maxOf((maxWidth.roundToPx() - 64.dp.roundToPx() + spacing) / (232.dp.roundToPx() + spacing), 1)
         }
         val grid = rememberLazyGridState()
+        val onScreen by remember(grid) {
+            derivedStateOf { grid.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key } }
+        }
+        val scores = rememberFolderScores(app, LocalKnownWords.current, shown.videos) { it.path in onScreen }
         // about half the window, but never so short it's a strip or so tall the grid's out of sight
         val pictureHeight = (maxHeight * 0.56f).coerceIn(300.dp, 620.dp)
         // the header goes clear while the picture is under it, and solid once it has scrolled away
@@ -420,9 +427,10 @@ private fun FolderContents(
             }
             // the same card as any video, so it sits in the grid's rhythm; it plays from where it stopped
             items(row.take(columns), key = { "resume:" + it.video.path }) { item ->
-                Card(
+                LibraryCard(
                     app = app,
                     thumbnailOf = item.video,
+                    scoreMark = { rememberComprehension(app, LocalKnownWords.current, item.video)?.let { ScoreMark(it, app.settings.comprehensionTarget) } },
                     leftOff = true,
                     badge = null,
                     progress = item.progress,
@@ -438,7 +446,7 @@ private fun FolderContents(
                 item(key = "folders", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Folders", Modifier.padding(top = 10.dp)) }
             }
             items(shown.folders, key = { it.dir.path }) { item ->
-                Card(
+                LibraryCard(
                     app = app,
                     thumbnailOf = item.cover,
                     badge = null,
@@ -461,9 +469,14 @@ private fun FolderContents(
             }
             // numbered by place in the folder: names carry too many other numbers (1080p, 10bit) to guess from
             itemsIndexed(shown.videos, key = { _, video -> video.path }) { index, video ->
-                Card(
+                LibraryCard(
                     app = app,
                     thumbnailOf = video,
+                    scoreMark = {
+                        scores[video]?.let {
+                            ScoreMark(it, app.settings.comprehensionTarget)
+                        }
+                    },
                     // a title that already says which episode it is needs no place number beside it
                     badge = if (app.settings.episodeNumbers && !namesEpisode(videoTitles[index])) "${index + 1}" else null,
                     progress = remember(video, app.settings.progressChanges) { app.settings.progress(video.absolutePath) },
@@ -539,6 +552,7 @@ private fun LargePicture(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.62f)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.66f)))),
         )
+        val score = rememberComprehension(app, LocalKnownWords.current, item.video)
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
             verticalAlignment = Alignment.Bottom,
@@ -556,13 +570,14 @@ private fun LargePicture(
                 if (item.detail != null) {
                     Text(item.detail, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.88f), maxLines = 1)
                 }
-                if (item.left != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (app.settings.showProgress && app.settings.videoProgress) {
+                if (item.left != null || score != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (item.left != null && app.settings.showProgress && app.settings.videoProgress) {
                         Box(Modifier.width(200.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.3f))) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth(item.progress.coerceIn(0f, 1f)).background(Color.White))
                         }
                     }
-                    Text(item.left, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
+                    item.left?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f)) }
+                    score?.let { ScoreMark(it, app.settings.comprehensionTarget) }
                 }
             }
             Row(
@@ -597,7 +612,7 @@ private fun rememberLargeFrame(app: DesktopApp, video: File): ImageBitmap? {
 }
 
 @Composable
-private fun Card(
+internal fun LibraryCard(
     app: DesktopApp,
     thumbnailOf: File?,
     badge: String?,
@@ -605,6 +620,7 @@ private fun Card(
     title: String,
     subtitle: String?,
     onClick: () -> Unit,
+    scoreMark: (@Composable () -> Unit)? = null,
     folder: Boolean = false,
     // the frame from where it was left, not the video's own
     leftOff: Boolean = false,
@@ -674,7 +690,9 @@ private fun Card(
             }
             // each kind of mark can be turned off in settings, or all of them
             val settings = app.settings
-            if (watched && settings.showProgress && settings.progressChecks) WatchedMark(Modifier.align(Alignment.TopEnd).padding(8.dp))
+            if (watched && settings.showProgress && settings.progressChecks) {
+                WatchedMark(Modifier.align(Alignment.TopEnd).padding(8.dp))
+            }
             if (settings.showProgress) when {
                 // a folder watched all through says so with its tick alone
                 shares != null -> if (settings.folderProgress && !watched && shares.any { group -> group.any { it > 0f } }) {
@@ -682,6 +700,14 @@ private fun Card(
                 }
                 // a thin line along the foot of the frame: how far in, nothing more
                 progress > 0f -> if (settings.videoProgress) ProgressLine(progress, Modifier.align(Alignment.BottomStart))
+            }
+            if (scoreMark != null) {
+                // The progress track is 4.dp high and starts 7.dp above the edge.
+                val progressTrackTop = 7.dp + 4.dp
+                val inset = 8.dp
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = inset, bottom = progressTrackTop + inset)) {
+                    scoreMark()
+                }
             }
         }
         Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -790,4 +816,13 @@ private fun rememberThumbnail(app: DesktopApp, video: File, leftOff: Boolean = f
         }
     }
     return remember(video, version) { app.thumbnails.cached(video, leftOff && position > 0) }
+}
+
+internal val ComprehensionScore.label: String get() = "$percent% known"
+
+@Composable
+internal fun ScoreMark(score: ComprehensionScore, target: Int) {
+    val percent = score.percent
+    if (percent == null) ScoreBadge(null, target)
+    else QuickHint(scoreExplanation(percent)) { ScoreBadge(percent, target) }
 }

@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 internal class DeckWords(
     val all: Set<String>,
     val highlighted: Set<String>?,
+    val known: Set<String> = highlighted ?: all,
     val namesFor: (String) -> List<String>,
 )
 
@@ -43,25 +44,27 @@ internal class DeckWords(
 internal fun rememberDeckWords(app: DesktopApp, session: PlayerSession?): DeckWords? {
     val settings = app.settings
     val highlight = settings.highlightWithAnki
-    if (!settings.ankiEnabled || (!highlight && !settings.simpleLookup)) return null
+    val score = settings.showComprehension
+    if (!settings.ankiEnabled || (!highlight && !settings.simpleLookup && !score)) return null
     val decks = settings.decksToCheck.takeIf { it.isNotEmpty() } ?: return null
     val url = settings.ankiUrl
-    val matureOnly = highlight && settings.matureOnly
+    val matureOnly = (highlight || score) && settings.matureOnly
     val mapping = settings.wordMappingKey
     val currentSession by rememberUpdatedState(session)
-    var known by remember(url, decks, mapping, highlight, matureOnly) { mutableStateOf<DeckWords?>(null) }
-    LaunchedEffect(url, decks, mapping, highlight, matureOnly) {
+    var known by remember(url, decks, mapping, highlight, matureOnly, score) { mutableStateOf<DeckWords?>(null) }
+    LaunchedEffect(url, decks, mapping, highlight, matureOnly, score, settings.deckRefresh) {
+        val cache = if (score) DeckWordCache(app.dataDir, url, decks, mapping, matureOnly) else null
+        if (known == null && cache != null) known = withContext(Dispatchers.IO) { cache.read(highlight) }
         val anki = AnkiConnect(url)
         var notes = emptyMap<Long, String>()
         fun snapshot(words: Map<Long, String>, mature: Map<Long, String>?): DeckWords {
             val all = words.values.filter { it.isNotBlank() }.toSet()
-            val highlighted = when {
-                !highlight -> null
+            val eligible = when {
                 mature == null || mature === words -> all
                 else -> mature.values.filter { it.isNotBlank() }.toSet()
             }
             // Resolve only the hovered word. getDecks reads each card individually in Anki.
-            return DeckWords(all, highlighted) { word ->
+            return DeckWords(all, eligible.takeIf { highlight }, eligible) { word ->
                 anki.decksForNotes(words.filterValues { it == word }.keys.toList(), decks)
             }
         }
@@ -78,12 +81,16 @@ internal fun rememberDeckWords(app: DesktopApp, session: PlayerSession?): DeckWo
                     } else null
                     if (early != null) {
                         notes = early
-                        known = withContext(Dispatchers.IO) { snapshot(early, early) }
+                        known = withContext(Dispatchers.IO) {
+                            snapshot(early, early).takeIf { !score || it.known.isNotEmpty() }
+                        }
                     }
                     known = withContext(Dispatchers.IO) {
                         notes = anki.deckWords(decks, notes, wordField = settings::wordField)
                         val mature = early ?: if (matureOnly) anki.deckWords(decks, notes, true, settings::wordField) else null
-                        if (notes.isNotEmpty() && notes.values.all { it.isBlank() }) null else snapshot(notes, mature)
+                        if (notes.isNotEmpty() && notes.values.all { it.isBlank() }) null else {
+                            snapshot(notes, mature).also { cache?.write(it) }
+                        }
                     }
                     break
                 } catch (e: AnkiException) {

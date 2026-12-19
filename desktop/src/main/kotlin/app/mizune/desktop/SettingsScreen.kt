@@ -2,6 +2,7 @@ package app.mizune.desktop
 
 import app.mizune.ui.FrequencyIcon
 import app.mizune.ui.FrequencyPalette
+import app.mizune.ui.comprehensionTargets
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -489,20 +490,19 @@ const val USAGE_STATS_DETAIL =
 private fun DictionariesPane(app: DesktopApp) {
     val scope = rememberCoroutineScope()
     var dictionaries by remember { mutableStateOf<List<DictionaryInfo>>(emptyList()) }
-    var refreshCount by remember { mutableIntStateOf(0) }
     var importing by remember { mutableStateOf<String?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     val setupStatus by app.setupStatus.collectAsState()
     val installs by app.catalogInstalls.collectAsState()
     val facts = LocalPaneFacts.current
     // (read again as each download lands, which only its state going to Done says)
-    LaunchedEffect(refreshCount, setupStatus, installs.count { it.value == DesktopApp.CatalogInstall.Done }) {
+    LaunchedEffect(app.dictionaryChanges, setupStatus, installs.count { it.value == DesktopApp.CatalogInstall.Done }) {
         dictionaries = withContext(Dispatchers.IO) { app.database.dictionaries() }
         facts.dictionaries = dictionaries
     }
     fun change(action: () -> Unit) = scope.launch {
         withContext(Dispatchers.IO) { action() }
-        refreshCount++
+        app.dictionaryChanges++
     }
 
     Section("Installed dictionaries", note = "Looked up in order, top first") {
@@ -569,7 +569,7 @@ private fun DictionariesPane(app: DesktopApp) {
                                 app.logError("import ${file.name}", it)
                                 importError = it.message ?: it.toString()
                             }
-                            refreshCount++
+                            app.dictionaryChanges++
                         }
                     },
                 )
@@ -672,7 +672,25 @@ private fun PlaybackPane(app: DesktopApp) {
                 else "Turn on Anki in Settings to check your decks.",
                 settings.highlightWithAnki, settings::updateHighlightWithAnki,
             )
-            if (settings.highlightWithAnki && settings.ankiEnabled) {
+            RowDivider()
+            ToggleRow(
+                "Show known word percentage",
+                if (settings.ankiEnabled) "Mizune reads Japanese subtitles for visible videos and saves a local copy of your Anki words for offline use."
+                else "Turn on Anki in Settings to check your decks.",
+                settings.showComprehension, settings::updateShowComprehension,
+            )
+            if (settings.showComprehension && settings.ankiEnabled) {
+                NestedDivider()
+                Box(Modifier.padding(start = NESTED_INSET)) {
+                    SettingRow("Target percentage", "Badge colours show how each video compares with this percentage of known words.") {
+                        Select(
+                            "${settings.comprehensionTarget}%", comprehensionTargets.map { "$it%" },
+                            { settings.updateComprehensionTarget(comprehensionTargets[it]) }, width = 90.dp,
+                        )
+                    }
+                }
+            }
+            if ((settings.highlightWithAnki || settings.showComprehension) && settings.ankiEnabled) {
                 NestedDivider()
                 SubtitleDeckRow(settings)
                 NestedDivider()
@@ -702,7 +720,12 @@ private fun SubtitleDeckRow(settings: Settings) {
     }
     Box(Modifier.padding(start = NESTED_INSET)) {
         SettingRow("Decks to check", detail) {
-            if (decks?.isFailure == true) SmallButton("Retry") { refresh++ }
+            if (decks?.isFailure == true || settings.showComprehension) {
+                SmallButton(if (decks?.isFailure == true) "Retry" else "Refresh") {
+                    refresh++
+                    settings.refreshDeckWords()
+                }
+            }
             decks?.getOrNull()?.let { SubtitleDeckPicker(settings, it) }
         }
     }
