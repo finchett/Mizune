@@ -65,6 +65,7 @@ tasks.test {
     System.getenv("MIZUNE_TEST_MPV")?.let { environment("MIZUNE_TEST_MPV", it) }
     System.getenv("MIZUNE_TEST_TESSERACT")?.let { environment("MIZUNE_TEST_TESSERACT", it) }
     System.getenv("MIZUNE_TEST_SHOTS")?.let { environment("MIZUNE_TEST_SHOTS", it) }
+    System.getenv("MIZUNE_TEST_SERVER_SHOTS")?.let { environment("MIZUNE_TEST_SERVER_SHOTS", it) }
     // 1 to write to and delete from this system's real keychain, under a throwaway name
     System.getenv("MIZUNE_TEST_KEYCHAIN")?.let { environment("MIZUNE_TEST_KEYCHAIN", it) }
     // an AnkiConnect to read note types and decks from (read only); the Anki pane is tested offline without it

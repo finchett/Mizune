@@ -85,6 +85,13 @@ MIZUNE_TEST_KEYCHAIN=1 ./gradlew :desktop:test --tests '*ServerSecretsTest'
 The README's screenshots come from `ReadmeScreenshots`, which renders the real screens at twice
 the size. Its header says what it needs.
 
+`ServerScreenshots` does the same for the library with a media server, using an in-memory server
+and made-up shows. Give it a folder to write to, as a full path:
+
+```sh
+MIZUNE_TEST_SERVER_SHOTS="$PWD/shots" ./gradlew :desktop:test --tests '*ServerScreenshots'
+```
+
 On-device Android tests are in `app/src/androidTest` and are run by hand, as described there.
 
 ## Debugging

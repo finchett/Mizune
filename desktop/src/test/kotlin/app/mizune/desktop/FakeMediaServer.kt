@@ -27,7 +27,7 @@ internal fun artwork(name: String, width: Int = 480, height: Int = 270): ByteArr
         paint = GradientPaint(0f, 0f, Color.getHSBColor(hue, 0.55f, 0.45f), 0f, height.toFloat(), Color.getHSBColor(hue + 0.12f, 0.45f, 0.8f))
         fillRect(0, 0, width, height)
         color = Color.getHSBColor(hue, 0.4f, 0.18f)
-        fillRect(0, height * 3 / 4, width, height / 4)
+        fillRect(0, height * 3 / 4, width, height - height * 3 / 4)
         fillRect(width / 5, height / 2, width / 9, height / 3)
         dispose()
     }
@@ -163,7 +163,7 @@ internal class ServerFixture(private val node: String) : AutoCloseable {
             (episodes.take(3)).forEach { markWatched(it.absolutePath) }
             savePosition(others.first().absolutePath, 620.0, 1440.0)
         }
-        app = DesktopApp(File(dir, "data").apply { mkdirs() }, File(dir, "cache"), settings, MemoryServerSecrets()) { _, _, _ -> server }
+        app = DesktopApp(File(dir, "data").apply { mkdirs() }, File(dir, "cache"), settings, MemoryServerSecrets()) { of, _, _ -> if (of.id == account.id) server else FakeMediaServer(of) }
         // frames for the files, which aren't real videos, where Thumbnails keeps them
         val frames = File(dir, "cache/thumbnails").apply { mkdirs() }
         for (file in episodes + others) {
