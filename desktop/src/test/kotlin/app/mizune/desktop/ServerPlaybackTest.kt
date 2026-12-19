@@ -68,8 +68,10 @@ private class FakePlayingJellyfin : AutoCloseable {
         val range = exchange.requestHeaders.getFirst("Range")
         val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
         requests += Request(exchange.requestMethod, path, exchange.requestURI.rawQuery, range, body)
-        if (TOKEN !in exchange.requestHeaders.getFirst("Authorization").orEmpty()) return send(exchange, 401, ByteArray(0))
         fun json(value: JSONObject) = send(exchange, 200, value.toString().toByteArray())
+        // asked without the token, to see which server this is
+        if (path == "/System/Info/Public") return json(JSONObject().put("Id", "server-1"))
+        if (TOKEN !in exchange.requestHeaders.getFirst("Authorization").orEmpty()) return send(exchange, 401, ByteArray(0))
         when {
             path.startsWith("/Videos/") && path.endsWith("/stream") -> stream(exchange, range)
             path == "/Users/Me" -> json(JSONObject())

@@ -6,6 +6,7 @@ import app.mizune.subs.SubtitleFiles
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 /** A Jellyfin server, 10.10 or later. */
 class JellyfinServer(
@@ -19,6 +20,9 @@ class JellyfinServer(
     /** The address that last answered, tried first. */
     @Volatile
     private var address = account.addresses.first()
+
+    /** The addresses where `/System/Info/Public` has named this server. The token goes to no other. */
+    private val confirmed: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     override fun check(): ServerStatus = try {
         get("/Users/Me")
@@ -191,7 +195,23 @@ class JellyfinServer(
         return result
     }
 
-    /** Sends the request to the first of the account's addresses that answers, and says which that was. */
+    /**
+     * Whether this server, and not some other machine that has the same local address on another
+     * network, is at [base]. It asks `/System/Info/Public`, which needs no token.
+     */
+    private fun confirm(base: String): Boolean {
+        val info = http.request(base, "GET", "/System/Info/Public")
+        val id = if (info.ok) runCatching { info.json().string("Id") }.getOrNull() else null
+        val same = id == account.serverId
+        if (same) confirmed.add(base) else confirmed.remove(base)
+        return same
+    }
+
+    /**
+     * Sends the request to the first of the account's addresses that answers as this server, and
+     * says which that was. An address that stops answering has to be confirmed again, as the
+     * network may have changed.
+     */
     private fun exchange(
         method: String,
         path: String,
@@ -202,14 +222,16 @@ class JellyfinServer(
         var failure: ServerUnreachable? = null
         for (base in listOf(first) + account.addresses.filter { it != first }) {
             try {
+                if (base !in confirmed && !confirm(base)) continue
                 val response = http.request(base, method, path, token, body, readTimeout)
                 address = base
                 return base to response
             } catch (e: ServerUnreachable) {
+                confirmed.remove(base)
                 failure = e
             }
         }
-        throw failure!!
+        throw failure ?: ServerUnreachable()
     }
 
     private fun failure(response: JellyfinHttp.Response): ServerException =

@@ -17,8 +17,23 @@ class JellyfinServerTest {
     private fun account(vararg addresses: String) =
         ServerAccount("local-1", ServerKind.Jellyfin, "Home server", "server-1", addresses.toList(), "user-1", "sample")
 
+    /** What the server was asked, apart from who it is. */
+    private val FakeHttp.asked get() = requests.filter { it.path != INFO }
+
+    private fun info(id: String) = Reply("""{"Id":"$id","ServerName":"Home server"}""")
+
+    private val FakeHttp.Request.hasToken get() = "Token=" in headers["authorization"].orEmpty()
+
+    /** A server that says it's the account's own and answers the rest as [handle] does. */
+    private fun thisServer(handle: (FakeHttp.Request) -> Reply) = FakeHttp { request ->
+        if (request.path == INFO) info("server-1") else handle(request)
+    }
+
     private fun withServer(handle: (FakeHttp.Request) -> Reply, test: (JellyfinServer, FakeHttp) -> Unit) {
-        FakeHttp(handle).use { fake -> test(JellyfinServer(account(fake.address), "secret-token", client), fake) }
+        thisServer(handle).use { fake ->
+            test(JellyfinServer(account(fake.address), "secret-token", client), fake)
+            assertTrue(fake.requests.none { it.path == INFO && it.hasToken })
+        }
     }
 
     private val playbackInfo = """
@@ -54,14 +69,14 @@ class JellyfinServerTest {
         assertEquals(listOf("Shows", "Mixed"), libraries.map { it.name })
         assertEquals(ItemType.Show, libraries[0].holds)
         assertTrue(libraries[0].hasImage)
-        assertEquals("/UserViews", fake.requests[0].path)
-        assertEquals("userId=user-1", fake.requests[0].query)
+        assertEquals("/UserViews", fake.asked[0].path)
+        assertEquals("userId=user-1", fake.asked[0].query)
     }
 
     @Test
     fun sendsOnlyTheMediaBrowserHeader() = withServer({ Reply("""{"Items":[]}""") }) { server, fake ->
         server.libraries()
-        val request = fake.requests.single()
+        val request = fake.asked.single()
         assertEquals(
             "MediaBrowser Client=\"Mizune\", Device=\"Test%20laptop\", DeviceId=\"device-1\", Version=\"1.2\", Token=\"secret-token\"",
             request.headers["authorization"],
@@ -83,9 +98,9 @@ class JellyfinServerTest {
             val shows = server.children(ServerItem("v1", ItemType.Folder, "Shows", holds = ItemType.Show))
             assertEquals(count, shows.size)
             assertEquals("s449", shows.last().id)
-            assertEquals(3, fake.requests.size)
-            assertTrue(fake.requests[0].query.contains("parentId=v1"))
-            assertTrue(fake.requests[0].query.contains("includeItemTypes=Series"))
+            assertEquals(3, fake.asked.size)
+            assertTrue(fake.asked[0].query.contains("parentId=v1"))
+            assertTrue(fake.asked[0].query.contains("includeItemTypes=Series"))
         }
     }
 
@@ -113,7 +128,7 @@ class JellyfinServerTest {
             ),
             episode,
         )
-        assertTrue(fake.requests.last().query.contains("seasonId=season-1"))
+        assertTrue(fake.asked.last().query.contains("seasonId=season-1"))
     }
 
     @Test
@@ -124,14 +139,14 @@ class JellyfinServerTest {
         assertTrue(server.item("f1").played)
         assertEquals(listOf("f1"), server.resume().map { it.id })
         assertEquals("f1", server.nextUp("show-1")?.id)
-        assertEquals(listOf("/Items/f1", "/UserItems/Resume", "/Shows/NextUp"), fake.requests.map { it.path })
+        assertEquals(listOf("/Items/f1", "/UserItems/Resume", "/Shows/NextUp"), fake.asked.map { it.path })
     }
 
     @Test
     fun readsPlaybackInfo() = withServer(::playing) { server, fake ->
         val playback = server.playback("e1")
-        assertEquals("POST", fake.requests[0].method)
-        assertEquals("/Items/e1/PlaybackInfo", fake.requests[0].path)
+        assertEquals("POST", fake.asked[0].method)
+        assertEquals("/Items/e1/PlaybackInfo", fake.asked[0].path)
         assertEquals("${fake.address}/Videos/e1/stream?static=true&mediaSourceId=source-1", playback.url)
         assertTrue(playback.headers.getValue("Authorization").contains("Token=\"secret-token\""))
         assertEquals("mkv", playback.container)
@@ -151,7 +166,7 @@ class JellyfinServerTest {
         val (ass, pgs, external, elsewhere) = playback.subtitles
 
         val text = server.subtitleText(playback, ass)!!
-        assertEquals("/Videos/e1/source-1/Subtitles/2/0/Stream.ass", fake.requests.last().path)
+        assertEquals("/Videos/e1/source-1/Subtitles/2/0/Stream.ass", fake.asked.last().path)
         val track = SubtitleFiles.parseSidecar(text.fileName, text.text)!!
         assertEquals("jpn", track.language)
         assertEquals("こんにちは", track.cues.single().text)
@@ -159,10 +174,10 @@ class JellyfinServerTest {
         assertNull(server.subtitleText(playback, pgs))
 
         assertEquals("eng", SubtitleFiles.parseSidecar(server.subtitleText(playback, external)!!.fileName, "1\n00:00:01,000 --> 00:00:02,000\nHi\n")!!.language)
-        assertEquals("", fake.requests.last().query)
+        assertEquals("", fake.asked.last().query)
 
         val untagged = server.subtitleText(playback, elsewhere)!!
-        assertEquals("/Videos/e1/source-1/Subtitles/5/0/Stream.srt", fake.requests.last().path)
+        assertEquals("/Videos/e1/source-1/Subtitles/5/0/Stream.srt", fake.asked.last().path)
         assertNull(SubtitleFiles.parseSidecar(untagged.fileName, untagged.text)!!.language)
     }
 
@@ -172,7 +187,7 @@ class JellyfinServerTest {
         server.reportStart(playback, 0.0)
         server.reportProgress(playback, 90.5, paused = true)
         server.reportStopped(playback, 100.0)
-        val reports = fake.requests.drop(1)
+        val reports = fake.asked.drop(1)
         assertEquals(
             listOf("/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped"),
             reports.map { it.path },
@@ -194,7 +209,7 @@ class JellyfinServerTest {
         server.signOut()
         assertEquals(
             listOf("POST /UserPlayedItems/e1", "DELETE /UserPlayedItems/e1", "POST /Sessions/Logout"),
-            fake.requests.map { "${it.method} ${it.path}" },
+            fake.asked.map { "${it.method} ${it.path}" },
         )
     }
 
@@ -203,7 +218,7 @@ class JellyfinServerTest {
         if (request.path == "/Items/e1/Images/Primary") Reply(200, byteArrayOf(1, 2, 3)) else Reply(404)
     }) { server, fake ->
         assertArrayEquals(byteArrayOf(1, 2, 3), server.image("e1", 400))
-        assertEquals("maxWidth=400", fake.requests.last().query)
+        assertEquals("maxWidth=400", fake.asked.last().query)
         assertNull(server.image("e2", 400))
     }
 
@@ -227,9 +242,42 @@ class JellyfinServerTest {
 
     @Test
     fun usesTheNextAddressWhenOneDoesntAnswer() {
-        FakeHttp(::playing).use { fake ->
+        thisServer(::playing).use { fake ->
             val server = JellyfinServer(account(FakeHttp.deadAddress(), fake.address), "secret-token", client)
             assertTrue(server.playback("e1").url.startsWith(fake.address))
+        }
+    }
+
+    @Test
+    fun neverSendsTheTokenToAnotherMachine() {
+        val others = listOf(info("another"), Reply(404), Reply("not Jellyfin"), Reply("{}"))
+        for (answer in others) {
+            FakeHttp { request -> if (request.path == INFO) answer else playing(request) }.use { other ->
+                val alone = JellyfinServer(account(other.address), "secret-token", client)
+                assertThrows(ServerUnreachable::class.java) { alone.libraries() }
+                assertThrows(ServerUnreachable::class.java) { alone.playback("e1") }
+                assertEquals(ServerStatus.Unreachable, alone.check())
+                thisServer(::playing).use { right ->
+                    val server = JellyfinServer(account(other.address, right.address), "secret-token", client)
+                    assertTrue(server.playback("e1").url.startsWith(right.address))
+                }
+                assertTrue(other.requests.all { it.path == INFO && !it.hasToken })
+            }
+        }
+    }
+
+    @Test
+    fun checkingAsksAgainWhoIsThere() {
+        var id = "server-1"
+        FakeHttp { request -> if (request.path == INFO) info(id) else Reply("""{"Items":[]}""") }.use { fake ->
+            val server = JellyfinServer(account(fake.address), "secret-token", client)
+            server.libraries()
+            server.libraries()
+            assertEquals(1, fake.requests.count { it.path == INFO })
+            id = "another"
+            assertEquals(ServerStatus.Unreachable, server.check())
+            assertThrows(ServerUnreachable::class.java) { server.libraries() }
+            assertEquals(2, fake.asked.size)
         }
     }
 
@@ -239,5 +287,9 @@ class JellyfinServerTest {
         assertEquals(account, ServerAccount.fromJson(JSONObject(account.toJson().toString())))
         assertEquals("jellyfin:server-1/e1", ServerKeys.of(account, "e1"))
         assertEquals("plex:machine/42", ServerKeys.plex("machine", "42"))
+    }
+
+    private companion object {
+        const val INFO = "/System/Info/Public"
     }
 }
