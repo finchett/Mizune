@@ -374,6 +374,7 @@ fun main(args: Array<String>) {
                         ResizeEdges(frame)
                     }
                     }
+                    ServerSignInDialog(app.servers)
                 }
             }
         }
@@ -427,6 +428,7 @@ private fun Browse(
     // the folder the library is in, kept so it still shows it while it fades out under settings
     var library by remember { mutableStateOf(screen as? Screen.Library ?: Screen.Library(null)) }
     (screen as? Screen.Library)?.let { library = it }
+    CheckServers(app.servers)
 
     Crossfade(targetState = screen is Screen.Settings, animationSpec = fade, label = "settings") { settings ->
         if (settings) {

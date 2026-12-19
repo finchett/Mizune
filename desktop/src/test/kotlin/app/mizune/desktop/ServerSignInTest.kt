@@ -1,0 +1,219 @@
+package app.mizune.desktop
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import app.mizune.servers.DiscoveredServer
+import app.mizune.servers.ServerAccount
+import app.mizune.servers.ServerKind
+import app.mizune.servers.ServerStatus
+import app.mizune.ui.AppTheme
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.prefs.Preferences
+import javax.imageio.ImageIO
+
+/**
+ * Settings' Media servers card and the sign-in dialog, against stand-ins for Jellyfin and
+ * plex.tv. MIZUNE_TEST_SHOTS keeps a picture of each step.
+ */
+@OptIn(ExperimentalTestApi::class)
+class ServerSignInTest {
+    private val node = "app/mizune-test-sign-in"
+    private val shots = System.getenv("MIZUNE_TEST_SHOTS")?.let(::File)?.apply { mkdirs() }
+    private val settings = run {
+        Preferences.userRoot().node(node).removeNode()
+        Settings(node)
+    }
+    private val secrets = MemoryServerSecrets()
+    private val jellyfin = FakeJellyfin()
+    private val plex = FakePlexTv()
+    private val opened = CopyOnWriteArrayList<String>()
+    private val servers = MediaServers(
+        settings, secrets,
+        plexTv = plex.url,
+        discover = { listOf(DiscoveredServer("server-1", "Home server", jellyfin.url)) },
+        openPage = { opened += it },
+    )
+
+    @After
+    fun tidy() {
+        jellyfin.stop()
+        plex.stop()
+        Preferences.userRoot().node(node).removeNode()
+    }
+
+    private fun test(block: ComposeUiTest.() -> Unit) = runDesktopComposeUiTest(width = 900, height = 640) {
+        setContent {
+            DesktopTheme(AppTheme.Jade) {
+                MediaServersSection(servers)
+                ServerSignInDialog(servers)
+            }
+        }
+        block()
+    }
+
+    private fun ComposeUiTest.has(text: String) = onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    private fun ComposeUiTest.await(text: String) = waitUntil(text, timeoutMillis = 10_000) { has(text) }
+    private fun ComposeUiTest.click(text: String) = onNodeWithText(text).performClick()
+    private fun ComposeUiTest.type(field: Int, text: String) = onAllNodes(hasSetTextAction())[field].performTextReplacement(text)
+    private fun ComposeUiTest.closed() = waitUntil(timeoutMillis = 10_000) { servers.signIn == null }
+    private fun ComposeUiTest.shoot(name: String) {
+        waitForIdle()
+        shots?.let { ImageIO.write(onAllNodes(isRoot()).onLast().captureToImage().toAwtImage(), "png", File(it, "servers-$name.png")) }
+    }
+
+    @Test
+    fun jellyfinByPasswordThenSignOutSignInAndRemove() = test {
+        click("Add…")
+        await("On this network")
+        shoot("jellyfin-start")
+        click("Continue")
+        await("Sign in to Home server")
+        await("Use Quick Connect")
+        type(0, "aki")
+        type(1, "wrong")
+        click("Sign in")
+        await("The user name or password isn't right.")
+        shoot("jellyfin-password")
+        type(1, "right")
+        click("Sign in")
+        closed()
+        val account = servers.accounts.single()
+        assertEquals("jellyfin-token", secrets.read(account.id))
+        assertEquals(ServerStatus.Ok, servers.status(account))
+        await("Jellyfin · signed in as aki")
+
+        click("Sign out")
+        await("Signed out")
+        shoot("signed-out")
+        assertNull(secrets.read(account.id))
+        click("Sign in…")
+        await("Sign in to Home server")
+        type(1, "right")
+        click("Sign in")
+        closed()
+        assertEquals(account.id, servers.accounts.single().id)
+        await("signed in as aki")
+        shoot("card")
+
+        click("Remove…")
+        await("Remove Home server?")
+        shoot("remove")
+        click("Cancel")
+        assertEquals(1, servers.accounts.size)
+        click("Remove…")
+        click("Remove")
+        waitUntil(timeoutMillis = 10_000) { servers.accounts.isEmpty() }
+        assertNull(secrets.read(account.id))
+    }
+
+    @Test
+    fun jellyfinAddressThatIsNotOneThenQuickConnect() = test {
+        click("Add…")
+        await("On this network")
+        type(0, plex.url)
+        click("Continue")
+        await("isn't a Jellyfin server")
+        type(0, "http://127.0.0.1:1")
+        click("Continue")
+        await("Mizune couldn't reach a Jellyfin server at that address.")
+        type(0, jellyfin.url)
+        click("Continue")
+        await("Use Quick Connect")
+        click("Use Quick Connect")
+        await("482917")
+        await("Waiting for Jellyfin")
+        shoot("quick-connect")
+        jellyfin.codeEntered = true
+        closed()
+        assertEquals("jellyfin-token", secrets.read(servers.accounts.single().id))
+    }
+
+    @Test
+    fun cancellingQuickConnectStopsAsking() = test {
+        click("Add…")
+        await("On this network")
+        click("Continue")
+        await("Use Quick Connect")
+        click("Use Quick Connect")
+        await("482917")
+        waitUntil(timeoutMillis = 10_000) { "GET /QuickConnect/Connect" in jellyfin.requests }
+        click("Cancel")
+        closed()
+        val asked = jellyfin.requests.size
+        mainClock.advanceTimeBy(3_000)
+        waitForIdle()
+        assertEquals(asked, jellyfin.requests.size)
+        assertEquals(emptyList<ServerAccount>(), servers.accounts)
+    }
+
+    @Test
+    fun plexThroughTheBrowser() = test {
+        click("Add…")
+        click("Plex")
+        await("Your password goes to Plex, not to Mizune.")
+        shoot("plex-start")
+        click("Sign in with Plex")
+        await("Continue in your browser")
+        waitUntil(timeoutMillis = 10_000) { opened.size == 1 }
+        click("Open the page again")
+        waitUntil(timeoutMillis = 10_000) { opened.size == 2 }
+        assertEquals(opened[0], opened[1])
+        shoot("plex-waiting")
+        plex.approved = true
+        await("Choose a Plex server")
+        await("On this network")
+        await("Shared with you")
+        await("Remote Watch Pass")
+        shoot("plex-choose")
+        click("Spare room")
+        click("Add")
+        closed()
+        val account = servers.accounts.single()
+        assertEquals(ServerKind.Plex, account.kind)
+        assertEquals("Spare room", account.name)
+        assertEquals("aki", account.userName)
+        assertEquals("token-for-machine-2", secrets.read(account.id))
+
+        // signing in again goes straight back to the same server
+        servers.signOut(account)
+        await("Signed out")
+        click("Sign in…")
+        await("Sign in to Spare room")
+        click("Sign in with Plex")
+        closed()
+        assertEquals(account.id, servers.accounts.single().id)
+        assertEquals("token-for-machine-2", secrets.read(account.id))
+    }
+
+    @Test
+    fun checksWhenShownAndWhenTheWindowRegainsFocus() = runDesktopComposeUiTest {
+        servers.add(ServerAccount("one", ServerKind.Jellyfin, "Home server", "server-1", listOf(jellyfin.url), "user-1", "aki"), "t")
+        var focused by androidx.compose.runtime.mutableStateOf(false)
+        fun checks() = jellyfin.requests.count { it == "GET /Users/Me" }
+        setContent { CheckServers(servers, focused) }
+        waitUntil(timeoutMillis = 10_000) { checks() == 1 }
+        focused = true
+        waitUntil(timeoutMillis = 10_000) { checks() == 2 }
+        mainClock.advanceTimeBy(120_000)
+        focused = false
+        waitForIdle()
+        assertEquals(2, checks())
+    }
+}

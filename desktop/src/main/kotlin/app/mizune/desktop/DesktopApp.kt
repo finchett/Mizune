@@ -31,6 +31,7 @@ class DesktopApp(
     val dataDir: File = AppDirs.data,
     private val cacheDir: File = AppDirs.cache,
     val settings: Settings = Settings(),
+    serverSecrets: ServerSecrets = ServerSecrets.system(dataDir),
 ) {
     val database = DictionaryDatabase { JdbcSql("jdbc:sqlite:" + File(dataDir, "dictionaries.db").path) }
     val lookup = DictionaryLookup(database)
@@ -56,6 +57,7 @@ class DesktopApp(
     internal val cardPreviewDir = File(cacheDir, "card-preview")
     /** Started by main, so tests never touch the feed. */
     val updater = Updater(cacheDir, dataDir, automatic = { settings.autoUpdate }, logError = ::logError)
+    val servers = MediaServers(settings, serverSecrets, logError = ::logError)
     private val usageStats = UsageStats(ANALYTICS_MEASUREMENT_ID, ANALYTICS_API_SECRET)
 
     /**
