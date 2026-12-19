@@ -1342,7 +1342,7 @@ private fun TrackMenu(
                 val score = if (open && known != null && SubtitleFiles.isJapanese(track)) {
                     rememberComprehension(app, known, session.video, track)
                 } else null
-                val detail = if (score == null) track.detail else "${score.label} · ${track.detail}"
+                val detail = if (score?.percent == null) track.detail else "${score.label} · ${track.detail}"
                 item(track.shortName, track === primary, detail) { session.selectPrimary(track) }
             }
             MenuGroup("Translation", note = "Hold to peek")

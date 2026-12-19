@@ -50,6 +50,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -387,9 +391,15 @@ private fun FolderContents(
         }
         val grid = rememberLazyGridState()
         // Compare the folder's videos, without rearranging episodes.
-        val scores = rememberFolderScores(app, LocalKnownWords.current, shown.videos)
+        val onScreen by remember(grid) {
+            derivedStateOf { grid.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key } }
+        }
+        val scores = rememberFolderScores(app, LocalKnownWords.current, shown.videos) { it.path in onScreen }
         val closest by remember(folder, app) {
-            derivedStateOf { if (scores.size < 2) null else closestVideo(scores.mapValues { it.value.percent }, app.settings.comprehensionTarget) }
+            derivedStateOf {
+                val done = scores.mapNotNull { (video, score) -> score.percent?.let { video to it } }.toMap()
+                if (done.size < 2) null else closestVideo(done, app.settings.comprehensionTarget)
+            }
         }
         // about half the window, but never so short it's a strip or so tall the grid's out of sight
         val pictureHeight = (maxHeight * 0.56f).coerceIn(300.dp, 620.dp)
@@ -824,6 +834,24 @@ internal val ComprehensionScore.label: String get() = "$percent% known"
 @Composable
 internal fun ScoreMark(score: ComprehensionScore, closestTarget: Int? = null) {
     val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(6.dp)
+    if (score.percent == null) {
+        // still being worked out: the badge's shape, pulsing, with no figure
+        val pulse by rememberInfiniteTransition().animateFloat(
+            0.35f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse),
+        )
+        Text(
+            "00% known",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.Transparent,
+            maxLines = 1,
+            modifier = Modifier.clearAndSetSemantics { contentDescription = "Working out known words" }
+                .graphicsLayer { alpha = pulse }
+                .background(Color.Black.copy(alpha = 0.76f), shape)
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+        return
+    }
     val closest = closestTarget != null
     val description = buildString {
         if (closest) append("Closest to your $closestTarget% target. ")
@@ -835,7 +863,7 @@ internal fun ScoreMark(score: ComprehensionScore, closestTarget: Int? = null) {
         color = if (closest) scheme.onPrimary else Color.White,
         maxLines = 1,
         modifier = Modifier.clearAndSetSemantics { contentDescription = description }
-            .background(if (closest) scheme.primary else Color.Black.copy(alpha = 0.76f), RoundedCornerShape(6.dp))
+            .background(if (closest) scheme.primary else Color.Black.copy(alpha = 0.76f), shape)
             .padding(horizontal = 7.dp, vertical = 2.dp),
     )
 }

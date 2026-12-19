@@ -206,8 +206,8 @@ class PlayerScreenTest {
             var scores = emptyMap<File, ComprehensionScore>()
             runDesktopComposeUiTest {
                 setContent { scores = rememberFolderScores(app, setOf("写真"), videos) }
-                waitUntil(timeoutMillis = 20_000) { scores.size == 30 }
-                assertEquals(videos.last(), closestVideo(scores.mapValues { it.value.percent }, 90))
+                waitUntil(timeoutMillis = 20_000) { scores.size == 30 && scores.values.all { it.percent != null } }
+                assertEquals(videos.last(), closestVideo(scores.mapValues { it.value.percent!! }, 90))
             }
         } finally {
             Preferences.userRoot().node(prefs).removeNode()

@@ -35,6 +35,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -408,7 +416,10 @@ private fun FolderGrid(
     val videos = shown.videos.mapIndexed { i, video -> Entry.Video(video, i + 1) }
     val known = rememberComprehensionDeck(app)
     val target = app.prefs.comprehensionTarget
-    val scores = rememberFolderScores(app, known, shown.videos, shown.all)
+    val onScreen by remember(gridState) {
+        derivedStateOf { gridState.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key } }
+    }
+    val scores = rememberFolderScores(app, known, shown.videos, shown.all) { it in onScreen }
     val recommendation by remember(scores, target) { derivedStateOf { closestAndroidVideo(scores, target) } }
     val detail = listOfNotNull(count(folders.size, "folder"), count(videos.size, "video")).joinToString(" · ")
     LazyVerticalGrid(
@@ -720,14 +731,20 @@ private fun VideoCard(
                 if (watched && app.prefs.showProgress && app.prefs.progressChecks) WatchedMark(Modifier.align(Alignment.TopEnd).padding(8.dp))
                 if (progress > 0f && app.prefs.showProgress && app.prefs.videoProgress) ProgressLine(progress, Modifier.align(Alignment.BottomStart))
                 score?.let {
-                    val percentage = "${it.percent}%"
-                    val label = if (recommended) "Closest · $percentage" else "$percentage known"
+                    // still being worked out: the badge's shape, pulsing, with no figure
+                    val pending = it.percent == null
+                    val pulse = if (!pending) 1f else rememberInfiniteTransition(label = "score").animateFloat(
+                        0.35f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "score",
+                    ).value
+                    val label = if (recommended) "Closest · ${it.percent}%" else "${it.percent ?: 0}% known"
                     Text(
                         label,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (recommended) scheme.onPrimary else Color.White,
+                        color = if (pending) Color.Transparent else if (recommended) scheme.onPrimary else Color.White,
                         maxLines = 1,
                         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 19.dp)
+                            .graphicsLayer { alpha = pulse }
+                            .then(if (pending) Modifier.clearAndSetSemantics { contentDescription = "Working out known words" } else Modifier)
                             .background(if (recommended) scheme.primary else Color.Black.copy(alpha = 0.76f), RoundedCornerShape(5.dp))
                             .padding(horizontal = 5.dp, vertical = 2.dp),
                     )

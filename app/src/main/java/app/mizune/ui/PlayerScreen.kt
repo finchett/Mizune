@@ -1780,7 +1780,7 @@ private fun PlayerOptions(session: PlayerSession, onDismiss: () -> Unit) {
                 onDone = onDismiss,
                 warning = { LocalAnkiWarning.current?.let { AnkiBanner(it) } },
                 studyScore = { track ->
-                    rememberEpisodeScore(app, known, video, emptyList(), track)?.let { "${it.percent}% known" }
+                    rememberEpisodeScore(app, known, video, emptyList(), track)?.percent?.let { "$it% known" }
                 },
             )
         }

@@ -42,6 +42,9 @@ class ScoreMarkTest {
                 }
                 fun bounds(text: String) = onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 val title = bounds("Lesson")
+                score.value = ComprehensionScore(null)
+                waitForIdle()
+                onNodeWithContentDescription("Working out known words", useUnmergedTree = true).assertExists()
                 score.value = ComprehensionScore(100)
                 waitForIdle()
                 val mark = onNodeWithContentDescription("Closest to your 90% target. 100% known",

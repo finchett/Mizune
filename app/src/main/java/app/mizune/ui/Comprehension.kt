@@ -27,17 +27,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class AndroidScore(val percent: Int)
+internal data class AndroidScore(val percent: Int?)
 
-private val readers = Semaphore(2)
-private val dictionary = SamplesFirst()
+/** A finished count, with no [words] when the video has nothing to score. */
+private class Counted(val words: Comprehension?)
+
+private val readers = RankedTurns(2)
+private val dictionary = RankedTurns(1)
 private val cacheWrites = Mutex()
 private const val SAMPLE_SIZE = 12
 
@@ -66,12 +67,13 @@ internal fun rememberComprehensionDeck(app: App): Set<String>? {
 @Composable
 internal fun rememberFolderScores(
     app: App, known: Set<String>?, videos: List<LibraryFile>, siblings: List<LibraryFile>,
+    visible: (String) -> Boolean,
 ): Map<String, AndroidScore> {
     val scores = remember { mutableStateMapOf<String, AndroidScore>() }
-    for (video in videos) {
+    videos.forEachIndexed { order, video ->
         val id = video.uri.toString()
         key(id) {
-            val score = rememberEpisodeScore(app, known, video, siblings)
+            val score = rememberEpisodeScore(app, known, video, siblings, order = order) { visible(id) }
             DisposableEffect(score) {
                 if (score != null) scores[id] = score
                 onDispose { scores.remove(id) }
@@ -88,6 +90,8 @@ internal fun rememberEpisodeScore(
     video: LibraryFile,
     siblings: List<LibraryFile>,
     track: SubtitleTrack? = null,
+    order: Int = 0,
+    visible: () -> Boolean = { true },
 ): AndroidScore? {
     if (known == null || track?.pictures != null) return null
     val setup by BundledDictionaries.status.collectAsState()
@@ -96,7 +100,7 @@ internal fun rememberEpisodeScore(
     val peek = app.prefs.peekLanguage
     val saved = app.prefs.trackChoice(video.uri.toString(), "primary")
     val result = remember(video, siblings, track, target, peek, saved) {
-        mutableStateOf<Comprehension?>(null)
+        mutableStateOf<Counted?>(null)
     }
     LaunchedEffect(result) {
         try {
@@ -117,17 +121,22 @@ internal fun rememberEpisodeScore(
                     Comprehension(words.keys().asSequence().associateWith { words.getInt(it).also { n -> require(n > 0) } })
                 }.getOrNull()
                 if (cached != null) {
-                    result.value = cached
+                    result.value = Counted(cached)
                     return@withContext
                 }
-                val selected = track ?: readers.withPermit {
+                val selected = track ?: readers.take({ scoringRank(visible(), true, order) }) {
                     val tracks = app.subtitleLoader.load(video, siblings, listOfNotNull(target, peek))
                     if (saved == "") null else tracks.firstOrNull { it.name == saved }
                         ?: SubtitleFiles.pickPrimary(tracks, target)
                 }
-                if (selected == null || !SubtitleFiles.isJapanese(selected)) return@withContext
-                val full = analyseTrack(app, selected.cues.map { it.text }) { result.value = it }
-                result.value = full
+                if (selected == null || !SubtitleFiles.isJapanese(selected)) {
+                    result.value = Counted(null)
+                    return@withContext
+                }
+                val full = analyseTrack(
+                    app, selected.cues.map { it.text }, { scoringRank(visible(), it, order) },
+                ) { result.value = Counted(it) }
+                result.value = Counted(full)
                 cacheWrites.withLock {
                     runCatching {
                         val output = cache.startWrite()
@@ -144,17 +153,17 @@ internal fun rememberEpisodeScore(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            result.value = null
+            result.value = Counted(null)
         }
     }
-    val index = result.value ?: return null
-    return remember(index, known) {
-        index.percentage(known)?.let(::AndroidScore)
+    val counted = result.value ?: return AndroidScore(null)
+    return remember(counted, known) {
+        counted.words?.percentage(known)?.let(::AndroidScore)
     }
 }
 
 private suspend fun analyseTrack(
-    app: App, lines: List<String>, estimate: (Comprehension) -> Unit,
+    app: App, lines: List<String>, rank: (sample: Boolean) -> Long, estimate: (Comprehension) -> Unit,
 ): Comprehension {
     val context = currentCoroutineContext()
     val memo = mutableMapOf<String, LineWords>()
@@ -162,19 +171,19 @@ private suspend fun analyseTrack(
         context.ensureActive()
         memo.getOrPut(line) { SubtitleLookup(app.lookup, line).split() }
     }
-    if (lines.size <= SAMPLE_SIZE) return dictionary.sample { count(lines) }
+    if (lines.size <= SAMPLE_SIZE) return dictionary.take({ rank(true) }) { count(lines) }
     val sample = (0 until SAMPLE_SIZE).map { ((it + 0.5) * lines.size / SAMPLE_SIZE).toInt() }.toSet()
-    val first = dictionary.sample { count(sample.map(lines::get)) }
+    val first = dictionary.take({ rank(true) }) { count(sample.map(lines::get)) }
     estimate(first)
     val counts = first.counts.toMutableMap()
     for (batch in lines.filterIndexed { i, _ -> i !in sample }.chunked(SAMPLE_SIZE)) {
-        dictionary.rest { count(batch) }.counts.forEach { (word, count) -> counts[word] = (counts[word] ?: 0) + count }
+        dictionary.take({ rank(false) }) { count(batch) }.counts.forEach { (word, count) -> counts[word] = (counts[word] ?: 0) + count }
     }
     return Comprehension(counts)
 }
 
 internal fun closestAndroidVideo(scores: Map<String, AndroidScore>, target: Int): String? =
-    scores.takeIf { it.size >= 2 }?.entries?.minWithOrNull(
-        compareBy<Map.Entry<String, AndroidScore>> { abs(it.value.percent - target) }
-            .thenByDescending { it.value.percent }.thenBy { it.key },
+    scores.filterValues { it.percent != null }.takeIf { it.size >= 2 }?.entries?.minWithOrNull(
+        compareBy<Map.Entry<String, AndroidScore>> { abs(it.value.percent!! - target) }
+            .thenByDescending { it.value.percent!! }.thenBy { it.key },
     )?.key
