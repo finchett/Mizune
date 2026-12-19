@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 
 /** The targets the settings offer. */
-val comprehensionTargets = listOf(60, 70, 80, 90, 95)
+val comprehensionTargets = listOf(50, 60, 70, 80, 90, 95)
 
 /** How a video's share of known words compares with the target, which the badge's colour shows. */
 enum class ScoreBand(val color: Color) {
