@@ -1076,6 +1076,8 @@ const ACTIONS: { name: string; label: string; note?: string }[] = [
   { name: 'PreviousLineStop', label: 'Previous line, stop at its end' },
   { name: 'NextLineStop', label: 'Next line, stop at its end', note: 'while paused, carries on playing first' },
   { name: 'ReplayLine', label: 'Replay this line, stop at its end' },
+  { name: 'PreviousWord', label: 'Look up the previous word' },
+  { name: 'NextWord', label: 'Look up the next word' },
   { name: 'Peek', label: 'Show the peek language', note: 'hold, or hold the line' },
   { name: 'SeekBack', label: 'Seek 5 s back' },
   { name: 'SeekForward', label: 'Seek 5 s forward' },

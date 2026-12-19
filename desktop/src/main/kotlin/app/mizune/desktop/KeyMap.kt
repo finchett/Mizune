@@ -15,6 +15,8 @@ enum class PlayerAction(val label: String, val defaults: List<String>, val note:
     PreviousLineStop("Previous line, stop at its end", listOf("J")),
     NextLineStop("Next line, stop at its end", listOf("K"), "while paused, carries on playing first"),
     ReplayLine("Replay this line, stop at its end", listOf(";", "Down")),
+    PreviousWord("Look up the previous word", listOf(",")),
+    NextWord("Look up the next word", listOf(".")),
     Peek("Show the peek language", listOf("I"), "hold, or hold the line"),
     SeekBack("Seek 5 s back", listOf("Y", "Shift+Left")),
     SeekForward("Seek 5 s forward", listOf("O", "Shift+Right")),
@@ -157,9 +159,15 @@ class KeyMap private constructor(private val keys: Map<PlayerAction, List<KeyBin
             val actions = PlayerAction.entries.associateBy { it.name }
             keys.keySet().filter { it !in actions }.sorted().forEach { problems += "Unknown action \"$it\"" }
             val taken = mutableMapOf<KeyBinding, PlayerAction>()
+            // the keys the file gives are spoken for before any default, so an action added since
+            // it was written doesn't take a key that was given to another
+            val given = keys.keySet().flatMap { name ->
+                val names = keys.optJSONArray(name)?.takeIf { name in actions } ?: return@flatMap emptyList()
+                (0 until names.length()).mapNotNull { KeyBinding.parse(names.optString(it)) }
+            }.toSet()
             val map = PlayerAction.entries.associateWith { action ->
                 val names = keys.optJSONArray(action.name) ?: return@associateWith action.defaults
-                    .mapNotNull { KeyBinding.parse(it) }.filter { taken.putIfAbsent(it, action) == null }
+                    .mapNotNull { KeyBinding.parse(it) }.filter { it !in given && taken.putIfAbsent(it, action) == null }
                 buildList {
                     for (i in 0 until names.length()) {
                         val name = names.optString(i)

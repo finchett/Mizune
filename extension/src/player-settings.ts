@@ -1,6 +1,6 @@
 // The player's settings as the options page shows and changes them: the
 // app's while they're shared with it, else the extension's own; and the theme those pages are in.
-import { api, Colors, DEFAULT_SETTINGS, Hello, saveSettings, Settings } from './shared';
+import { api, Colors, Hello, saveSettings, Settings, withDefaultKeys } from './shared';
 import { family, FAMILIES, luminance, resolve, ThemeMode } from './themes';
 
 export interface PlayerSettings {
@@ -81,7 +81,7 @@ export function fromHello(hello: Hello): Read {
       simpleLookup: !!hello.simpleLookup,
       autoPause: hello.autoPause,
       copyLines: !!hello.copyLines,
-      keys: { ...DEFAULT_SETTINGS.keys, ...hello.keys },
+      keys: withDefaultKeys(hello.keys),
     },
     colors: { light: hello.theme?.light, dark: hello.theme?.dark },
     error: null,

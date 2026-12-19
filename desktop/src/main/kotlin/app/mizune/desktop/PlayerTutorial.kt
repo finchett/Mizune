@@ -177,7 +177,10 @@ private fun StepText(step: TutorialStep, ankiEnabled: Boolean, keyMap: KeyMap) {
         Text(body, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, lineHeight = 21.sp)
         Spacer(Modifier.height(16.dp))
         when (step) {
-            TutorialStep.Words -> if (ankiEnabled) Hint(keyMap.caps(PlayerAction.AddCard), "Save the word as an Anki card")
+            TutorialStep.Words -> Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Hint(keyMap.caps(PlayerAction.PreviousWord) + keyMap.caps(PlayerAction.NextWord), "The previous or next word")
+                if (ankiEnabled) Hint(keyMap.caps(PlayerAction.AddCard), "Save the word as an Anki card")
+            }
             TutorialStep.Lines -> Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 // each action's first key, then its second, as the user has them
                 fun second(action: PlayerAction) = listOfNotNull(keyMap.keysFor(action).getOrNull(1)?.label)

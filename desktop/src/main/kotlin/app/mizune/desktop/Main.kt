@@ -187,6 +187,8 @@ fun main(args: Array<String>) {
                 PlayerAction.PreviousLineStop -> current.previousLine(stopAtEnd = true)
                 PlayerAction.NextLineStop -> current.nextLine(stopAtEnd = true)
                 PlayerAction.ReplayLine -> current.replayLine(stopAtEnd = true)
+                PlayerAction.PreviousWord -> keys.onStepWord(false)
+                PlayerAction.NextWord -> keys.onStepWord(true)
                 PlayerAction.Peek -> Unit
                 PlayerAction.SeekBack -> current.seekBy(-5.0)
                 PlayerAction.SeekForward -> current.seekBy(5.0)

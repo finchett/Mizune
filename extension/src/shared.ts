@@ -222,6 +222,8 @@ export const DEFAULT_SETTINGS: Settings = {
     PreviousLineStop: ['J'],
     NextLineStop: ['K'],
     ReplayLine: [';', 'Down'],
+    PreviousWord: [','],
+    NextWord: ['.'],
     Peek: ['I'],
     SubtitlesEarlier: ['N'],
     SubtitlesLater: ['M'],
@@ -235,9 +237,19 @@ export const DEFAULT_SETTINGS: Settings = {
   usageStats: true,
 };
 
+/**
+ * [keys], with the default keys for the actions it doesn't name, less any it gives to another:
+ * an action added since the keys were saved doesn't take one.
+ */
+export function withDefaultKeys(keys: Record<string, string[]>): Record<string, string[]> {
+  const given = new Set(Object.values(keys).flat());
+  const defaults = Object.entries(DEFAULT_SETTINGS.keys).map(([action, own]) => [action, own.filter((key) => !given.has(key))]);
+  return { ...Object.fromEntries(defaults), ...keys };
+}
+
 export async function loadSettings(): Promise<Settings> {
   const stored: Partial<Settings> = (await api.storage.local.get('settings')).settings ?? {};
-  return { ...DEFAULT_SETTINGS, ...stored, keys: { ...DEFAULT_SETTINGS.keys, ...(stored.keys ?? {}) } };
+  return { ...DEFAULT_SETTINGS, ...stored, keys: withDefaultKeys(stored.keys ?? {}) };
 }
 
 export async function saveSettings(changes: Partial<Settings>): Promise<Settings> {

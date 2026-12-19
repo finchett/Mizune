@@ -238,6 +238,7 @@ class BrowserHost(
             PlayerAction.NextLineStop, PlayerAction.ReplayLine, PlayerAction.SubtitlesEarlier,
             PlayerAction.SubtitlesLater, PlayerAction.StopEveryLine, PlayerAction.Panel, PlayerAction.AddCard,
             PlayerAction.Peek, PlayerAction.FillFit, PlayerAction.SeekBack, PlayerAction.SeekForward,
+            PlayerAction.PreviousWord, PlayerAction.NextWord,
         )
 
         /**

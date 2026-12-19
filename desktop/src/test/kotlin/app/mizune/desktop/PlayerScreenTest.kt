@@ -157,6 +157,46 @@ class PlayerScreenTest {
     }
 
     @Test
+    fun theWordKeysStepThroughTheLine() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        fixture(srt(1.0..60.0 to "今日は、勉強。何？"), srt(1.0..60.0 to "Today")) {
+            app.settings.updateAnkiEnabled(false)
+            app.settings.updateFrequencyColours(false)
+            app.settings.updateSimpleLookup(false)
+            YomitanImporter(app.database).import("test.zip", {}) { dictionaryZip().inputStream() }
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                val keys = PlayerKeys()
+                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, keys, {}, {}) } }
+                waitUntil(timeoutMillis = 15_000) { shows("today") }
+                session.pause()
+                fun step(forward: Boolean, to: String) {
+                    runOnIdle { keys.onStepWord(forward) }
+                    waitUntil(timeoutMillis = 10_000) { shows(to) }
+                }
+                step(true, "study")
+                step(true, "what")
+                // the last word: there's nowhere further to go
+                runOnIdle { keys.onStepWord(true) }
+                mainClock.advanceTimeBy(500)
+                assertTrue(shows("what"))
+                step(false, "study")
+                shot("word-keys-panel")
+
+                // over the video, a key opens the entries with no pointer there, and they stay
+                runOnIdle { app.settings.updatePanelHidden(true) }
+                waitUntil(timeoutMillis = 10_000) { !shows("study") }
+                step(true, "today")
+                mainClock.advanceTimeBy(1_000)
+                assertTrue(shows("today"))
+                step(true, "study")
+                shot("word-keys-over-video")
+                runOnIdle { keys.onDismiss?.invoke() }
+                waitUntil(timeoutMillis = 10_000) { !shows("study") }
+            }
+        }
+    }
+
+    @Test
     fun transcriptClicksUseTheWholeWordOnOtherLines() {
         assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
         val first = "今日は勉強"
