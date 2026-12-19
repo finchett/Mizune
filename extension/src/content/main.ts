@@ -2,7 +2,7 @@
 // video, looks words up in Mizune, and makes Anki cards with the line's audio and a picture.
 // Lines move as in the app (PlayerSession.kt): previous, next, replay, and stopping at a line's end.
 import { FrameCollector } from '../animated-webp';
-import { ANIMATION, api, blobBase64, Colors, Cue, DEFAULT_THEME, encodeStill, Entry, FoundShow, FoundTrack, Hello, isGecko, listen, loadSettings, LookupResult, meanLuma, mergeShow, PAGE, quietHelp, saveSettings, setQuietHelp, StillFormat, TabStatus, TabVideo, showHas, toBase64, ToBackground, ToContent } from '../shared';
+import { ANIMATION, api, blobBase64, Colors, Cue, DEFAULT_THEME, encodeStill, Entry, FoundShow, FoundTrack, Hello, isGecko, listen, LookupResult, meanLuma, mergeShow, PAGE, quietHelp, saveSettings, setQuietHelp, StillFormat, TabStatus, TabVideo, showHas, toBase64, ToBackground, ToContent } from '../shared';
 import { Controls, ICONS, LineStop } from './controls';
 import { Episodes } from './episodes';
 import { Menu, MenuItem } from './menu';
@@ -167,9 +167,6 @@ class Session {
     this.site.play();
   });
   private tutorialAsked = false;
-  private comprehension: number | null = null;
-  private comprehensionTarget = 90;
-  private comprehensionRevision = 0;
 
   constructor() {
     this.overlay = new Overlay({
@@ -396,54 +393,6 @@ class Session {
     await this.refreshLookup(reconsider);
   }
 
-  private async scoreComprehension() {
-    const revision = ++this.comprehensionRevision;
-    const primary = this.primary;
-    const settings = await loadSettings().catch(() => null);
-    if (revision !== this.comprehensionRevision) return;
-    if (!settings?.showComprehension || !this.on || !this.hello?.anki || !primary?.cues.length ||
-      (primary.key ? primary.key.split('+')[0] !== 'ja' : !primary.cues.some((cue) => /[ぁ-ゖァ-ヺ]/.test(cue.text)))) {
-      this.comprehension = null;
-      this.menu.refresh();
-      return;
-    }
-    this.comprehensionTarget = Math.max(0, Math.min(100, Math.round(settings.comprehensionTarget ?? 90)));
-    // Refreshing here also supports scoring when Anki highlighting is off.
-    await host({ type: 'refreshDeck' }).catch(() => null);
-    const current = () => revision === this.comprehensionRevision && primary === this.primary && this.on;
-    if (!current()) return;
-    const lines = primary.cues.map((cue) => cue.text);
-    const sample = new Set(lines.length > 12
-      ? Array.from({ length: 12 }, (_, i) => Math.floor((i + 0.5) * lines.length / 12))
-      : []);
-    let matched = 0, total = 0;
-    const count = async (batch: string[]) => {
-      const reply = await host({ type: 'comprehension', lines: batch }).catch(() => null);
-      if (!current()) return false;
-      if (reply?.type !== 'comprehension' || typeof reply.matched !== 'number' || typeof reply.total !== 'number') {
-        this.comprehension = null;
-        this.menu.refresh();
-        return false;
-      }
-      matched += reply.matched;
-      total += reply.total;
-      return true;
-    };
-    const publish = () => {
-      this.comprehension = total ? Math.round(100 * matched / total) : null;
-      this.menu.refresh();
-    };
-    if (sample.size) {
-      if (!await count([...sample].map((i) => lines[i]))) return;
-      publish();
-    }
-    const rest = lines.filter((_, i) => !sample.has(i));
-    for (let start = 0; start < rest.length; start += 200) {
-      if (!await count(rest.slice(start, start + 200))) return;
-    }
-    publish();
-  }
-
   private async refreshLookup(reconsider: boolean) {
     const shown = this.lookup;
     if (!shown?.result || this.lineIndex !== shown.lineIndex || this.manualRequest === this.lookupSerial) return;
@@ -467,10 +416,7 @@ class Session {
     this.setRounded(!!view?.rounded);
     if (!this.on || !this.hello) return;
     const hello = await host({ type: 'hello' });
-    if (this.on && hello?.type === 'hello') {
-      this.useHello(hello);
-      void this.scoreComprehension();
-    }
+    if (this.on && hello?.type === 'hello') this.useHello(hello);
   }
 
   /** What it's doing, for the toolbar's button, in a tab Mizune's [on] in or not. */
@@ -529,8 +475,6 @@ class Session {
   /** Stops, and forgets the video it was on: its lines, and the words looked up in them. */
   private leave() {
     this.stop();
-    this.comprehensionRevision++;
-    this.comprehension = null;
     this.primary = null;
     this.secondary = null;
     this.trackKey = '';
@@ -644,8 +588,6 @@ class Session {
     this.trackKey = key;
 
     if (!sameStudy) {
-      this.comprehensionRevision++;
-      this.comprehension = null;
       this.primary = study ? { cues: await this.parse(study), label: study.label, fromFile: false, key: trackKey(study) } : null;
       // with Japanese to study, it's heard in Japanese, not a machine's dub (YouTube's)
       if (this.primary) this.site.preferOriginalAudio?.();
@@ -662,7 +604,6 @@ class Session {
       ? { cues: await this.parse(translation), label: translation.label, fromFile: false, key: trackKey(translation) }
       : null;
     this.menu.refresh();
-    void this.scoreComprehension();
     if (this.primary?.cues.length) {
       // the question for a subtitle file's answered (a dialog, asking for the toolbar button, say, stays)
       this.overlay.closeQuestion();
@@ -820,23 +761,12 @@ class Session {
    */
   private trackMenuItems(): MenuItem[] {
     // and the way to the rest of Mizune's settings, which the toolbar's button no longer has
-    const score = this.comprehensionItem();
     return [
       ...this.warning.items,
-      ...(score ? [score] : []),
       ...this.trackItems(),
       { kind: 'group', label: 'Mizune' },
       { kind: 'action', title: 'Settings', run: () => void background({ type: 'openOptions' }).catch(() => {}) },
     ];
-  }
-
-  private comprehensionItem(): MenuItem | null {
-    if (this.comprehension == null) return null;
-    // Keep this local setting separate from the app's shared playback settings.
-    const target = this.comprehensionTarget;
-    const difference = this.comprehension - target;
-    const close = difference === 0 ? 'on target' : `${Math.abs(difference)} points ${difference > 0 ? 'above' : 'below'} the ${target}% target`;
-    return { kind: 'note', text: `Known words: ${this.comprehension}% (${close})` };
   }
 
   private trackItems(): MenuItem[] {
@@ -984,8 +914,6 @@ class Session {
     const reply = await host({ type: 'subtitles', name: file.name, data });
     if (reply?.type !== 'subtitles') return this.overlay.notice(reply?.message ?? `Mizune couldn’t read ${file.name}`, { error: true });
     this.primary = { cues: reply.cues, label: file.name, fromFile: true };
-    this.comprehension = null;
-    void this.scoreComprehension();
     this.title = file.name.replace(/\.[^.]+$/, '').replace(/\.(ja|jp|jpn)$/i, '');
     this.offset = 0;
     this.lineIndex = -1;

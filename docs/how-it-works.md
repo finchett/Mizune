@@ -29,18 +29,17 @@
 - **Mature cards only** is on by default. Mizune dims a word to 60% opacity when a card
   in a selected deck has a review interval of at least 21 days. Turn the setting off to
   dim every word in the selected decks.
-- Turn on **Show known word percentage** in Settings › Playback on desktop and in the
-  browser extension, or Settings › Word highlighting on Android. Mizune scores Japanese
-  text subtitles. On desktop and Android, scores appear above the progress bar on episode
+- Turn on **Show known word percentage** in Settings › Playback on desktop, or
+  Settings › Word highlighting on Android. Mizune scores Japanese
+  text subtitles. Scores appear above the progress bar on episode
   artwork and in the subtitle picker. The library uses the selected study track.
   Mizune counts each occurrence of a study word and checks its dictionary form against
   the selected decks. **Mature cards only** applies even when highlighting is off.
   For longer tracks, Mizune first shows a figure from a sample of lines, then updates it
-  once it has checked the remaining lines. On desktop and Android, Mizune keeps completed counts and the last
+  once it has checked the remaining lines. Mizune keeps completed counts and the last
   successful word list locally. **Closest** marks the scored episode nearest your target
   among the episodes in view. The target starts at 90%. Episode order stays the same.
   On desktop, choose **Refresh** beside **Decks to check** to read the list again.
-  The extension shows how the current video compares with the target in the player menu.
 - When a video opens, Mizune reads the field mapped to Word for each note type. For note
   types without a saved mapping, Mizune recognises fields such as Word and Expression.
   It matches dictionary forms, so 食べた counts as 食べる. Adding or removing a card

@@ -72,14 +72,6 @@ class LocalEngineTest {
         val styles = JSON.parse<dynamic>(engine.handle("""{"type":"lineWords","text":"猫が食べた"}""")).styles
         assertEquals(true, styles[0][3])
         assertEquals(false, styles[1][3])
-        // Comprehension keeps using the deck snapshot when visual highlighting is off.
-        val scoreSettings = """{"anki":true,"vocabulary":{"highlight":false,"matureOnly":false,"decks":["Study"]}}"""
-        engine.handle("""{"type":"hello","settings":$scoreSettings}""")
-        engine.setWords(scoreSettings, arrayOf("猫", "食べる"), arrayOf("猫"))
-        val score = JSON.parse<dynamic>(engine.handle("""{"type":"comprehension","lines":["猫が食べた"]}"""))
-        assertEquals(50, score.percentage)
-        assertEquals(1, score.matched)
-        assertEquals(2, score.total)
         // A late answer for the old deck must not dim words in the new deck.
         engine.handle("""{"type":"hello","settings":${settings.replace("Study", "Other")}}""")
         engine.setWords(settings, arrayOf("猫"), arrayOf("猫"))

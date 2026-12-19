@@ -60,8 +60,8 @@ class LocalEngine(db: dynamic) {
     }
 
     fun setWords(settings: String, all: Array<String>?, known: Array<String>?) {
-        val setup = BrowserSetup(parseJson(settings) as JsonObject)
-        engine.vocabulary.snapshot = all?.let { BrowserAnki.Words(setup.deckKey, it.toSet(), known?.toSet(), setup.highlight) }
+        val source = BrowserSetup(parseJson(settings) as JsonObject).deckKey
+        engine.vocabulary.snapshot = all?.let { BrowserAnki.Words(source, it.toSet(), known?.toSet()) }
     }
 
     init {

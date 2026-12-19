@@ -801,7 +801,7 @@ function highlighting(v: Vocabulary) {
       changeWords({ thresholds: v.thresholds.map((n, j) => j === i ? choices[choice] : n) }), 118)
       : h('span', 'above-rank', `Above ${v.thresholds[2].toLocaleString('en-GB')}`), wordColour(name, i, v));
   });
-  const nested = (v.highlight || settings.showComprehension) && read.ankiEnabled ? [
+  const nested = v.highlight && read.ankiEnabled ? [
     deckRow(v),
     toggleRow('Mature cards only', 'A word counts as known if at least one card in the selected decks has a review interval of 21 days or more.',
       v.matureOnly, (matureOnly) => changeWords({ matureOnly })),
@@ -825,14 +825,6 @@ function playback(): Child[] {
       toggleRow('Pause when you look up a word', null, player.pauseOnLookup, (on) => changePlayer({ pauseOnLookup: on })),
       toggleRow('Simple lookup', 'Shorter entries, and the panel shows the lines around the one playing', player.simpleLookup, (on) => changePlayer({ simpleLookup: on })),
       toggleRow('Copy each line to the clipboard', null, player.copyLines, (on) => changePlayer({ copyLines: on })),
-      toggleRow('Show known-word percentage', 'Scores the complete Japanese subtitles against the selected Anki decks in the player menu.', settings.showComprehension,
-        async (on) => { settings = await saveSettings({ showComprehension: on }); api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {}); render(); }),
-      settings.showComprehension && row('Target percentage', 'The score says how far above or below this target the subtitles are.',
-        select(`${settings.comprehensionTarget}%`, [80, 85, 90, 95, 100].map((n) => `${n}%`), async (i) => {
-          settings = await saveSettings({ comprehensionTarget: [80, 85, 90, 95, 100][i] });
-          api.runtime.sendMessage({ type: 'settingsChanged' }).catch(() => {});
-          render();
-        }, 80)),
     )),
     player.vocabulary && highlighting(player.vocabulary),
   ];
