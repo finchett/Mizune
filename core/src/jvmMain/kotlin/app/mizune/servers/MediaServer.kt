@@ -26,7 +26,10 @@ interface MediaServer {
 
     fun playback(itemId: String): Playback
 
-    /** The text of one of [playback]'s tracks, or null for a picture track. */
+    /**
+     * The text of one of [playback]'s tracks, or null where there is none to fetch: a picture track,
+     * or one the kind of server can't give the text of.
+     */
     fun subtitleText(playback: Playback, track: RemoteSubtitle): SubtitleText?
 
     /** The item's picture, at most [maxWidth] pixels wide, or null if it has none. */
