@@ -1,6 +1,9 @@
 package app.mizune.desktop
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,6 +53,20 @@ internal suspend fun indexTrack(
         for ((word, n) in reader.rest { count(part) }.counts) counts[word] = (counts[word] ?: 0) + n
     }
     return Comprehension(counts)
+}
+
+/** Scores every video in a folder, on screen or not, so that only one of them is the closest. */
+@Composable
+internal fun rememberFolderScores(app: DesktopApp, known: Set<String>?, videos: List<File>): Map<File, ComprehensionScore> {
+    val scores = remember { mutableStateMapOf<File, ComprehensionScore>() }
+    for (video in videos) key(video) {
+        val score = rememberComprehension(app, known, video)
+        DisposableEffect(score) {
+            if (score != null) scores[video] = score
+            onDispose { scores.remove(video) }
+        }
+    }
+    return scores
 }
 
 @Composable

@@ -37,8 +37,9 @@
   the selected decks. **Mature cards only** applies even when highlighting is off.
   For longer tracks, Mizune first shows a figure from a sample of lines, then updates it
   once it has checked the remaining lines. Mizune keeps completed counts and the last
-  successful word list locally. **Closest** marks the scored episode nearest your target
-  among the episodes in view. The target starts at 90%. Episode order stays the same.
+  successful word list locally. Mizune scores every video in the open folder
+  and marks the one nearest your target as **Closest**. The mark can move until all the
+  scores are in. The target starts at 90%. Episode order stays the same.
   On desktop, choose **Refresh** beside **Decks to check** to read the list again.
 - When a video opens, Mizune reads the field mapped to Word for each note type. For note
   types without a saved mapping, Mizune recognises fields such as Word and Expression.

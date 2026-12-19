@@ -191,6 +191,31 @@ class PlayerScreenTest {
     }
 
     @Test
+    fun aFolderScoresEveryVideoWithoutItsCards() {
+        val dir = Files.createTempDirectory("mizune-folder-score").toFile()
+        val prefs = "$node/folder-score"
+        try {
+            val videos = (1..30).map { number ->
+                File(dir, "Lesson $number.avi").apply {
+                    createNewFile()
+                    File(dir, "Lesson $number.ja.srt").writeText(srt(1.0..2.0 to if (number == 30) "写真" else "食べた"))
+                }
+            }
+            val app = DesktopApp(dir, File(dir, "cache"), Settings(prefs))
+            YomitanImporter(app.database).import("test.zip", {}) { dictionaryZip().inputStream() }
+            var scores = emptyMap<File, ComprehensionScore>()
+            runDesktopComposeUiTest {
+                setContent { scores = rememberFolderScores(app, setOf("写真"), videos) }
+                waitUntil(timeoutMillis = 20_000) { scores.size == 30 }
+                assertEquals(videos.last(), closestVideo(scores.mapValues { it.value.percent }, 90))
+            }
+        } finally {
+            Preferences.userRoot().node(prefs).removeNode()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun libraryAndPickerCountTheSameInflectedWords() {
         val dir = Files.createTempDirectory("mizune-score").toFile()
         val prefs = "$node/score"

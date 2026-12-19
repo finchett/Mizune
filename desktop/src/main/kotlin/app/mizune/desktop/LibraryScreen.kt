@@ -54,7 +54,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -387,10 +386,10 @@ private fun FolderContents(
             maxOf((maxWidth.roundToPx() - 64.dp.roundToPx() + spacing) / (232.dp.roundToPx() + spacing), 1)
         }
         val grid = rememberLazyGridState()
-        // Compare only scored episode cards in this grid, without rearranging episodes.
-        val scores = remember(folder) { mutableStateMapOf<File, Int>() }
+        // Compare the folder's videos, without rearranging episodes.
+        val scores = rememberFolderScores(app, LocalKnownWords.current, shown.videos)
         val closest by remember(folder, app) {
-            derivedStateOf { if (scores.size < 2) null else closestVideo(scores, app.settings.comprehensionTarget) }
+            derivedStateOf { if (scores.size < 2) null else closestVideo(scores.mapValues { it.value.percent }, app.settings.comprehensionTarget) }
         }
         // about half the window, but never so short it's a strip or so tall the grid's out of sight
         val pictureHeight = (maxHeight * 0.56f).coerceIn(300.dp, 620.dp)
@@ -474,13 +473,8 @@ private fun FolderContents(
                     app = app,
                     thumbnailOf = video,
                     scoreMark = {
-                        val score = rememberComprehension(app, LocalKnownWords.current, video)
-                        if (score != null) {
-                            DisposableEffect(folder, video, score.percent) {
-                                scores[video] = score.percent
-                                onDispose { scores.remove(video) }
-                            }
-                            ScoreMark(score, if (closest == video) app.settings.comprehensionTarget else null)
+                        scores[video]?.let {
+                            ScoreMark(it, if (closest == video) app.settings.comprehensionTarget else null)
                         }
                     },
                     // a title that already says which episode it is needs no place number beside it

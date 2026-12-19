@@ -40,7 +40,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -409,7 +408,7 @@ private fun FolderGrid(
     val videos = shown.videos.mapIndexed { i, video -> Entry.Video(video, i + 1) }
     val known = rememberComprehensionDeck(app)
     val target = app.prefs.comprehensionTarget
-    val scores = remember(folder, known) { mutableStateMapOf<String, AndroidScore>() }
+    val scores = rememberFolderScores(app, known, shown.videos, shown.all)
     val recommendation by remember(scores, target) { derivedStateOf { closestAndroidVideo(scores, target) } }
     val detail = listOfNotNull(count(folders.size, "folder"), count(videos.size, "video")).joinToString(" · ")
     LazyVerticalGrid(
@@ -471,16 +470,9 @@ private fun FolderGrid(
             // drawn again when a menu clears a video's progress, which the card reads as it's drawn
             key(changes) {
                 val key = entry.file.uri.toString()
-                val score = rememberEpisodeScore(app, known, entry.file, shown.all)
-                if (score != null) {
-                    DisposableEffect(scores, key, score) {
-                        scores[key] = score
-                        onDispose { scores.remove(key) }
-                    }
-                }
                 VideoCard(
                     app, entry.file, name, number,
-                    score = score,
+                    score = scores[key],
                     recommended = recommendation == key,
                     menu = { close -> VideoMenu(app, entry.file, close, onPlay = { onOpenVideo(entry.file, shown.all) }, onChanged = { changes++ }) },
                 ) { onOpenVideo(entry.file, shown.all) }

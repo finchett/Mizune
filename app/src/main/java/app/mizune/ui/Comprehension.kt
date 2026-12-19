@@ -2,6 +2,9 @@ package app.mizune.ui
 
 import android.util.AtomicFile
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,6 +60,25 @@ internal fun rememberComprehensionDeck(app: App): Set<String>? {
         }
     }
     return known
+}
+
+/** Scores every video in a folder, on screen or not, so that only one of them is the closest. */
+@Composable
+internal fun rememberFolderScores(
+    app: App, known: Set<String>?, videos: List<LibraryFile>, siblings: List<LibraryFile>,
+): Map<String, AndroidScore> {
+    val scores = remember { mutableStateMapOf<String, AndroidScore>() }
+    for (video in videos) {
+        val id = video.uri.toString()
+        key(id) {
+            val score = rememberEpisodeScore(app, known, video, siblings)
+            DisposableEffect(score) {
+                if (score != null) scores[id] = score
+                onDispose { scores.remove(id) }
+            }
+        }
+    }
+    return scores
 }
 
 @Composable
