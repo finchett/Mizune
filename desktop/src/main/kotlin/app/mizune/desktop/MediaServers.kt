@@ -33,6 +33,7 @@ class MediaServers(
     val discover: () -> List<DiscoveredServer> = { JellyfinDiscovery.find() },
     val openPage: (String) -> Unit = ::openInBrowser,
     val logError: (String, Throwable) -> Unit = { _, _ -> },
+    private val connect: (ServerAccount, String, ClientInfo) -> MediaServer = ::mediaServer,
 ) {
     /** What servers are told about this install; made on first use, as the computer's name can be slow. */
     val client: ClientInfo by lazy { ClientInfo(APP_VERSION, computerName(), settings.serverDeviceId) }
@@ -70,10 +71,7 @@ class MediaServers(
     fun server(account: ServerAccount): MediaServer? = synchronized(lock) {
         val current = accounts.firstOrNull { it.id == account.id } ?: return null
         built[current.id] ?: secrets.read(current.id)?.let { token ->
-            when (current.kind) {
-                ServerKind.Jellyfin -> JellyfinServer(current, token, client)
-                ServerKind.Plex -> PlexServer(current, token, client)
-            }.also { built[current.id] = it }
+            connect(current, token, client).also { built[current.id] = it }
         }
     }
 
@@ -139,6 +137,12 @@ class MediaServers(
         built.remove(accountId)
         revisions[accountId] = (revisions[accountId] ?: 0) + 1
     }
+}
+
+/** The client for [account]'s kind of server. */
+fun mediaServer(account: ServerAccount, token: String, client: ClientInfo): MediaServer = when (account.kind) {
+    ServerKind.Jellyfin -> JellyfinServer(account, token, client)
+    ServerKind.Plex -> PlexServer(account, token, client)
 }
 
 private fun computerName(): String =

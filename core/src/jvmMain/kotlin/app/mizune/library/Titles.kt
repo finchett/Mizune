@@ -119,6 +119,33 @@ object Titles {
         }
     }
 
+    /** An episode's number, and its season's where the name says which. */
+    data class EpisodeNumber(val season: Int?, val episode: Int)
+
+    // a number that's marked as an episode's, wherever in a title it is
+    private val marked = Regex(
+        """(?<![A-Za-z0-9])S(\d{1,2})\s*E(\d{1,4})(?![0-9])|""" +
+            """(?:\s[-–—]\s|(?<![A-Za-z])(?:episode|ep\.?)\s*|第\s*)(\d{1,4})(?=$|\s*[话話集回]|\s+[-–—·:])""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Which episode each of the videos in one folder is, given their file names, in the same order,
+     * or null for a name with no number to go by.
+     */
+    fun episodeNumbers(names: List<String>): List<EpisodeNumber?> {
+        val cleaned = names.map(::clean)
+        val shared = if (cleaned.size < 2) "" else sharedPrefix(cleaned)
+        if (shared.trim().lowercase().trimEnd('.') in counters) return names.map { null }
+        return cleaned.map { name ->
+            episode(name.substring(shared.length))?.let { EpisodeNumber(it.season, it.number) }
+                ?: marked.findAll(name).lastOrNull()?.let { match ->
+                    val (season, episode, alone) = match.destructured
+                    EpisodeNumber(season.toIntOrNull(), (episode.ifEmpty { alone }).toInt())
+                }
+        }
+    }
+
     /** The start every name shares, back to the last word break, so a shared "0" of "01" and "02" stays. */
     private fun sharedPrefix(names: List<String>): String {
         var length = names.minOf { it.length }

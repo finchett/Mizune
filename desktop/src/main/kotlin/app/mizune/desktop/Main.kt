@@ -56,8 +56,10 @@ import java.io.File
 import kotlin.system.exitProcess
 
 private sealed interface Screen {
-    data class Library(val folder: File?) : Screen
-    data class Player(val video: Video, val from: File?) : Screen
+    /** [folder] of the library (null for its root), or [place] on a media server. */
+    data class Library(val folder: File?, val place: ServerPlace? = null) : Screen
+    /** [from] is where leaving the player goes back to. */
+    data class Player(val video: Video, val from: Library) : Screen
     data class Settings(val from: Screen) : Screen
     /** The first launch's welcome and setup. */
     data object Welcome : Screen
@@ -93,7 +95,7 @@ fun main(args: Array<String>) {
         var screen by remember {
             mutableStateOf(
                 when {
-                    initial != null -> Screen.Player(initial, initial.file.parentFile)
+                    initial != null -> Screen.Player(initial, Screen.Library(initial.file.parentFile))
                     !app.settings.onboarded -> Screen.Welcome
                     else -> Screen.Library(null)
                 },
@@ -117,7 +119,7 @@ fun main(args: Array<String>) {
         fun toggleFullscreen() = setFullscreen(!isFullscreen())
         keys.onToggleFullscreen = ::toggleFullscreen
 
-        fun openVideo(video: Video, from: File?) {
+        fun openVideo(video: Video, from: Screen.Library) {
             session?.close()
             session = PlayerSession(app.settings, player.value, video)
             screen = Screen.Player(video, from)
@@ -129,7 +131,7 @@ fun main(args: Array<String>) {
             session = null
             keys.peeking = false
             if (isFullscreen()) setFullscreen(false)
-            screen = Screen.Library(current.from)
+            screen = current.from
         }
 
         fun onKey(event: KeyEvent): Boolean {
@@ -420,7 +422,7 @@ private fun Browse(
     app: DesktopApp,
     screen: Screen,
     navigate: (Screen) -> Unit,
-    onOpenVideo: (Video, File?) -> Unit,
+    onOpenVideo: (Video, Screen.Library) -> Unit,
     onRestartToUpdate: () -> Unit,
 ) {
     // which settings pane is open: kept out of Screen so switching pane doesn't animate the screen
@@ -429,6 +431,7 @@ private fun Browse(
     var library by remember { mutableStateOf(screen as? Screen.Library ?: Screen.Library(null)) }
     (screen as? Screen.Library)?.let { library = it }
     CheckServers(app.servers)
+    LoadServerHomes(app)
 
     Crossfade(targetState = screen is Screen.Settings, animationSpec = fade, label = "settings") { settings ->
         if (settings) {
@@ -449,6 +452,8 @@ private fun Browse(
                         app, library.folder,
                         onOpenFolder = { navigate(Screen.Library(it)) },
                         onOpenSettings = { navigate(Screen.Settings(library)) },
+                        place = library.place,
+                        onOpenPlace = { navigate(Screen.Library(it?.localShow, it)) },
                         onRestartToUpdate = onRestartToUpdate,
                         onOpenServerSettings = {
                             pane = SettingsPane.General
@@ -460,14 +465,19 @@ private fun Browse(
                     AnimatedContent(
                         modifier = Modifier.fillMaxSize(),
                         targetState = library,
-                        transitionSpec = { folderTransition(initialState, targetState) },
+                        transitionSpec = { folderTransition(app, initialState, targetState) },
                         label = "folder",
                     ) { s ->
                         LibraryBody(
                             app, s.folder,
                             onOpenFolder = { navigate(Screen.Library(it)) },
                             // back from the player comes out in the video's folder, Continue watching's too
-                            onOpenVideo = { onOpenVideo(it, (it as LocalVideo).file.parentFile) },
+                            onOpenVideo = {
+                                onOpenVideo(it, if (it is LocalVideo && s.place == null) Screen.Library(it.file.parentFile) else s)
+                            },
+                            place = s.place,
+                            // one of the server's places with a local folder is shown from that folder
+                            onOpenPlace = { navigate(Screen.Library(it?.localShow, it)) },
                         )
                     }
                 },
@@ -477,11 +487,20 @@ private fun Browse(
 }
 
 /** Deeper folders come in from the right, the way back from the left. */
-private fun folderTransition(from: Screen.Library, to: Screen.Library): ContentTransform =
-    Motion.intoFolder(
-        deeper = to.folder != null &&
-            (from.folder == null || to.folder.path.startsWith(from.folder.path + File.separator)),
-    )
+private fun folderTransition(app: DesktopApp, from: Screen.Library, to: Screen.Library): ContentTransform {
+    if (from.place == null && to.place == null) {
+        return Motion.intoFolder(
+            deeper = to.folder != null &&
+                (from.folder == null || to.folder.path.startsWith(from.folder.path + File.separator)),
+        )
+    }
+    val root = app.settings.libraryRoot
+    fun depth(screen: Screen.Library): Int {
+        val folders = screen.folder?.path?.takeIf { root != null }?.removePrefix(root!!)?.count { it == File.separatorChar } ?: 0
+        return folders + generateSequence(screen.place) { it.above }.count()
+    }
+    return Motion.intoFolder(deeper = depth(to) > depth(from))
+}
 
 /**
  * The Dock icon while the app runs. macOS otherwise shows the bundle's, which is the light one (and

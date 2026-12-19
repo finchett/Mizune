@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
@@ -85,6 +86,10 @@ import app.mizune.library.Progress
 import app.mizune.library.RecentVideos
 import app.mizune.library.Titles
 import app.mizune.library.isVideoName
+import app.mizune.servers.ItemType
+import app.mizune.servers.ServerAccount
+import app.mizune.servers.ServerItem
+import app.mizune.servers.ServerKind
 import app.mizune.ui.CopyIcon
 import app.mizune.ui.FolderMark
 import app.mizune.ui.GoToFolderIcon
@@ -112,8 +117,20 @@ import app.mizune.ui.SectionLabel
 private data class Folder(val dir: File, val videos: Int, val cover: File?, val watched: Int, val shares: List<List<Float>>)
 private data class Listing(val folders: List<Folder>, val videos: List<File>)
 
-/** A video stopped partway, to pick up again: its show (null for one at the top), name, and how far in. */
-private data class Resume(val video: Video, val show: String?, val title: String, val left: String, val progress: Float)
+/**
+ * A video stopped partway, to pick up again: its show (null for one at the top), name, and how far
+ * in. [of] is what its show is matched by, so that it's only picked up once; [faded] while its media
+ * server can't be reached.
+ */
+private data class Resume(
+    val video: Video,
+    val show: String?,
+    val title: String,
+    val left: String,
+    val progress: Float,
+    val of: String? = null,
+    val faded: Boolean = false,
+)
 
 /**
  * What a large picture shows: a [video], under its show's [title], with the episode as [detail]
@@ -153,8 +170,13 @@ private fun videosIn(folder: File): List<File> =
         .sortedWith(compareBy(NaturalOrder) { it.name })
 
 /** The video after [video] in its folder, in the order the library lists them, or null for the last one. */
-fun nextVideo(video: Video): Video? {
-    val file = (video as LocalVideo).file
+fun nextVideo(video: Video): Video? = when (video) {
+    is LocalVideo -> nextFile(video.file)
+    // the server's next episode comes with playback
+    is ServerVideo -> null
+}
+
+private fun nextFile(file: File): Video? {
     val videos = file.parentFile?.let(::videosIn).orEmpty()
     val index = videos.indexOfFirst { it.name == file.name }
     return if (index < 0) null else videos.getOrNull(index + 1)?.let(::LocalVideo)
@@ -196,6 +218,8 @@ private fun stopped(app: DesktopApp, root: File): List<Resume> {
                 title = title,
                 left = RecentVideos.timeLeft(settings.duration(path) - settings.position(path)),
                 progress = settings.progress(path),
+                of = generateSequence(parent) { it.parentFile }.firstOrNull { it.parentFile == root }
+                    ?.let { titleKey(settings.title(it.name)) },
             )
         }
         .toList()
@@ -216,6 +240,309 @@ private fun coverIn(folder: File, depth: Int = 3): File? {
         .firstNotNullOfOrNull { dir -> videosIn(dir).firstOrNull() ?: coverIn(dir, depth - 1) }
 }
 
+/** The media servers' own continue watching lists. */
+private fun serverResume(app: DesktopApp): List<Resume> = app.serverLibrary.accounts.flatMap { account ->
+    app.serverLibrary.home(account)?.resume.orEmpty()
+        .filter { it.position > 0 && (it.runtime ?: 0.0) > 0 && it.type in PLAYABLE }
+        // a show once, as for local videos
+        .distinctBy { it.seriesId ?: it.id }
+        .map { item ->
+            val number = item.episodeIndex?.let { if ((item.seasonIndex ?: 1) > 1) "S${item.seasonIndex} E$it" else "Episode $it" }
+            val show = item.seriesName.takeIf { item.type == ItemType.Episode }
+            val title = number.takeIf { show != null } ?: item.name
+            Resume(
+                video = ServerVideo(account, item),
+                show = show,
+                title = title,
+                left = RecentVideos.timeLeft(item.runtime!! - item.position),
+                progress = item.share,
+                of = show?.let(::titleKey),
+                faded = !app.serverLibrary.reachable(account),
+            )
+        }
+}
+
+/**
+ * Local and server videos to go on with, those played here latest first and then the server's. A
+ * show that's mixed in and in both places is picked up once.
+ */
+private fun continueWatching(app: DesktopApp, local: List<Resume>, server: List<Resume>): List<Resume> {
+    if (server.isEmpty()) return local
+    val here = local.mapNotNullTo(HashSet()) { it.of }
+    val others = server.filterNot { it.of in here && app.settings.serverShowsMixed((it.video as ServerVideo).account.id) }
+    val recent = app.settings.recent
+    return (local + others).sortedBy { recent.indexOf(it.video.key).takeIf { at -> at >= 0 } ?: Int.MAX_VALUE }
+}
+
+private val PLAYABLE = setOf(ItemType.Episode, ItemType.Film, ItemType.Video)
+
+/** How far into a server's video it was left, 0 to 1. */
+private val ServerItem.share: Float get() = runtime?.takeIf { it > 0 }?.let { (position / it).toFloat().coerceIn(0f, 1f) } ?: 0f
+
+/** A card of the library's grid, for something on this computer or on a media server. */
+private sealed interface Card {
+    val key: String
+    val title: String
+
+    /** A folder; [copies] are the servers' copies of it, where it's a show or season mixed in with theirs. */
+    data class LocalFolder(val folder: Folder, override val title: String, val copies: List<ServerCopy> = emptyList()) : Card {
+        override val key: String get() = folder.dir.path
+    }
+
+    /** A video file, [number] in its folder or among its show's episodes. */
+    data class LocalFile(val video: LocalVideo, override val title: String, val number: Int) : Card {
+        override val key: String get() = video.key
+    }
+
+    /** A show, season or folder on a server, which [opens] as a page. */
+    data class Remote(val copy: ServerCopy, override val title: String, val opens: ServerPlace) : Card {
+        override val key: String get() = "server:${copy.account.id}/${copy.item.id}"
+    }
+
+    /** A video on a server; [marked] with the server's mark where it's listed among local files. */
+    data class RemoteVideo(
+        val copy: ServerCopy,
+        override val title: String,
+        val number: Int?,
+        val marked: Boolean = false,
+    ) : Card {
+        override val key: String get() = "server:${copy.account.id}/${copy.item.id}"
+        val video: ServerVideo get() = ServerVideo(copy.account, copy.item)
+    }
+}
+
+private val Card.isFolder: Boolean get() = this is Card.LocalFolder || this is Card.Remote
+
+/** Cards under one [label], if they need one. */
+private data class Section(val key: String, val label: String?, val cards: List<Card>)
+
+private fun serverCard(copy: ServerCopy, above: ServerPlace?): Card {
+    val name = copy.item.name
+    val copies = listOf(copy)
+    return when (copy.item.type) {
+        ItemType.Show -> Card.Remote(copy, name, ServerPlace.Show(copies, above))
+        ItemType.Folder -> Card.Remote(copy, name, ServerPlace.Folder(copies, above))
+        ItemType.Season -> Card.Remote(copy, name, ServerPlace.Season(copies, ServerPlace.Show(copies, above), copy.item.seasonIndex))
+        else -> Card.RemoteVideo(copy, name, null)
+    }
+}
+
+/** The mixed-in servers' copies of the show in [folder], matched by its title. */
+private fun copiesOf(app: DesktopApp, folder: File): List<ServerCopy> {
+    val title = titleKey(app.settings.title(folder.name))
+    return app.serverLibrary.accounts.filter { app.settings.serverShowsMixed(it.id) }.mapNotNull { account ->
+        app.serverLibrary.home(account)?.items
+            ?.firstOrNull { it.type == ItemType.Show && titleKey(it.name) == title }
+            ?.let { ServerCopy(account, it) }
+    }
+}
+
+private fun videoTitles(app: DesktopApp, videos: List<File>): List<String> =
+    if (app.settings.tidyNames) Titles.episodes(videos.map { it.name }) else videos.map { it.nameWithoutExtension }
+
+private fun fileCards(app: DesktopApp, videos: List<File>): List<Card.LocalFile> =
+    videoTitles(app, videos).mapIndexed { i, title -> Card.LocalFile(LocalVideo(videos[i]), title, i + 1) }
+
+/** The sections of the library's top: local folders and videos, with what the servers have among or after them. */
+private fun homeSections(app: DesktopApp, listing: Listing, continuing: Boolean): List<Section> {
+    val folders = listing.folders.map { folder ->
+        Card.LocalFolder(folder, app.settings.title(folder.dir.name), copiesOf(app, folder.dir))
+    }
+    val videos = fileCards(app, listing.videos)
+    val here = folders.flatMapTo(HashSet()) { card -> card.copies.map { it.account.id to it.item.id } }
+    val (mixed, grouped) = app.serverLibrary.accounts.partition { app.settings.serverShowsMixed(it.id) }
+    fun cards(account: ServerAccount) = app.serverLibrary.home(account)?.items.orEmpty()
+        .filterNot { account.id to it.id in here }
+        .map { serverCard(ServerCopy(account, it), null) }
+    val byTitle = compareBy(NaturalOrder) { card: Card -> card.title }
+    val among = mixed.flatMap(::cards)
+    val groups = grouped.map { it to cards(it).sortedWith(byTitle) }.filter { it.second.isNotEmpty() }
+    // one list in title order once a server's are among them
+    val local = if (among.isEmpty()) listOf(folders, videos) else listOf((folders + videos + among).sortedWith(byTitle))
+    // labelled groups only when there are two kinds to tell apart, Continue watching among them
+    val kinds = local.count { it.isNotEmpty() } + groups.size + if (continuing) 1 else 0
+    return local.filter { it.isNotEmpty() }.map { cards ->
+        val (key, label) = if (cards.any { it.isFolder }) "folders" to "Folders" else "videos" to "Videos"
+        Section(key, label.takeIf { kinds > 1 }, cards)
+    } + groups.map { (account, cards) -> Section("server:${account.id}", "On ${account.name}", cards) }
+}
+
+private fun plainSections(app: DesktopApp, folders: List<Card>, videos: List<Card>, continuing: Boolean = false): List<Section> {
+    val kinds = listOf(continuing, folders.isNotEmpty(), videos.isNotEmpty()).count { it }
+    return listOfNotNull(
+        Section("folders", "Folders".takeIf { kinds > 1 }, folders).takeIf { folders.isNotEmpty() },
+        Section("videos", "Videos".takeIf { kinds > 1 }, videos).takeIf { videos.isNotEmpty() },
+    )
+}
+
+private fun localSections(app: DesktopApp, listing: Listing): List<Section> = plainSections(
+    app,
+    listing.folders.map { Card.LocalFolder(it, app.settings.title(it.dir.name)) },
+    fileCards(app, listing.videos),
+)
+
+/**
+ * The episodes of one season, or of a show that has only one: the local [files] as they are, and
+ * each episode the [servers] have whose number isn't among them. A file's season is what its name
+ * says, or [season].
+ */
+private fun episodeCards(
+    app: DesktopApp,
+    files: List<Card.LocalFile>,
+    numbers: List<Titles.EpisodeNumber?>,
+    servers: List<List<ServerCopy>>,
+    season: Int?,
+): List<Card> {
+    val local = numbers.mapNotNull { number -> number?.let { (it.season ?: season) to it.episode } }
+    val only = serverOnly(servers, local).map {
+        Card.RemoteVideo(it, it.item.name, it.item.episodeIndex, marked = files.isNotEmpty())
+    }
+    if (files.isEmpty()) return only
+    if (only.isEmpty()) return files
+    val numbered = files.mapIndexed { i, card -> card.copy(number = numbers[i]?.episode ?: card.number) to numbers[i]?.episode }
+    // by episode; a file or an episode without a number comes last
+    return (numbered + only.map { it to it.number }).sortedBy { it.second ?: Int.MAX_VALUE }.map { it.first }
+}
+
+/** A server's episodes inside each of [holders], a season or a show without seasons, by account; null until listed. */
+private fun episodesIn(app: DesktopApp, holders: List<ServerCopy>): List<List<ServerCopy>>? = holders.map { holder ->
+    val children = app.serverLibrary.children(holder) ?: return null
+    children.filter { it.type in PLAYABLE }.map { ServerCopy(holder.account, it) }
+}
+
+/** What holds each show's episodes: its seasons, or itself if it has none; null until listed. */
+private fun seasonsOf(app: DesktopApp, shows: List<ServerCopy>): List<ServerCopy>? = shows.flatMap { show ->
+    val children = app.serverLibrary.children(show) ?: return null
+    children.filter { it.type == ItemType.Season }.map { ServerCopy(show.account, it) }.ifEmpty { listOf(show) }
+}
+
+/**
+ * The page of a show or a season that's in a local folder, on servers, or both, or of a server's
+ * folder; null while there's nothing to show yet. [folder] is the local folder [listing] lists,
+ * [season] its season's number if it is one, and [above] the videos of the show's folder over it.
+ * Lists what it needs from the servers.
+ */
+@Composable
+private fun pageSections(
+    app: DesktopApp,
+    folder: File?,
+    place: ServerPlace?,
+    listing: Listing,
+    season: Int?,
+    above: List<File>,
+): List<Section>? {
+    val visible = app.serverLibrary.accounts.mapTo(HashSet()) { it.id }
+    fun List<ServerCopy>.visible() = filter { it.account.id in visible }
+    val shows = when (place) {
+        // only a folder at the top of the library is a show, and a season's folder is inside one
+        null -> folder?.let { if (season != null) it.parentFile else it }
+            ?.takeIf { it.parentFile == app.settings.libraryRoot?.let(::File) }
+            ?.let { copiesOf(app, it) }.orEmpty()
+        is ServerPlace.Show -> place.copies.visible()
+        is ServerPlace.Season -> emptyList()
+        is ServerPlace.Folder -> emptyList()
+    }
+    LoadServerChildren(app, shows)
+    val seasons = seasonsOf(app, shows)
+    val localSeasons = if (place == null && season == null && shows.isNotEmpty()) {
+        listing.folders.mapNotNull { f -> seasonNumber(f.dir.name)?.let { it to f } }.toMap()
+    } else {
+        emptyMap()
+    }
+    // a show's page lists seasons once there's more than one to tell apart
+    val bySeason = seasons.orEmpty().groupBy { it.item.seasonIndex }
+    val split = seasons != null && (bySeason.size > 1 || localSeasons.isNotEmpty())
+    val holders = when (place) {
+        is ServerPlace.Season, is ServerPlace.Folder -> place.copies.visible()
+        is ServerPlace.Show -> if (split) emptyList() else seasons.orEmpty()
+        null -> when {
+            season != null -> bySeason[season].orEmpty()
+            split -> emptyList()
+            else -> seasons.orEmpty()
+        }
+    }
+    LoadServerChildren(app, holders)
+
+    if (place is ServerPlace.Folder) {
+        val items = holders.flatMap { holder ->
+            app.serverLibrary.children(holder)?.map { ServerCopy(holder.account, it) } ?: return null
+        }.map { serverCard(it, place) }
+        return plainSections(app, items.filter { it.isFolder }, items.filterNot { it.isFolder })
+    }
+
+    if (place == null && shows.isEmpty()) return localSections(app, listing)
+
+    if (split && season == null && place !is ServerPlace.Season) {
+        val show = place as? ServerPlace.Show ?: ServerPlace.Show(shows)
+        val numbers = (localSeasons.keys + bySeason.keys)
+            // specials after the seasons, and any without a number after those
+            .sortedBy { if (it == null) Int.MAX_VALUE else if (it == 0) Int.MAX_VALUE - 1 else it }
+        val cards = numbers.map { number ->
+            val copies = bySeason[number].orEmpty()
+            localSeasons[number]?.let { Card.LocalFolder(it, app.settings.title(it.dir.name), copies) }
+                ?: Card.Remote(
+                    copies.first(),
+                    copies.first().item.name.ifEmpty { "Season $number" },
+                    ServerPlace.Season(copies, show, number, localShow = folder),
+                )
+        }
+        val others = listing.folders.filter { it !in localSeasons.values }
+            .map { Card.LocalFolder(it, app.settings.title(it.dir.name)) }
+        // a file beside the season folders is listed in its season; one of no season stays here
+        val episodes = Titles.episodeNumbers(listing.videos.map { it.name })
+        val loose = fileCards(app, listing.videos).filterIndexed { i, _ ->
+            episodes[i]?.let { (it.season ?: 1) in numbers } != true
+        }
+        return plainSections(app, cards + others, loose)
+    }
+
+    // one season's episodes
+    val number = (place as? ServerPlace.Season)?.number ?: season
+    val own = if (place is ServerPlace.Season) emptyList() else fileCards(app, listing.videos)
+    val ownNumbers = if (place is ServerPlace.Season) emptyList() else Titles.episodeNumbers(listing.videos.map { it.name })
+    // the files of this season that lie in the show's folder itself
+    val beside = if (place is ServerPlace.Season) listing.videos else above
+    val besideNumbers = Titles.episodeNumbers(beside.map { it.name })
+    val inSeason = beside.indices.filter { i -> besideNumbers[i]?.let { (it.season ?: 1) == number } == true }
+    val besideCards = fileCards(app, beside)
+    val files = own + inSeason.map { besideCards[it] }
+    val numbers = ownNumbers + inSeason.map { besideNumbers[it] }
+    val episodes = episodesIn(app, holders)
+    // a local folder is shown without waiting for its server
+    val listed = episodes != null && (shows.isEmpty() || seasons != null)
+    if (!listed && files.isEmpty() && listing.folders.isEmpty()) return null
+    val cards = episodeCards(app, files, numbers, episodes.orEmpty(), number)
+    val folders = if (place == null) listing.folders.map { Card.LocalFolder(it, app.settings.title(it.dir.name)) } else emptyList()
+    return plainSections(app, folders, cards)
+}
+
+/** The large picture for a server's page: the episode stopped partway, or the first not watched, or the first. */
+private fun pictureOf(app: DesktopApp, title: String, cards: List<Card>): Picture? {
+    val settings = app.settings
+    fun position(card: Card) = when (card) {
+        is Card.LocalFile -> settings.position(card.video.key)
+        is Card.RemoteVideo -> card.copy.item.position
+        else -> 0.0
+    }
+    val videos = cards.filter {
+        it is Card.LocalFile || it is Card.RemoteVideo && app.serverLibrary.reachable(it.copy.account)
+    }
+    val stopped = videos.firstOrNull { position(it) > 0 }
+    val card = stopped ?: videos.firstOrNull {
+        if (it is Card.LocalFile) !settings.watched(it.video.key) else !(it as Card.RemoteVideo).copy.item.played
+    } ?: videos.firstOrNull() ?: return null
+    val (video, length) = when (card) {
+        is Card.LocalFile -> card.video to settings.duration(card.video.key)
+        else -> (card as Card.RemoteVideo).video to (card.copy.item.runtime ?: 0.0)
+    }
+    val going = stopped != null && length > 0
+    return Picture(
+        video, title, card.title.takeIf { it != title },
+        left = if (going) RecentVideos.timeLeft(length - position(card)) else null,
+        progress = if (going) (position(card) / length).toFloat().coerceIn(0f, 1f) else 0f,
+    )
+}
+
 /** The library root, and the folder being shown (the root unless [folder] is inside it). */
 private fun locate(app: DesktopApp, folder: File?): Pair<File?, File?> {
     val root = app.settings.libraryRoot?.let(::File)?.takeIf { it.isDirectory }
@@ -229,7 +556,7 @@ private fun locate(app: DesktopApp, folder: File?): Pair<File?, File?> {
  * Each media server signed in to has its icon here too. [drawsFrame] is [ownsFrame].
  */
 @Composable
-fun LibraryHeader(
+internal fun LibraryHeader(
     app: DesktopApp,
     folder: File?,
     onOpenFolder: (File) -> Unit,
@@ -237,15 +564,29 @@ fun LibraryHeader(
     onRestartToUpdate: () -> Unit = {},
     onOpenServerSettings: () -> Unit = onOpenSettings,
     drawsFrame: Boolean = ownsFrame,
+    place: ServerPlace? = null,
+    onOpenPlace: (ServerPlace?) -> Unit = {},
 ) {
     val (root, current) = locate(app, folder)
     // over the large picture, everything in the bar is light
     val onPicture = app.pictureUnderHeader != null
     val color = if (onPicture) Color.White.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant
     val hover = if (onPicture) Color.White else MaterialTheme.colorScheme.onSurface
-    val above = generateSequence(current?.takeIf { it != root }?.parentFile) { it.parentFile?.takeIf { _ -> it != root } }
-        .takeWhile { root != null && it.path.startsWith(root.path) }
-        .toList().reversed()
+    // the way back up: what each place is called, and how to open it
+    val above: List<Pair<String, () -> Unit>> = when {
+        place == null -> generateSequence(current?.takeIf { it != root }?.parentFile) { it.parentFile?.takeIf { _ -> it != root } }
+            .takeWhile { root != null && it.path.startsWith(root.path) }
+            .toList().reversed()
+            .map { dir -> (if (dir == root) "Library" else app.settings.title(dir.name)) to { onOpenFolder(dir) } }
+        else -> {
+            val local = place.localShow
+            listOf<Pair<String, () -> Unit>>("Library" to { onOpenPlace(null) }) + if (local != null) {
+                listOf(app.settings.title(local.name) to { onOpenFolder(local) })
+            } else {
+                generateSequence(place.above) { it.above }.toList().reversed().map { it.title to { onOpenPlace(it) } }
+            }
+        }
+    }
     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
         if (SERVER_ICONS_AT_START) {
             // where the app draws the frame, as far from the window's edge as from its top
@@ -269,11 +610,11 @@ fun LibraryHeader(
                     color = if (onPicture) Color.White else MaterialTheme.colorScheme.onSurface,
                 )
             }
-            above.forEachIndexed { i, dir ->
+            above.forEachIndexed { i, (name, open) ->
                 if (i > 0) Text("/", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.outline)
                 TextAction(
-                    if (dir == root) "Library" else app.settings.title(dir.name),
-                    onClick = { onOpenFolder(dir) },
+                    name,
+                    onClick = open,
                     style = MaterialTheme.typography.bodyMedium,
                     color = color,
                     hoverColor = hover,
@@ -288,11 +629,26 @@ fun LibraryHeader(
     }
 }
 
-/** Everything below the header: the folder's contents, or a way to choose the library folder. */
+/**
+ * Everything below the header: the folder's contents or a [place] on a media server, or a way to
+ * choose the library folder. [onOpenPlace] is given null to go back to the top of the library.
+ */
 @Composable
-fun LibraryBody(app: DesktopApp, folder: File?, onOpenFolder: (File) -> Unit, onOpenVideo: (Video) -> Unit) {
-    val (root, current) = locate(app, folder)
-    if (current == null) {
+internal fun LibraryBody(
+    app: DesktopApp,
+    folder: File?,
+    onOpenFolder: (File) -> Unit,
+    onOpenVideo: (Video) -> Unit,
+    place: ServerPlace? = null,
+    onOpenPlace: (ServerPlace?) -> Unit = {},
+) {
+    val (root, found) = locate(app, folder)
+    val current = if (place != null) place.localShow else found
+    val fromServers = app.serverLibrary.accounts.any { !app.serverLibrary.home(it)?.items.isNullOrEmpty() }
+    // a server that signs Mizune out takes its pages with it
+    val gone = place != null && place.copies.none { it.account in app.serverLibrary.accounts }
+    LaunchedEffect(gone) { if (gone) onOpenPlace(null) }
+    if (current == null && place == null && !fromServers) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Your library", style = MaterialTheme.typography.headlineMedium)
@@ -322,7 +678,7 @@ fun LibraryBody(app: DesktopApp, folder: File?, onOpenFolder: (File) -> Unit, on
         }
         Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalToast provides { text -> said = text; toast = Toast() }) {
-                FolderContents(app, current, atRoot = current == root, onOpenFolder, onOpenVideo)
+                FolderContents(app, current, atRoot = place == null && current == root, place, onOpenFolder, onOpenVideo, onOpenPlace)
             }
             AnimatedVisibility(
                 toast != null,
@@ -354,42 +710,63 @@ private val LocalToast = staticCompositionLocalOf<(String) -> Unit> { {} }
 @Composable
 private fun FolderContents(
     app: DesktopApp,
-    folder: File,
+    folder: File?,
     atRoot: Boolean,
+    place: ServerPlace?,
     onOpenFolder: (File) -> Unit,
     onOpenVideo: (Video) -> Unit,
+    onOpenPlace: (ServerPlace?) -> Unit,
 ) {
-    var listing by remember(folder) { mutableStateOf<Listing?>(null) }
+    val toast = LocalToast.current
+    val open: (Video) -> Unit = { video ->
+        if (video is ServerVideo) toast("Mizune can't play videos from a media server yet.") else onOpenVideo(video)
+    }
+    var listing by remember(folder) { mutableStateOf(if (folder == null) Listing(emptyList(), emptyList()) else null) }
+    // the number of the season this folder holds, and the videos beside it in its show's folder
+    val root = app.settings.libraryRoot?.let(::File)
+    val season = folder?.takeIf { place == null && it.parentFile?.parentFile == root }?.let { seasonNumber(it.name) }
+    var besideSeason by remember(folder) { mutableStateOf(emptyList<File>()) }
     // listed again when a menu changes what's watched, for the folders' counts
-    LaunchedEffect(folder, app.settings.progressChanges) { listing = withContext(Dispatchers.IO) { list(folder, app.settings) } }
+    LaunchedEffect(folder, app.settings.progressChanges) {
+        if (folder == null) return@LaunchedEffect
+        if (season != null) besideSeason = withContext(Dispatchers.IO) { videosIn(folder.parentFile) }
+        listing = withContext(Dispatchers.IO) { list(folder, app.settings) }
+    }
     // only at the top of the library, where you land when you open the app
     var resume by remember(folder) { mutableStateOf(emptyList<Resume>()) }
     // below the top, with large pictures, the folder's own
     var own by remember(folder) { mutableStateOf<Picture?>(null) }
     val pictures = app.settings.largePictures
     // the grid waits for the first look, so Continue watching doesn't push the folders down after they're drawn
-    var looked by remember(folder) { mutableStateOf(!atRoot && !pictures) }
+    var looked by remember(folder) { mutableStateOf(!atRoot && (!pictures || place != null)) }
     val recent = app.settings.recent
     val wanted = atRoot && app.settings.continueWatching
     LaunchedEffect(folder, recent, wanted, pictures, app.settings.progressChanges) {
-        resume = if (wanted) withContext(Dispatchers.IO) { stopped(app, folder) } else emptyList()
-        own = if (!atRoot && pictures) withContext(Dispatchers.IO) { pictureOf(app, folder) } else null
+        resume = if (wanted && folder != null) withContext(Dispatchers.IO) { stopped(app, folder) } else emptyList()
+        own = if (!atRoot && place == null && pictures && folder != null) withContext(Dispatchers.IO) { pictureOf(app, folder) } else null
         looked = true
     }
     val shown = listing ?: return
     if (!looked) return
+    val continuing = if (wanted) continueWatching(app, resume, serverResume(app)) else emptyList()
     // the library's own folder by its name too, as every folder below it is; the header says Library
-    val title = app.settings.title(folder.name).ifEmpty { "Your library" }
-    val tidy = app.settings.tidyNames
-    val videoTitles = remember(shown, tidy) {
-        if (tidy) Titles.episodes(shown.videos.map { it.name }) else shown.videos.map { it.nameWithoutExtension }
+    val title = place?.title ?: folder?.let { app.settings.title(it.name) }.orEmpty().ifEmpty { "Your library" }
+    val sections = if (atRoot) {
+        homeSections(app, shown, continuing.isNotEmpty())
+    } else {
+        pageSections(app, folder, place, shown, season, besideSeason) ?: return
     }
     // under a header laid over the page, the page starts below it
     val overlay = LocalHeaderOverlay.current
     // at the top, the last video left, in place of the first of Continue watching; below, the folder's own
-    val picture = if (atRoot) resume.firstOrNull()?.takeIf { pictures }?.picture() else own
-    val row = if (atRoot && picture != null) resume.drop(1) else resume
-    if (shown.folders.isEmpty() && shown.videos.isEmpty()) {
+    val first = continuing.firstOrNull { !it.faded }.takeIf { pictures }
+    val picture = when {
+        atRoot -> first?.picture()
+        place != null -> if (pictures) pictureOf(app, title, sections.flatMap { it.cards }) else null
+        else -> own
+    }
+    val row = if (atRoot && picture != null) continuing - first!! else continuing
+    if (sections.isEmpty() && (continuing.isEmpty() || !atRoot)) {
         Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = 28.dp + overlay, bottom = 28.dp)) {
             PageTitle(title, null)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -398,6 +775,17 @@ private fun FolderContents(
         }
         return
     }
+    // a group of its own says whose it is
+    val server = place?.copies?.first()?.account?.takeIf { !app.settings.serverShowsMixed(it.id) }
+    val listed = sections.flatMap { it.cards }
+    // a server's own group isn't counted with the library's folder
+    val counted = sections.filterNot { it.key.startsWith("server:") }.flatMap { it.cards }
+    val detail = server?.let { "On ${it.name}" } ?: listOfNotNull(
+        count(counted.count { it.isFolder }, "folder"),
+        count(counted.count { !it.isFolder }, "video"),
+    ).joinToString(" · ")
+    // what the header goes clear over
+    val page: Any = place ?: folder ?: Unit
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Continue watching fills one row, so the grid's column count is worked out the way GridCells.Adaptive does it
         val columns = with(LocalDensity.current) {
@@ -408,7 +796,7 @@ private fun FolderContents(
         val onScreen by remember(grid) {
             derivedStateOf { grid.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key } }
         }
-        val videos = remember(shown) { shown.videos.map(::LocalVideo) }
+        val videos = listed.filterIsInstance<Card.LocalFile>().map { it.video }
         val scores = rememberFolderScores(app, LocalKnownWords.current, videos) { it.key in onScreen }
         // about half the window, but never so short it's a strip or so tall the grid's out of sight
         val pictureHeight = (maxHeight * 0.56f).coerceIn(300.dp, 620.dp)
@@ -418,9 +806,9 @@ private fun FolderContents(
             derivedStateOf { picture != null && grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset < clearOfHeader }
         }
         LaunchedEffect(under) {
-            if (under) app.pictureUnderHeader = folder else if (app.pictureUnderHeader == folder) app.pictureUnderHeader = null
+            if (under) app.pictureUnderHeader = page else if (app.pictureUnderHeader == page) app.pictureUnderHeader = null
         }
-        DisposableEffect(folder) { onDispose { if (app.pictureUnderHeader == folder) app.pictureUnderHeader = null } }
+        DisposableEffect(page) { onDispose { if (app.pictureUnderHeader == page) app.pictureUnderHeader = null } }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(232.dp),
             modifier = Modifier.fillMaxSize(),
@@ -431,21 +819,16 @@ private fun FolderContents(
         ) {
             if (picture != null) {
                 item(key = "picture:" + picture.video.key, span = { GridItemSpan(maxLineSpan) }) {
-                    LargePicture(app, picture, pictureHeight, onOpenVideo, onGoToFolder = if (atRoot) onOpenFolder else null)
+                    LargePicture(app, picture, pictureHeight, open, onGoToFolder = if (atRoot) onOpenFolder else null)
                 }
             } else {
-                item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                    PageTitle(title, listOfNotNull(
-                        count(shown.folders.size, "folder"),
-                        count(shown.videos.size, "video"),
-                    ).joinToString(" · "))
-                }
+                item(key = "title", span = { GridItemSpan(maxLineSpan) }) { PageTitle(title, detail) }
             }
             if (row.isNotEmpty()) {
                 item(key = "continue", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Continue watching", Modifier.padding(top = 4.dp)) }
             }
             // the same card as any video, so it sits in the grid's rhythm; it plays from where it stopped
-            items(row.take(columns), key = { "resume:" + it.video.key }) { item ->
+            items(row.take(columns), key = { "resume:" + it.video.key + ((it.video as? ServerVideo)?.account?.id ?: "") }) { item ->
                 LibraryCard(
                     app = app,
                     thumbnailOf = item.video,
@@ -455,59 +838,94 @@ private fun FolderContents(
                     progress = item.progress,
                     title = item.show ?: item.title,
                     subtitle = item.show?.let { "${item.title} · ${item.left}" } ?: item.left,
-                    onClick = { onOpenVideo(item.video) },
-                    menu = { close -> VideoMenu(app, item.video, close, onOpenVideo, onGoToFolder = onOpenFolder) },
+                    onClick = { open(item.video) },
+                    menu = { close -> VideoMenu(app, item.video, close, open, onGoToFolder = onOpenFolder) },
+                    faded = item.faded,
                 )
             }
-            // labelled groups only when there are two kinds to tell apart, Continue watching among them
-            val kinds = listOf(resume.isNotEmpty(), shown.folders.isNotEmpty(), shown.videos.isNotEmpty()).count { it }
-            if (kinds > 1 && shown.folders.isNotEmpty()) {
-                item(key = "folders", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Folders", Modifier.padding(top = 10.dp)) }
-            }
-            items(shown.folders, key = { it.dir.path }) { item ->
-                LibraryCard(
-                    app = app,
-                    thumbnailOf = item.cover?.let(::LocalVideo),
-                    badge = null,
-                    progress = 0f,
-                    shares = item.shares,
-                    watched = item.videos > 0 && item.watched >= item.videos,
-                    title = app.settings.title(item.dir.name),
-                    subtitle = Progress.folderDetail(item.videos, if (app.settings.showProgress) item.watched else 0),
-                    onClick = { onOpenFolder(item.dir) },
-                    menu = { close ->
-                        Choice("Mark all as watched", close, { TickIcon(it) }) { videosUnder(item.dir).forEach { app.settings.markWatched(it.absolutePath) } }
-                        Choice("Clear progress", close, { ResetIcon(it) }) { videosUnder(item.dir).forEach { app.settings.clearProgress(it.absolutePath) } }
-                        FileMenu(item.dir, close)
-                    },
-                    folder = true,
-                )
-            }
-            if (kinds > 1 && shown.videos.isNotEmpty()) {
-                item(key = "videos", span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Videos", Modifier.padding(top = 10.dp)) }
-            }
-            // numbered by place in the folder: names carry too many other numbers (1080p, 10bit) to guess from
-            itemsIndexed(videos, key = { _, video -> video.key }) { index, video ->
-                LibraryCard(
-                    app = app,
-                    thumbnailOf = video,
-                    scoreMark = {
-                        scores[video]?.let {
-                            ScoreMark(it, app.settings.comprehensionTarget)
+            for (section in sections) {
+                if (section.label != null) {
+                    item(key = "section:" + section.key, span = { GridItemSpan(maxLineSpan) }) {
+                        SectionLabel(section.label, Modifier.padding(top = 10.dp))
+                    }
+                }
+                items(section.cards, key = { it.key }) { card ->
+                    when (card) {
+                        is Card.LocalFolder -> LocalFolderCard(app, card, onOpenFolder)
+                        is Card.LocalFile -> {
+                            val video = card.video
+                            LibraryCard(
+                                app = app,
+                                thumbnailOf = video,
+                                scoreMark = {
+                                    scores[video]?.let {
+                                        ScoreMark(it, app.settings.comprehensionTarget)
+                                    }
+                                },
+                                // a title that already says which episode it is needs no place number beside it
+                                badge = if (app.settings.episodeNumbers && !namesEpisode(card.title)) "${card.number}" else null,
+                                progress = remember(video, app.settings.progressChanges) { app.settings.progress(video.key) },
+                                watched = remember(video, app.settings.progressChanges) { app.settings.watched(video.key) },
+                                title = card.title,
+                                subtitle = null,
+                                onClick = { open(video) },
+                                menu = { close -> VideoMenu(app, video, close, open) },
+                            )
                         }
-                    },
-                    // a title that already says which episode it is needs no place number beside it
-                    badge = if (app.settings.episodeNumbers && !namesEpisode(videoTitles[index])) "${index + 1}" else null,
-                    progress = remember(video, app.settings.progressChanges) { app.settings.progress(video.key) },
-                    watched = remember(video, app.settings.progressChanges) { app.settings.watched(video.key) },
-                    title = videoTitles[index],
-                    subtitle = null,
-                    onClick = { onOpenVideo(video) },
-                    menu = { close -> VideoMenu(app, video, close, onOpenVideo) },
-                )
+                        is Card.Remote -> LibraryCard(
+                            app = app,
+                            thumbnailOf = ServerVideo(card.copy.account, card.copy.item),
+                            badge = null,
+                            progress = 0f,
+                            watched = card.copy.item.played,
+                            title = card.title,
+                            subtitle = null,
+                            onClick = { onOpenPlace(card.opens) },
+                            folder = true,
+                            faded = !app.serverLibrary.reachable(card.copy.account),
+                        )
+                        is Card.RemoteVideo -> LibraryCard(
+                            app = app,
+                            thumbnailOf = card.video,
+                            badge = card.number?.takeIf { app.settings.episodeNumbers && !namesEpisode(card.title) }?.toString(),
+                            progress = if (card.copy.item.played) 0f else card.copy.item.share,
+                            watched = card.copy.item.played,
+                            title = card.title,
+                            subtitle = null,
+                            onClick = { open(card.video) },
+                            menu = { close -> VideoMenu(app, card.video, close, open) },
+                            faded = !app.serverLibrary.reachable(card.copy.account),
+                            source = card.copy.account.kind.takeIf { card.marked },
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun LocalFolderCard(app: DesktopApp, card: Card.LocalFolder, onOpenFolder: (File) -> Unit) {
+    val item = card.folder
+    // a folder that opens a server's episodes too can't count them here, so it says nothing of how many
+    val shared = card.copies.isNotEmpty()
+    LibraryCard(
+        app = app,
+        thumbnailOf = item.cover?.let(::LocalVideo),
+        badge = null,
+        progress = 0f,
+        shares = item.shares.takeUnless { shared },
+        watched = item.videos > 0 && item.watched >= item.videos && card.copies.all { it.item.played },
+        title = card.title,
+        subtitle = if (shared) null else Progress.folderDetail(item.videos, if (app.settings.showProgress) item.watched else 0),
+        onClick = { onOpenFolder(item.dir) },
+        menu = { close ->
+            Choice("Mark all as watched", close, { TickIcon(it) }) { videosUnder(item.dir).forEach { app.settings.markWatched(it.absolutePath) } }
+            Choice("Clear progress", close, { ResetIcon(it) }) { videosUnder(item.dir).forEach { app.settings.clearProgress(it.absolutePath) } }
+            FileMenu(item.dir, close)
+        },
+        folder = true,
+    )
 }
 
 private val CardShadow = Color.Black.copy(alpha = 0.3f)
@@ -649,6 +1067,10 @@ internal fun LibraryCard(
     watched: Boolean = false,
     // a folder's videos, a slice each and a group a season, in place of one line
     shares: List<List<Float>>? = null,
+    // on a media server that can't be reached: dimmed, and it doesn't open
+    faded: Boolean = false,
+    // the mark of the server an episode is on, where it's listed among local files
+    source: ServerKind? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(10.dp)
@@ -660,9 +1082,10 @@ internal fun LibraryCard(
     // ringed while its menu is open too, so it's clear what the menu is for
     val ring by animateColorAsState(if (hovered || menuOpen) scheme.primary else scheme.primary.copy(alpha = 0f), tween(120), label = "ring")
     Column(
-        Modifier.hoverable(interaction).clickable(interaction, indication = null, onClick = onClick)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .then(if (menu == null) Modifier else Modifier.pointerInput(Unit) {
+        (if (faded) Modifier.alpha(0.45f) else Modifier.hoverable(interaction)
+            .clickable(interaction, indication = null, onClick = onClick)
+            .pointerHoverIcon(PointerIcon.Hand))
+            .then(if (menu == null || faded) Modifier else Modifier.pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -720,6 +1143,15 @@ internal fun LibraryCard(
                 // a thin line along the foot of the frame: how far in, nothing more
                 progress > 0f -> if (settings.videoProgress) ProgressLine(progress, Modifier.align(Alignment.BottomStart))
             }
+            if (source != null) {
+                // as far from the foot as from the side, or clear of the progress line
+                val inset = 8.dp
+                val line = if (settings.showProgress && settings.videoProgress && progress > 0f) 11.dp else 0.dp
+                Box(
+                    Modifier.align(Alignment.BottomEnd).padding(end = inset, bottom = inset + line)
+                        .background(scheme.background.copy(alpha = 0.82f), RoundedCornerShape(6.dp)).padding(3.dp),
+                ) { ServiceMark(source, scheme.onSurface) }
+            }
             if (scoreMark != null) {
                 // The progress track is 4.dp high and starts 7.dp above the edge.
                 val progressTrackTop = 7.dp + 4.dp
@@ -755,18 +1187,28 @@ private fun VideoMenu(
     close: () -> Unit,
     onOpenVideo: (Video) -> Unit,
     onGoToFolder: ((File) -> Unit)? = null,
-) {
-    val file = (video as LocalVideo).file
-    val path = video.key
-    val partway = app.settings.position(path) > 0
-    if (partway) Choice("Play from the start", close, { StartIcon(it) }) { app.settings.clearProgress(path); onOpenVideo(video) }
-    if (!app.settings.watched(path)) Choice("Mark as watched", close, { TickIcon(it) }) { app.settings.markWatched(path) }
-    if (partway || app.settings.watched(path)) Choice("Clear progress", close, { ResetIcon(it) }) { app.settings.clearProgress(path) }
-    if (onGoToFolder != null) {
-        Choice("Go to folder", close, { GoToFolderIcon(it) }) { onGoToFolder(file.parentFile) }
-        Choice("Remove from row", close, { RemoveIcon(it) }) { app.settings.forgetRecent(path) }
+) = when (video) {
+    is LocalVideo -> {
+        val file = video.file
+        val path = video.key
+        val partway = app.settings.position(path) > 0
+        if (partway) Choice("Play from the start", close, { StartIcon(it) }) { app.settings.clearProgress(path); onOpenVideo(video) }
+        if (!app.settings.watched(path)) Choice("Mark as watched", close, { TickIcon(it) }) { app.settings.markWatched(path) }
+        if (partway || app.settings.watched(path)) Choice("Clear progress", close, { ResetIcon(it) }) { app.settings.clearProgress(path) }
+        if (onGoToFolder != null) {
+            Choice("Go to folder", close, { GoToFolderIcon(it) }) { onGoToFolder(file.parentFile) }
+            Choice("Remove from row", close, { RemoveIcon(it) }) { app.settings.forgetRecent(path) }
+        }
+        FileMenu(file, close)
     }
-    FileMenu(file, close)
+    // how far it has been watched is the server's to keep
+    is ServerVideo -> {
+        val copy = ServerCopy(video.account, video.item)
+        val played = video.item.played
+        if (!played) Choice("Mark as watched", close, { TickIcon(it) }) { app.serverLibrary.setPlayed(copy, true) }
+        if (played || video.item.position > 0) Choice("Clear progress", close, { ResetIcon(it) }) { app.serverLibrary.setPlayed(copy, false) }
+        Unit
+    }
 }
 
 /** What a right click on any file or folder offers: finding it outside the app. */

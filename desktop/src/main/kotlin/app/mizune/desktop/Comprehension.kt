@@ -83,6 +83,8 @@ internal fun rememberComprehension(
     visible: () -> Boolean = { true },
 ): ComprehensionScore? {
     if (known == null || track?.pictures != null) return null
+    // counting a server video's words needs its subtitles from the server, which playback brings
+    if (track == null && video is ServerVideo) return null
     val setup by app.setupStatus.collectAsState()
     if (setup != null) return null
     val installs by app.catalogInstalls.collectAsState()

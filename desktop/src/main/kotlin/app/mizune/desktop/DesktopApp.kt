@@ -10,6 +10,9 @@ import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.JdbcSql
 import app.mizune.dictionary.YomitanImporter
+import app.mizune.servers.ClientInfo
+import app.mizune.servers.MediaServer
+import app.mizune.servers.ServerAccount
 import app.mizune.stats.UsageStats
 import app.mizune.subs.EmbeddedSubtitleCache
 import app.mizune.subs.ImageSubtitles
@@ -32,19 +35,20 @@ class DesktopApp(
     private val cacheDir: File = AppDirs.cache,
     val settings: Settings = Settings(),
     serverSecrets: ServerSecrets = ServerSecrets.system(dataDir),
+    connectServer: (ServerAccount, String, ClientInfo) -> MediaServer = ::mediaServer,
 ) {
     val database = DictionaryDatabase { JdbcSql("jdbc:sqlite:" + File(dataDir, "dictionaries.db").path) }
     val lookup = DictionaryLookup(database)
     internal var dictionaryChanges by mutableStateOf(0)
     internal val comprehensionCache = ComprehensionCache(File(cacheDir, "comprehension"))
     private val subtitleCache = EmbeddedSubtitleCache(File(cacheDir, "subtitles"))
-    val thumbnails = Thumbnails(cacheDir)
+    val thumbnails: Thumbnails = Thumbnails(cacheDir) { servers.server(it) }
     /**
-     * The library folder whose large picture is under the header bar right now, or null: the bar
+     * The library folder, or place on a media server, whose large picture is under the header bar right now, or null: the bar
      * goes clear over it, and the window's own buttons light. Each folder clears only its own, so
      * the one sliding out can't undo the one sliding in.
      */
-    var pictureUnderHeader by mutableStateOf<File?>(null)
+    var pictureUnderHeader by mutableStateOf<Any?>(null)
     val anki = AnkiCards(
         connect = { AnkiConnect(settings.ankiUrl) },
         target = settings::cardTarget,
@@ -57,7 +61,8 @@ class DesktopApp(
     internal val cardPreviewDir = File(cacheDir, "card-preview")
     /** Started by main, so tests never touch the feed. */
     val updater = Updater(cacheDir, dataDir, automatic = { settings.autoUpdate }, logError = ::logError)
-    val servers = MediaServers(settings, serverSecrets, logError = ::logError)
+    val servers = MediaServers(settings, serverSecrets, logError = ::logError, connect = connectServer)
+    internal val serverLibrary = ServerLibrary(servers, ::logError)
     private val usageStats = UsageStats(ANALYTICS_MEASUREMENT_ID, ANALYTICS_API_SECRET)
 
     /**
@@ -187,8 +192,13 @@ class DesktopApp(
     }
 
     /** Sidecar subtitles next to [item], and the text tracks embedded in it in languages they don't cover. */
-    fun loadSubtitles(item: Video): List<SubtitleTrack> {
-        val video = (item as LocalVideo).file
+    fun loadSubtitles(item: Video): List<SubtitleTrack> = when (item) {
+        is LocalVideo -> loadSubtitles(item.file)
+        // the server's tracks come with playback
+        is ServerVideo -> emptyList()
+    }
+
+    private fun loadSubtitles(video: File): List<SubtitleTrack> {
         val languages = listOfNotNull(settings.targetLanguage, settings.peekLanguage)
         val sidecars = sidecarsFor(video).mapNotNull {
             SubtitleFiles.parseSidecar(it.name, SubtitleEncoding.decode(it.readBytes(), it.name, languages))
@@ -213,8 +223,12 @@ class DesktopApp(
      * played (see [app.mizune.subs.PictureLines]) and kept for next time. Scans
      * the file, so call it off the UI thread; the tracks are closed with the session.
      */
-    fun openPictureTracks(item: Video, text: List<SubtitleTrack>): List<SubtitleTrack> {
-        val video = (item as LocalVideo).file
+    fun openPictureTracks(item: Video, text: List<SubtitleTrack>): List<SubtitleTrack> = when (item) {
+        is LocalVideo -> openPictureTracks(item.file, text)
+        is ServerVideo -> emptyList()
+    }
+
+    private fun openPictureTracks(video: File, text: List<SubtitleTrack>): List<SubtitleTrack> {
         if (!SubtitleFiles.isMatroska(video.name)) return emptyList()
         val languages = listOfNotNull(settings.targetLanguage, settings.peekLanguage).filter { code ->
             ImageSubtitles.model(code) != null && text.none { SubtitleFiles.isLanguage(it, code) }
@@ -231,8 +245,10 @@ class DesktopApp(
         }
     }
 
-    internal fun subtitleSources(item: Video) =
-        (item as LocalVideo).file.let { listOf(identity(it)) + sidecarsFor(it).map(::identity) }
+    internal fun subtitleSources(item: Video): List<String> = when (item) {
+        is LocalVideo -> listOf(identity(item.file)) + sidecarsFor(item.file).map(::identity)
+        is ServerVideo -> listOf(item.key)
+    }
 
     private fun sidecarsFor(video: File): List<File> = video.parentFile?.listFiles().orEmpty()
         .filter { SubtitleFiles.isSidecarFor(video.name, it.name) && it.isFile }
