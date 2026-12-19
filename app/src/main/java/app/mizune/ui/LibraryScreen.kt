@@ -36,13 +36,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.rememberTooltipState
-import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -867,26 +860,11 @@ private fun coverIn(context: Context, files: List<LibraryFile>, depth: Int = 3):
 }
 
 /** The badge, which says what its figure means when tapped. The rest of the card still plays the video. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ScoreMark(score: AndroidScore, target: Int, modifier: Modifier) {
     val percent = score.percent
     if (percent == null) return ScoreBadge(null, target, modifier)
-    val state = rememberTooltipState(isPersistent = true)
-    val scope = rememberCoroutineScope()
     Box(modifier) {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above, 4.dp),
-            tooltip = { PlainTooltip { Text(scoreExplanation(percent)) } },
-            state = state,
-            focusable = false,
-            enableUserInput = false,
-        ) {
-            ScoreBadge(percent, target, Modifier.clickable {
-                if (state.isVisible) state.dismiss() else scope.launch {
-                    withTimeoutOrNull(2500) { state.show() }
-                }
-            })
-        }
+        LookupHint(scoreExplanation(percent)) { show -> ScoreBadge(percent, target, Modifier.clickable(onClick = show)) }
     }
 }

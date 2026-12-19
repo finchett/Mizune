@@ -131,16 +131,52 @@ internal fun WordMarks(marks: List<WordMark>, frequency: FrequencyMark?, deckMat
                 enter = fadeIn(tween(MARK_FADE_MS)) + slideInHorizontally(tween(MARK_FADE_MS)) { it / 6 },
                 exit = fadeOut(tween(MARK_FADE_MS)),
             ) {
-                Surface(shape = RoundedCornerShape(6.dp), color = scheme.inverseSurface, shadowElevation = 4.dp) {
-                    Text(
-                        says,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.inverseOnSurface,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                    )
-                }
+                HintBubble(says)
             }
         } }
+    }
+}
+
+@Composable
+private fun HintBubble(text: String) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(6.dp), color = scheme.inverseSurface, shadowElevation = 4.dp) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.inverseOnSurface,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+        )
+    }
+}
+
+/** [text] over [content] as soon as the pointer rests on it, timed and drawn as the word marks' hint is. */
+@Composable
+internal fun QuickHint(text: String, content: @Composable () -> Unit) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    val shown = remember { MutableTransitionState(false) }
+    LaunchedEffect(hovered) {
+        if (hovered) delay(MARK_HINT_DELAY_MS)
+        shown.targetState = hovered
+    }
+    val density = LocalDensity.current
+    val above = remember(density) {
+        val gap = with(density) { 6.dp.roundToPx() }
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
+                IntOffset(
+                    (anchorBounds.center.x - popupContentSize.width / 2)
+                        .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+                    anchorBounds.top - gap - popupContentSize.height,
+                )
+        }
+    }
+    Box(Modifier.hoverable(hover)) {
+        content()
+        if (shown.currentState || shown.targetState) Popup(popupPositionProvider = above) {
+            AnimatedVisibility(shown, enter = fadeIn(tween(MARK_FADE_MS)), exit = fadeOut(tween(MARK_FADE_MS))) { HintBubble(text) }
+        }
     }
 }
 

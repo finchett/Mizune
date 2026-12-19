@@ -552,9 +552,7 @@ private fun LargePicture(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.62f)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.66f)))),
         )
-        rememberComprehension(app, LocalKnownWords.current, item.video)?.let {
-            Box(Modifier.align(Alignment.TopEnd).padding(top = HeaderHeight + 32.dp, end = 32.dp)) { ScoreMark(it, app.settings.comprehensionTarget) }
-        }
+        val score = rememberComprehension(app, LocalKnownWords.current, item.video)
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 32.dp, end = 32.dp, bottom = 32.dp),
             verticalAlignment = Alignment.Bottom,
@@ -572,13 +570,14 @@ private fun LargePicture(
                 if (item.detail != null) {
                     Text(item.detail, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.88f), maxLines = 1)
                 }
-                if (item.left != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (app.settings.showProgress && app.settings.videoProgress) {
+                if (item.left != null || score != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (item.left != null && app.settings.showProgress && app.settings.videoProgress) {
                         Box(Modifier.width(200.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.3f))) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth(item.progress.coerceIn(0f, 1f)).background(Color.White))
                         }
                     }
-                    Text(item.left, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f))
+                    item.left?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f)) }
+                    score?.let { ScoreMark(it, app.settings.comprehensionTarget) }
                 }
             }
             Row(
@@ -825,5 +824,5 @@ internal val ComprehensionScore.label: String get() = "$percent% known"
 internal fun ScoreMark(score: ComprehensionScore, target: Int) {
     val percent = score.percent
     if (percent == null) ScoreBadge(null, target)
-    else Hint(scoreExplanation(percent), null) { ScoreBadge(percent, target) }
+    else QuickHint(scoreExplanation(percent)) { ScoreBadge(percent, target) }
 }

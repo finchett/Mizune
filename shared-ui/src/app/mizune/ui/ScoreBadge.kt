@@ -29,8 +29,8 @@ val comprehensionTargets = listOf(60, 70, 80, 90, 95)
 enum class ScoreBand(val color: Color) {
     Easier(Color(0xFF2F6FA8)),
     Near(Color(0xFF2F7D5F)),
-    Harder(Color(0xFF9A6410)),
-    MuchHarder(Color(0xFFA8433A));
+    Harder(Color(0xFF66625E)),
+    MuchHarder(Color(0xFF3F3D3B));
 
     companion object {
         fun of(percent: Int, target: Int): ScoreBand = when (percent - target) {

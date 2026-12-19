@@ -40,8 +40,8 @@
   successful word list locally. Videos on screen are scored
   first, then the rest of the open folder, each showing an empty badge until its figure is
   ready. The badge's colour compares the figure with your target, which starts at 90%:
-  green within 3 points, blue above that, amber up to 13 points below, and red further
-  below. Point at the badge on desktop, or tap it on Android, to see what it counts.
+  green within 3 points, blue above that, grey up to 13 points below, and darker grey
+  further below. Point at the badge on desktop, or tap it on Android, to see what it counts.
   On desktop, choose **Refresh** beside **Decks to check** to read the list again.
 - When a video opens, Mizune reads the field mapped to Word for each note type. For note
   types without a saved mapping, Mizune recognises fields such as Word and Expression.
