@@ -99,7 +99,7 @@ private class FakePlayingJellyfin : AutoCloseable {
     private fun playbackInfo(): JSONObject {
         fun track(index: Int, language: String, codec: String) = JSONObject()
             .put("Type", "Subtitle").put("Index", index).put("Language", language).put("Codec", codec)
-            .put("IsTextSubtitleStream", codec != "PGSSUB" && codec != "DVDSUB")
+            .put("IsTextSubtitleStream", codec != "PGSSUB" && codec != "DVDSUB" && codec != "XSUB")
         val tracks = pictureTrack?.let { listOf(track(2, "jpn", it)) } ?: listOf(track(2, "jpn", "srt"), track(3, "eng", "ass"))
         val source = JSONObject().put("Id", "source").put("Container", "mkv").put("ETag", "v1")
             .put("RunTimeTicks", 60 * TICKS).put("MediaStreams", JSONArray(tracks))
@@ -352,10 +352,10 @@ class ServerPlaybackTest {
 
     @Test
     fun otherPictureSubtitlesAreSaidToBeUnreadable() {
-        fake.pictureTrack = "DVDSUB"
+        fake.pictureTrack = "XSUB"
         val playback = app.serverPlayback(episode)
         assertEquals(
-            "Mizune can only read picture subtitles that are PGS tracks inside the video.",
+            "Mizune can only read picture subtitles that are PGS, VobSub or DVB tracks inside the video.",
             app.pictureSubtitleNote(playback, emptyList()),
         )
         assertEquals(emptyList<Any>(), app.openPictureTracks(episode, emptyList(), playback))

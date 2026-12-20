@@ -21,10 +21,12 @@ sealed class CuedTrack {
     object Unreadable : CuedTrack()
 }
 
-/** A PGS track's lines and where its pictures are in the file, read without the pictures. */
+/** A picture track's lines and where its pictures are in the file, read without the pictures. */
 class PictureIndex internal constructor(
     val name: String,
     val language: String?,
+    private val codec: PictureCodec,
+    private val setup: ByteArray?,
     private val compression: Long?,
     private val settings: ByteArray?,
     private val blocks: List<Entry>,
@@ -43,7 +45,7 @@ class PictureIndex internal constructor(
                     ?: throw IOException("Unreadable picture block")
             }
         },
-        PgsDecoder,
+        codec.decoder(setup),
         onDemand = true,
         timing = lines,
     )
@@ -51,6 +53,8 @@ class PictureIndex internal constructor(
     internal fun toJson(): JSONObject = JSONObject()
         .put("name", name)
         .put("language", language ?: JSONObject.NULL)
+        .put("codec", codec.name)
+        .put("setup", setup?.let { Base64.getEncoder().encodeToString(it) } ?: JSONObject.NULL)
         .put("compression", compression ?: JSONObject.NULL)
         .put("settings", settings?.let { Base64.getEncoder().encodeToString(it) } ?: JSONObject.NULL)
         .put("blocks", JSONArray().also { array ->
@@ -69,6 +73,8 @@ class PictureIndex internal constructor(
             return PictureIndex(
                 name = json.getString("name"),
                 language = if (json.isNull("language")) null else json.getString("language"),
+                codec = PictureCodec.valueOf(json.getString("codec")),
+                setup = if (json.isNull("setup")) null else Base64.getDecoder().decode(json.getString("setup")),
                 compression = if (json.isNull("compression")) null else json.getLong("compression"),
                 settings = if (json.isNull("settings")) null else Base64.getDecoder().decode(json.getString("settings")),
                 blocks = List(blocks.length()) { i ->

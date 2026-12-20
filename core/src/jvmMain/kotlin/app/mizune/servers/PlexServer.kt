@@ -327,7 +327,7 @@ class PlexServer(
             title = stream.string("title") ?: stream.string("displayTitle"),
             codec = codec,
             external = key != null,
-            picture = codec.lowercase().let { it in PICTURE_CODECS || it.startsWith("dvb_sub") },
+            picture = isPictureCodec(codec),
             default = stream.optBoolean("default"),
             path = key?.let(::ownPath),
         )
@@ -350,6 +350,5 @@ class PlexServer(
         const val PAGE = 200
         const val SUBTITLE_STREAM = 3
         const val LIBRARY = "com.plexapp.plugins.library"
-        val PICTURE_CODECS = setOf("pgs", "pgssub", "hdmv_pgs_subtitle", "vobsub", "dvd_subtitle", "dvdsub", "dvb", "dvbsub", "xsub")
     }
 }

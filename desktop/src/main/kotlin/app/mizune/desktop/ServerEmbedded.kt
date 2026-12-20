@@ -52,5 +52,3 @@ internal val Playback.isMp4: Boolean
  */
 internal fun Playback.wanted(track: RemoteSubtitle) =
     WantedTrack(track.index - subtitles.count { it.external && it.index < track.index }, track.codec, track.language)
-
-internal val PGS_CODECS = setOf("pgs", "pgssub", "hdmv_pgs_subtitle")

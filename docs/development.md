@@ -116,7 +116,7 @@ adb shell run-as app.mizune cat files/last_crash.txt
 ```
 core/       Kotlin Multiplatform, shared by every platform. commonMain also builds for
             JavaScript, for the browser extension; jvmMain is what only the apps use
-  subs/        SRT/ASS parsers, Matroska and MP4 extractors, embedded-track cache, PGS decoding
+  subs/        SRT/ASS parsers, Matroska and MP4 extractors, embedded-track cache, picture-subtitle decoding
                and line-by-line OCR (the engine is each platform's)
   media/       audio tracks as mpv lists them
   dictionary/  Yomitan importer, SQLite store (behind Sql), deinflector, lookup, catalogue

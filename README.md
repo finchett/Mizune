@@ -68,7 +68,8 @@ Choose the folder your shows are in. Each folder becomes a series, episodes sort
 Mizune remembers where you stopped and offers the next episode.
 
 Subtitles can be files next to the video or tracks inside it: SRT, ASS and WebVTT, plus picture
-subtitles (PGS), which are read with OCR (Tesseract on a computer, Google's ML Kit on Android).
+subtitles (PGS, VobSub and DVB) inside MKV videos, which are read with OCR (Tesseract on a
+computer, Google's ML Kit on Android).
 
 On desktop, Mizune can also play from a [Jellyfin](https://jellyfin.org/) or
 [Plex](https://www.plex.tv/) server, with the same lookups and Anki cards, using the server's
@@ -208,8 +209,8 @@ The app shows these once, on first run.
 - Subtitle files next to a video aren't found when the video is opened from another app.
 - Text subtitles inside a video on a Plex server can only be read from MKV and MP4 files.
   Picture subtitles inside a video on either server can only be read from MKV files. An MKV file's
-  index has to list the subtitles, which files made by mkvmerge or FFmpeg normally do. VobSub and
-  DVB picture subtitles, and picture subtitles in separate files, aren't read from a media server.
+  index has to list the subtitles, which files made by mkvmerge or FFmpeg normally do.
+- Picture subtitles in separate files, such as a VobSub `.idx` and `.sub` pair, aren't read.
 - Media servers send Mizune the original file without transcoding it, so your connection has to be
   fast enough for that file. Seek bar previews are off for these videos.
 - Plex asks for Plex Pass or Remote Watch Pass to play from a server away from your network.

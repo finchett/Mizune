@@ -292,7 +292,7 @@ class JellyfinServer(
         val picture = if (stream.has("IsTextSubtitleStream")) {
             !stream.optBoolean("IsTextSubtitleStream")
         } else {
-            codec.lowercase() in PICTURE_CODECS
+            isPictureCodec(codec)
         }
         return RemoteSubtitle(
             index = stream.optInt("Index"),
@@ -323,6 +323,5 @@ class JellyfinServer(
         const val PAGE = 200
         val NOT_VIDEO = setOf("music", "books", "photos", "livetv", "playlists", "boxsets", "trailers")
         val TEXT_FORMATS = setOf("srt", "ass", "ssa", "vtt")
-        val PICTURE_CODECS = setOf("pgs", "pgssub", "dvdsub", "vobsub", "dvbsub", "dvb_subtitle", "hdmv_pgs_subtitle", "dvd_subtitle", "xsub")
     }
 }

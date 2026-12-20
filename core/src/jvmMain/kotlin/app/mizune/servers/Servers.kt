@@ -129,6 +129,12 @@ data class RemoteSubtitle(
     val path: String? = null,
 )
 
+private val PICTURE_CODECS =
+    setOf("pgs", "pgssub", "hdmv_pgs_subtitle", "vobsub", "dvdsub", "dvd_subtitle", "dvb", "dvbsub", "dvb_subtitle", "xsub")
+
+/** Whether a server's name for a subtitle codec is that of a picture track. */
+internal fun isPictureCodec(codec: String) = codec.lowercase().let { it in PICTURE_CODECS || it.startsWith("dvb_sub") }
+
 /** A subtitle track's text, with a file name to hand to `SubtitleFiles.parseSidecar`. */
 data class SubtitleText(val fileName: String, val text: String)
 

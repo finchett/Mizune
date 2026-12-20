@@ -313,11 +313,11 @@ class DesktopApp(
             val language = SubtitleFiles.codeForTag(track.language)
             track.picture && language != null && language in languages && text.none { SubtitleFiles.isLanguage(it, language) }
         }
-        val pgs = pictures.filter { !it.external && it.codec.lowercase() in PGS_CODECS }
+        val readable = pictures.filter { !it.external && ImageSubtitles.reads(it.codec) }
         return when {
             pictures.isEmpty() -> null
-            pgs.isEmpty() -> "Mizune can only read picture subtitles that are PGS tracks inside the video."
-            pgs.none { ImageSubtitles.model(SubtitleFiles.codeForTag(it.language)!!) != null } ->
+            readable.isEmpty() -> "Mizune can only read picture subtitles that are PGS, VobSub or DVB tracks inside the video."
+            readable.none { ImageSubtitles.model(SubtitleFiles.codeForTag(it.language)!!) != null } ->
                 "Mizune can only read picture subtitles in English and Japanese."
             else -> null
         }
@@ -343,7 +343,7 @@ class DesktopApp(
     }
 
     /**
-     * [item]'s image (PGS) subtitles in the target and peek languages, when no text track in
+     * [item]'s image (PGS, VobSub and DVB) subtitles in the target and peek languages, when no text track in
      * [text] covers them: ready at once with their timing, their text read by OCR as they're
      * played (see [app.mizune.subs.PictureLines]) and kept for next time. Scans
      * the file, so call it off the UI thread; the tracks are closed with the session. A media
@@ -382,7 +382,7 @@ class DesktopApp(
     ): List<SubtitleTrack> {
         val languages = pictureLanguages(text)
         val inside = playback.subtitles.filter {
-            it.picture && !it.external && it.codec.lowercase() in PGS_CODECS && SubtitleFiles.codeForTag(it.language) in languages
+            it.picture && !it.external && ImageSubtitles.reads(it.codec) && SubtitleFiles.codeForTag(it.language) in languages
         }
         if (inside.isEmpty()) return emptyList()
         if (!playback.isMatroska) {

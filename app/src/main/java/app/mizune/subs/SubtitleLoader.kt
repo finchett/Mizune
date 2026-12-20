@@ -37,7 +37,7 @@ class SubtitleLoader(private val context: Context) {
     }
 
     /**
-     * [video]'s image (PGS) subtitles in [languages] (the target and peek language), when no text
+     * [video]'s image (PGS, VobSub and DVB) subtitles in [languages] (the target and peek language), when no text
      * track in [text] covers them: ready at once with their timing, their text read by OCR as
      * they're played (see [PictureLines]) and kept for next time. Scans the file, so call it off
      * the main thread; [PictureLines.close] them when the player goes.

@@ -129,15 +129,20 @@ Other note types are matched by their field names.
   windows-1256, Shift_JIS, GBK, Big5, windows-1251 and others) is recognised. The file's language
   tag and the languages in settings narrow the guess, and the reading that gives that script's
   commonest letters wins.
-- Picture subtitles (Blu-ray PGS) are read with
+- Picture subtitles (Blu-ray PGS, DVD VobSub and broadcast DVB) inside an MKV file are decoded
+  in the app and read with
   [Tesseract](https://github.com/tesseract-ocr/tesseract) on the desktop, with English and
   Japanese models bundled, and with Google's
   [ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2) on Android, whose
   bundled Japanese model reads English too. Only tracks in the study or peek language that no
   text track covers are read. Their timing comes from the file, so they can be used a second
   after the video opens. Each line's text is read a few lines ahead of playback and, for a file
-  on this computer or phone, the rest in the background, at about 50 ms a line on an M-series Mac and 20–50 ms on a recent Android
-  phone. The text is kept, so a second viewing needs no OCR.
+  on this computer or phone, the rest in the background, at about 50 ms a line on an M-series Mac
+  and 20–50 ms on a recent Android phone. The text is kept, so a second viewing needs no OCR.
+  - The DVB decoder follows ETSI EN 300 743. It reads bitmap objects, not the character-coded or
+    progressively coded kinds.
+  - A VobSub track's colours come from the palette in the track's header. VobSub kept as separate
+    `.idx` and `.sub` files isn't read.
 - Tracks, audio included, are picked by the languages in settings. A track chosen for one video
   (the cog in the player) overrides that for that video. A track's language tag is checked
   against its text: each line counts towards a language by its script, so a Japanese track
@@ -198,8 +203,9 @@ asked for is hung up on without being read, so a server that ignores ranges neve
 whole video. A track that the index doesn't list is left unread, because finding its blocks would
 mean reading the whole file.
 
-PGS tracks are read the same way, for both Plex and Jellyfin. Their timing needs only the first
-2 KB of each block. A line's picture is fetched when the line is about to be shown, so unlike a
+Picture tracks are read the same way, for both Plex and Jellyfin. The timing of a PGS or DVB
+track needs only the first 2 KB of each block, and a VobSub track's needs only each block's time
+and duration. A line's picture is fetched when the line is about to be shown, so unlike a
 local file's, the rest of the track isn't read in the background, and lines not yet reached are
 blank in the transcript. The timing and the text already read are kept, so those lines need
 nothing from the server next time.

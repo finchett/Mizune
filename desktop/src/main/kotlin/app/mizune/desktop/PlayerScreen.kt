@@ -215,7 +215,7 @@ internal fun PlayerScreen(
     var subtitleStatus by remember { mutableStateOf<String?>("Reading subtitles…") }
     // the text tracks, read or not; picture tracks come in later
     var subtitlesRead by remember { mutableStateOf(false) }
-    // shown in the panel header when a video's picture (PGS) subtitles couldn't be opened
+    // shown in the panel header when a video's picture subtitles couldn't be opened
     var readingNote by remember { mutableStateOf<String?>(null) }
     val opening by session.opening.collectAsState()
     val refusal = (opening as? Opening.Failed)?.message

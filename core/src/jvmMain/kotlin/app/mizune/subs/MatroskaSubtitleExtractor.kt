@@ -7,7 +7,7 @@ import java.util.zip.Inflater
 
 /**
  * Reads the text subtitle tracks (SRT, ASS/SSA, WebVTT) out of a Matroska/WebM file, and with
- * [extractAll] the image (PGS) tracks too, for OCR.
+ * [extractAll] the image (PGS, VobSub and DVB) tracks too, for OCR.
  *
  * Only element headers are read while walking clusters; audio and video frames are skipped
  * by seeking, so a full episode is scanned without reading most of the file.
@@ -28,12 +28,17 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
         var name: String? = null,
         var compressionAlgo: Long? = null,
         var compressionSettings: ByteArray? = null,
+        /** CodecPrivate: what the codec's decoder needs before any block. */
+        var setup: ByteArray? = null,
     ) {
         val isTextSubtitle: Boolean
             get() = type == 17L && codecId in TEXT_CODECS
 
+        val pictures: PictureCodec?
+            get() = if (type == 17L) PictureCodec.ofMatroska(codecId) else null
+
         val isImageSubtitle: Boolean
-            get() = type == 17L && codecId == PGS_CODEC
+            get() = pictures != null
 
         val displayLanguage: String
             get() = languageBcp47 ?: language
@@ -50,7 +55,7 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
     /** The text subtitle tracks. */
     fun extract(): List<SubtitleTrack> = scan(images = false).first
 
-    /** The text subtitle tracks and the image (PGS) ones, in one pass over the file. */
+    /** The text subtitle tracks and the image ones, in one pass over the file. */
     fun extractAll(): Pair<List<SubtitleTrack>, List<ImageSubtitleTrack>> = scan(images = true)
 
     private fun scan(images: Boolean): Pair<List<SubtitleTrack>, List<ImageSubtitleTrack>> {
@@ -86,6 +91,9 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
                     name = track.name ?: "Track ${track.number}",
                     language = track.displayLanguage,
                     blocks = pictureBlocks[track.number].orEmpty().sortedBy { it.start },
+                    decoder = track.pictures!!.decoder(track.setup),
+                    onDemand = false,
+                    timing = null,
                 )
             }
         return text to image
@@ -145,6 +153,7 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
                 ID_TRACK_NUMBER -> track.number = reader.readUInt(size)
                 ID_TRACK_TYPE -> track.type = reader.readUInt(size)
                 ID_CODEC_ID -> track.codecId = reader.readString(size)
+                ID_CODEC_PRIVATE -> track.setup = reader.readBytes(size)
                 ID_LANGUAGE -> track.language = reader.readString(size)
                 ID_LANGUAGE_BCP47 -> track.languageBcp47 = reader.readString(size)
                 ID_NAME -> track.name = reader.readString(size)
@@ -313,8 +322,7 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
             "srt", "subrip" -> setOf("S_TEXT/UTF8")
             "ass", "ssa" -> setOf("S_TEXT/ASS", "S_TEXT/SSA")
             "vtt", "webvtt" -> setOf("S_TEXT/WEBVTT")
-            "pgs", "pgssub", "hdmv_pgs_subtitle" -> setOf(PGS_CODEC)
-            else -> return false
+            else -> setOf(PictureCodec.ofServer(want.codec)?.matroskaId ?: return false)
         }
         if (track.type != 17L || track.codecId !in codecs) return false
         val given = SubtitleFiles.codeForTag(want.language) ?: return true
@@ -471,7 +479,7 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
         return located
     }
 
-    private fun headLength(point: CuePoint) = if (tracks[point.track]?.isImageSubtitle == true) PICTURE_HEAD else TEXT_GUESS
+    private fun headLength(point: CuePoint) = tracks[point.track]?.pictures?.headLength ?: TEXT_GUESS
 
     /** Where the cluster at [position] has its data, and where that ends (-1 if it doesn't say). */
     private fun clusterData(position: Long): Pair<Long, Long>? {
@@ -568,7 +576,7 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
     /** A picture block's timing, the start of its data and where all of it is. */
     private fun readPictureHeads(located: Map<CuePoint, Located>): Map<Long, List<PictureIndex.Entry>> {
         // (with room for the block's own header before its data)
-        source.prefetch(located.values.map { it.start until minOf(it.end, it.content + PICTURE_HEAD + BLOCK_HEADER) })
+        source.prefetch(located.map { (point, it) -> it.start until minOf(it.end, it.content + headLength(point) + BLOCK_HEADER) })
         val entries = HashMap<Long, MutableList<PictureIndex.Entry>>()
         val scale = timestampScale / 1_000_000_000.0
         for ((point, block) in located) {
@@ -580,7 +588,7 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
             if (laced) continue
             val data = reader.position
             val length = (block.content + block.contentSize - data).toInt()
-            val head = decode(track, reader.readBytes(minOf(length, PICTURE_HEAD).toLong())) ?: continue
+            val head = decode(track, reader.readBytes(minOf(length, headLength(point)).toLong())) ?: continue
             // the duration after the Block is fetched only when the index gave none
             var duration = point.duration
             if (duration == null && block.group) {
@@ -600,12 +608,15 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
 
     private fun pictureIndex(track: TrackInfo, entries: List<PictureIndex.Entry>): PictureIndex {
         val sorted = entries.sortedBy { it.start }
-        val lines = PgsDecoder.lines(
-            sorted.map { PictureBlock(it.start, it.end, it.head!!, partial = it.head.size >= PICTURE_HEAD) },
+        val codec = track.pictures!!
+        val lines = codec.decoder(track.setup).lines(
+            sorted.map { PictureBlock(it.start, it.end, it.head!!, partial = it.length > codec.headLength) },
         )
         return PictureIndex(
             name = track.name ?: "Track ${track.number}",
             language = track.displayLanguage,
+            codec = codec,
+            setup = track.setup,
             compression = track.compressionAlgo,
             settings = track.compressionSettings,
             // the starts have done their work
@@ -700,12 +711,9 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
 
     companion object {
         private val TEXT_CODECS = setOf("S_TEXT/UTF8", "S_TEXT/ASS", "S_TEXT/SSA", "S_TEXT/WEBVTT")
-        private const val PGS_CODEC = "S_HDMV/PGS"
 
         /** How much of a text block is fetched before its length is known; most are shorter. */
         private const val TEXT_GUESS = 96
-        /** How much of a PGS block its timing needs: its composition, palette and the object's size. */
-        internal const val PICTURE_HEAD = 2048
         private const val MAX_BLOCK = 8L shl 20
         /** The most a block's track number, time and flags take. */
         private const val BLOCK_HEADER = 11
@@ -732,6 +740,7 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
         private const val ID_TRACK_NUMBER = 0xD7L
         private const val ID_TRACK_TYPE = 0x83L
         private const val ID_CODEC_ID = 0x86L
+        private const val ID_CODEC_PRIVATE = 0x63A2L
         private const val ID_LANGUAGE = 0x22B59CL
         private const val ID_LANGUAGE_BCP47 = 0x22B59DL
         private const val ID_NAME = 0x536EL

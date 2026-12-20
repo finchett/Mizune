@@ -31,7 +31,7 @@ class PictureBlock private constructor(
 }
 
 /**
- * An image subtitle track (Blu-ray PGS): its lines' timing is known at once, their text only by OCR.
+ * An image subtitle track (PGS, VobSub or DVB): its lines' timing is known at once, their text only by OCR.
  * The [decoder] is the one for the kind of pictures its blocks hold.
  * An [onDemand] track's blocks are fetched from somewhere as they're needed, so only the lines near
  * the one being watched are read.
@@ -230,6 +230,9 @@ actual class PictureLines(
 object ImageSubtitles {
     /** Languages OCR models are bundled for, as Tesseract names them (on Android, ML Kit reads both with one model). */
     private val MODELS = mapOf("en" to "eng", "ja" to "jpn")
+
+    /** Whether a media server's picture track in [codec] is of a kind that can be read. */
+    fun reads(codec: String): Boolean = PictureCodec.ofServer(codec) != null
 
     /** The OCR model for a language code ("ja" -> "jpn"), or null if none is bundled. */
     fun model(code: String): String? = MODELS[code]

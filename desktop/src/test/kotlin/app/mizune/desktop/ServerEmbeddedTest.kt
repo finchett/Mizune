@@ -184,6 +184,38 @@ class ServerEmbeddedTest {
         assertSays("今日は勉強")
     }
 
+    /** `vobsub-dvb.mkv` is core's `ffmpeg-vobsub-dvb.mkv` (see its DiscPicturesTest). */
+    @Test(timeout = 60_000)
+    fun vobSubAndDvbAreTimedThroughTheIndexAndFetchedALineAtATime() {
+        fake.file = "/vobsub-dvb.mkv"
+        for ((stream, codec) in listOf(1 to "dvd_subtitle", 3 to "dvb_subtitle")) {
+            fake.streams = listOf(Triple(stream, codec, "eng"))
+            fake.partVersion = codec
+            val playback = app.serverPlayback(film)
+            fake.requests.clear()
+            val problems = mutableListOf<SubtitleProblem>()
+            val track = app.openPictureTracks(film, emptyList(), playback) { problems += it }.single()
+            assertEquals(emptyList<SubtitleProblem>(), problems)
+            assertEquals(null, app.pictureSubtitleNote(playback, emptyList()))
+            assertEquals(listOf(0.0, 3.0), track.cues.map { it.start })
+            val timing = fake.reads.size
+            assertTrue("$codec: $timing requests", timing in 1..10)
+            app.openPictureTracks(film, emptyList(), playback).single().pictures!!.close()
+            assertEquals(timing, fake.reads.size)
+
+            val lines = track.pictures!!
+            if (runCatching { TesseractLib.INSTANCE }.isSuccess) {
+                lines.start()
+                lines.want(1, ahead = 0)
+                val until = System.currentTimeMillis() + 20_000
+                while (lines.readCount < 1 && System.currentTimeMillis() < until) Thread.sleep(20)
+                assertEquals("Today we study outside", track.cues[1].text)
+                assertEquals("a request a line", timing + 1, fake.reads.size)
+            }
+            lines.close()
+        }
+    }
+
     private fun message(problem: SubtitleProblem) = problem.message("Living room")
 
     private fun problems(): List<SubtitleProblem> {
@@ -251,6 +283,19 @@ class ServerEmbeddedTest {
         fake.streams = listOf(Triple(1, "ass", "jpn"))
         assertEquals(listOf(SubtitleProblem.Unreadable), problems())
         assertTrue(message(SubtitleProblem.Unreadable).endsWith("."))
+    }
+
+    @Test
+    fun pictureSubtitlesInAnMp4AreSaidToNeedMkv() {
+        fake.container = "mp4"
+        fake.streams = listOf(Triple(1, "dvd_subtitle", "jpn"))
+        val problems = mutableListOf<SubtitleProblem>()
+        assertTrue(app.openPictureTracks(film, emptyList(), app.serverPlayback(film)) { problems += it }.isEmpty())
+        assertEquals(
+            listOf("Mizune can only read picture subtitles inside a video on Living room when the video is an MKV file."),
+            problems.map(::message),
+        )
+        assertTrue(fake.reads.isEmpty())
     }
 
     @Test(timeout = 60_000)
