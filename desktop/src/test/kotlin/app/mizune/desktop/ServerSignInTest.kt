@@ -15,10 +15,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.mizune.servers.DiscoveredServer
+import app.mizune.servers.MemoryServerSecrets
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerKind
 import app.mizune.servers.ServerStatus
 import app.mizune.ui.AppTheme
+import app.mizune.ui.CheckServers
+import app.mizune.ui.MediaServers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -45,7 +48,7 @@ class ServerSignInTest {
     private val plex = FakePlexTv()
     private val opened = CopyOnWriteArrayList<String>()
     private val servers = MediaServers(
-        settings, secrets,
+        settings, secrets, APP_VERSION, { "Test computer" },
         plexTv = plex.url,
         discover = { listOf(DiscoveredServer("server-1", "Home server", jellyfin.url)) },
         openPage = { opened += it },

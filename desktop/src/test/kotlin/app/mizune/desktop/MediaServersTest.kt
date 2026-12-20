@@ -1,8 +1,11 @@
 package app.mizune.desktop
 
+import app.mizune.servers.MemoryServerSecrets
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerKind
+import app.mizune.servers.ServerSecrets
 import app.mizune.servers.ServerStatus
+import app.mizune.ui.MediaServers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,7 +24,7 @@ class MediaServersTest {
     }
     private val secrets = MemoryServerSecrets()
     private val jellyfin = FakeJellyfin()
-    private val servers = MediaServers(settings, secrets, discover = { emptyList() }, openPage = {})
+    private val servers = MediaServers(settings, secrets, APP_VERSION, { "Test computer" }, discover = { emptyList() }, openPage = {})
 
     @After
     fun tidy() {
@@ -88,7 +91,7 @@ class MediaServersTest {
         assertEquals(ServerStatus.SignedOut, servers.status(account()))
         assertEquals(listOf(account()), servers.accounts)
         // as at a later launch, with only what was kept
-        val later = MediaServers(settings, secrets, discover = { emptyList() }, openPage = {})
+        val later = MediaServers(settings, secrets, APP_VERSION, { "Test computer" }, discover = { emptyList() }, openPage = {})
         later.check()
         assertTrue(later.hasNoToken(account()))
         servers.add(account(), "another")
@@ -110,7 +113,7 @@ class MediaServersTest {
         val failing = object : ServerSecrets by MemoryServerSecrets() {
             override fun write(accountId: String, token: String) = throw java.io.IOException("locked")
         }
-        val servers = MediaServers(settings, failing)
+        val servers = MediaServers(settings, failing, APP_VERSION, { "Test computer" }, openPage = {})
         runCatching { servers.add(account(), "token") }
         assertEquals(emptyList<ServerAccount>(), servers.accounts)
     }

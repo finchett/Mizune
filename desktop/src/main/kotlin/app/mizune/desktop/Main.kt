@@ -48,7 +48,10 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.mizune.desktop.mpv.MpvPlayer
+import app.mizune.servers.ServerPlace
 import app.mizune.subs.SubtitleEncoding
+import app.mizune.ui.CheckServers
+import app.mizune.ui.LoadServerHomes
 import app.mizune.ui.Motion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -432,7 +435,7 @@ private fun Browse(
     var library by remember { mutableStateOf(screen as? Screen.Library ?: Screen.Library(null)) }
     (screen as? Screen.Library)?.let { library = it }
     CheckServers(app.servers)
-    LoadServerHomes(app)
+    LoadServerHomes(app.servers, app.serverLibrary)
 
     Crossfade(targetState = screen is Screen.Settings, animationSpec = fade, label = "settings") { settings ->
         if (settings) {
@@ -454,7 +457,7 @@ private fun Browse(
                         onOpenFolder = { navigate(Screen.Library(it)) },
                         onOpenSettings = { navigate(Screen.Settings(library)) },
                         place = library.place,
-                        onOpenPlace = { navigate(Screen.Library(it?.localShow, it)) },
+                        onOpenPlace = { navigate(Screen.Library(it?.localShow?.let(::File), it)) },
                         onRestartToUpdate = onRestartToUpdate,
                         onOpenServerSettings = {
                             pane = SettingsPane.General
@@ -478,7 +481,7 @@ private fun Browse(
                             },
                             place = s.place,
                             // one of the server's places with a local folder is shown from that folder
-                            onOpenPlace = { navigate(Screen.Library(it?.localShow, it)) },
+                            onOpenPlace = { navigate(Screen.Library(it?.localShow?.let(::File), it)) },
                         )
                     }
                 },

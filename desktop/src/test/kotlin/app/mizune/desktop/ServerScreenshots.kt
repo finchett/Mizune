@@ -29,8 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerKind
+import app.mizune.servers.ServerPlace
 import app.mizune.servers.ServerStatus
 import app.mizune.ui.AppTheme
+import app.mizune.ui.LoadServerHomes
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -99,12 +101,12 @@ class ServerScreenshots {
                     place = null
                 }
                 val openPlace = { to: ServerPlace? ->
-                    folder = to?.localShow
+                    folder = to?.localShow?.let(::File)
                     place = to
                 }
                 CompositionLocalProvider(LocalDensity provides Density(scale), LocalTrafficLights provides !drawsFrame) {
                     DesktopTheme(AppTheme.Jade) {
-                        LoadServerHomes(app)
+                        LoadServerHomes(app.servers, app.serverLibrary)
                         Box(Modifier.fillMaxSize()) {
                             Chrome(
                                 hairline = false,

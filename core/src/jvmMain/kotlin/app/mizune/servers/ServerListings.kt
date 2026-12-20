@@ -1,22 +1,22 @@
-package app.mizune.desktop
+package app.mizune.servers
 
-import app.mizune.servers.ItemType
-import app.mizune.servers.ServerAccount
-import app.mizune.servers.ServerItem
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
+/** A server's top level: what its libraries hold, and its own continue watching list. */
+class ServerHome(val items: List<ServerItem>, val resume: List<ServerItem>)
+
 /**
  * What each account's server last listed, kept in [dir] so that its cards are there at the next
  * start even if the server can't be reached. A file holds only what [ServerItem] carries: no
  * addresses and no tokens.
  */
-internal class ServerListings(private val dir: File) {
+class ServerListings(private val dir: File) {
     class Kept(
-        val home: ServerLibrary.Home?,
+        val home: ServerHome?,
         /** What's inside each place that was listed, by its id. */
         val children: Map<String, List<ServerItem>>,
         /** Items asked for by themselves, by their ids. */
@@ -28,14 +28,15 @@ internal class ServerListings(private val dir: File) {
         val json = JSONObject(fileOf(account.id).readText())
         if (json.getString("server") != account.serverId || json.getString("user") != account.userId) return null
         val home = json.optJSONObject("home")?.let {
-            ServerLibrary.Home(list(it.getJSONArray("items")), list(it.getJSONArray("resume")))
+            ServerHome(list(it.getJSONArray("items")), list(it.getJSONArray("resume")))
         }
         val children = json.getJSONObject("children")
         val items = json.getJSONObject("items")
         Kept(
             home,
-            children.keySet().associateWith { list(children.getJSONArray(it)) },
-            items.keySet().associateWith { item(items.getJSONObject(it)) },
+            // keys(), as Android's JSONObject has no keySet()
+            children.keys().asSequence().associateWith { list(children.getJSONArray(it)) },
+            items.keys().asSequence().associateWith { item(items.getJSONObject(it)) },
         )
     }.getOrNull()
 
@@ -105,7 +106,7 @@ internal class ServerListings(private val dir: File) {
             played = json.getBoolean("played"),
             imageTag = string("imageTag"),
             year = int("year"),
-            providerIds = json.optJSONObject("providerIds")?.let { ids -> ids.keySet().associateWith(ids::getString) }.orEmpty(),
+            providerIds = json.optJSONObject("providerIds")?.let { ids -> ids.keys().asSequence().associateWith(ids::getString) }.orEmpty(),
             holds = string("holds")?.let(ItemType::valueOf),
         )
     }

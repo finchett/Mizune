@@ -4,14 +4,15 @@ import app.mizune.desktop.mpv.MpvPlayer
 import app.mizune.library.RecentVideos
 import app.mizune.library.Sitting
 import app.mizune.media.AudioTrack
-import app.mizune.servers.Playback
+import app.mizune.servers.Opening
+import app.mizune.servers.ServerStream
 import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.SubtitleTrack
+import app.mizune.ui.ProgressReports
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,17 +23,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
-
-/** How far opening a video has got: a media server is asked for its own before it can load. */
-sealed interface Opening {
-    data object Waiting : Opening
-
-    /** Loading from [source]; [playback] is what a media server said of it. */
-    class Ready(val source: String, val playback: Playback? = null) : Opening
-
-    /** It can't be played, for the reason in [message]. */
-    class Failed(val message: String) : Opening
-}
 
 /**
  * Playback state and line-by-line navigation for one video. Mirrors the Android PlayerSession.
@@ -58,8 +48,8 @@ class PlayerSession internal constructor(
     /** Held while loading and closing, so nothing is loaded once it's closed. */
     private val loading = Any()
     private var closed = false
-    /** Asked for after a seek or a pause, to tell a media server where playback is. */
-    private val progressDue = Channel<Unit>(Channel.CONFLATED)
+    /** What the media server is told while its video plays. */
+    private val reports = stream?.let(::ProgressReports)
 
     val position: StateFlow<Double> get() = player.position
     val duration: StateFlow<Double> get() = player.duration
@@ -174,28 +164,13 @@ class PlayerSession internal constructor(
     fun start(play: Boolean) {
         val first = !started
         started = true
-        if (first && stream != null) report(stream)
+        if (first) reports?.let(::report)
         if (play) play()
     }
 
-    /** Tells the media server that playback started, then where it is: every so often, and after a pause or seek. */
-    private fun report(stream: ServerStream) {
-        stream.started()
-        scope.launch {
-            for (due in progressDue) {
-                // the seek or pause that asked for it takes a moment to show
-                delay(PROGRESS_SETTLE_MS)
-                if (player.duration.value > 0) stream.progress(player.position.value, player.paused.value)
-                delay(PROGRESS_GAP_MS)
-            }
-        }
-        scope.launch { player.paused.drop(1).collect { progressDue.trySend(Unit) } }
-        scope.launch {
-            while (true) {
-                delay(PROGRESS_EVERY_MS)
-                if (!player.paused.value) progressDue.trySend(Unit)
-            }
-        }
+    private fun report(reports: ProgressReports) {
+        reports.start(scope, { player.position.value }, { player.duration.value }, { player.paused.value })
+        scope.launch { player.paused.drop(1).collect { reports.now() } }
     }
 
     fun close() {
@@ -283,7 +258,7 @@ class PlayerSession internal constructor(
     fun seekTo(seconds: Double) {
         player.seek(seconds.coerceAtLeast(0.0))
         updateLine(seconds)
-        if (stream != null && started) progressDue.trySend(Unit)
+        if (started) reports?.now()
     }
 
     fun seekBy(seconds: Double) = seekTo(player.position.value + seconds)
@@ -388,9 +363,5 @@ class PlayerSession internal constructor(
         private const val END_MARGIN = 0.05
         /** Paused less than this into a line counts as at its start, where "previous" goes further back. */
         private const val REPLAY_MARGIN = 0.5
-        private const val PROGRESS_EVERY_MS = 10_000L
-        private const val PROGRESS_SETTLE_MS = 300L
-        /** At least this long between two reports, however often the user seeks. */
-        private const val PROGRESS_GAP_MS = 1_000L
     }
 }

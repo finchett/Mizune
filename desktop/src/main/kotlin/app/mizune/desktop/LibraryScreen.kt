@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.SERVER_ICONS_AT_START
 import app.mizune.ui.ScoreBadge
 import app.mizune.ui.scoreExplanation
 import androidx.compose.animation.AnimatedVisibility
@@ -86,14 +87,28 @@ import app.mizune.library.NaturalOrder
 import app.mizune.library.Progress
 import app.mizune.library.RecentVideos
 import app.mizune.library.Titles
+import app.mizune.servers.Card
 import app.mizune.servers.ItemType
+import app.mizune.servers.LocalShow
+import app.mizune.servers.NextVideo
+import app.mizune.servers.Playing
+import app.mizune.servers.Section
 import app.mizune.servers.ServerAccount
+import app.mizune.servers.ServerCopy
 import app.mizune.servers.ServerItem
 import app.mizune.servers.ServerKeys
 import app.mizune.servers.ServerKind
+import app.mizune.servers.ServerPlace
+import app.mizune.servers.mergeContinueWatching
+import app.mizune.servers.seasonNumber
+import app.mizune.servers.serverStops
+import app.mizune.servers.share
 import app.mizune.ui.CopyIcon
 import app.mizune.ui.FolderMark
 import app.mizune.ui.GoToFolderIcon
+import app.mizune.ui.LoadPlayedHere
+import app.mizune.ui.LoadServerChildren
+import app.mizune.ui.LoadShowNumbering
 import app.mizune.ui.MenuChoice
 import app.mizune.ui.ProgressLine
 import app.mizune.ui.ProgressSlices
@@ -110,6 +125,7 @@ import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
 import app.mizune.ui.SectionLabel
+import app.mizune.ui.ServiceMark
 
 /**
  * A folder in the listing: its [videos], seasons and all, how many are [watched], and how far through each one, in
@@ -175,16 +191,19 @@ private fun pictureOf(app: DesktopApp, folder: File): Picture? {
 internal fun nextVideo(app: DesktopApp, video: Video): Video? = when (video) {
     is LocalVideo -> {
         val show = showFolder(app, video.file)
-        val copies = show?.let { loadShowMatches(app)[it] }.orEmpty()
-        val next = if (copies.isEmpty()) null else nextInShow(app, show, copies, video)
+        val pages = showPages(app)
+        val copies = show?.let { pages.loadShowMatches(showsToMatch(app))[it] }.orEmpty()
+        val next = if (copies.isEmpty()) null else pages.nextInShow(show, copies, Playing.Local(video.file, video.file.parentFile))
         // a file the show's pages don't list goes on through its folder
-        if (next == null) nextFile(video.file) else next.video
+        if (next == null) nextFile(video.file) else next.video?.video()
     }
-    is ServerVideo -> nextEpisode(app, video)
+    is ServerVideo -> showPages(app).nextEpisode(ServerCopy(video.account, video.item)) { showsToMatch(app) }?.video()
 }
 
-/** The next video of a show, [video] null for the last one. */
-private class Next(val video: Video?)
+private fun NextVideo<File>.video(): Video = when (this) {
+    is NextVideo.Local -> LocalVideo(file)
+    is NextVideo.Server -> ServerVideo(copy.account, copy.item)
+}
 
 /** The folder of the show [file] is an episode of: one at the top of the library, or a season's folder in one. */
 private fun showFolder(app: DesktopApp, file: File): File? {
@@ -195,93 +214,6 @@ private fun showFolder(app: DesktopApp, file: File): File? {
         folder.parentFile?.parentFile == root && seasonNumber(folder.name) != null -> folder.parentFile
         else -> null
     }
-}
-
-private fun nextEpisode(app: DesktopApp, video: ServerVideo): Video? {
-    val item = video.item
-    val series = item.seriesId?.takeIf { item.type == ItemType.Episode } ?: return null
-    val alone = listOf(ServerCopy(video.account, ServerItem(series, ItemType.Show, item.seriesName.orEmpty())))
-    val merged = loadShowMatches(app).entries.firstOrNull { (_, copies) ->
-        copies.any { it.account.id == video.account.id && it.item.id == series }
-    }
-    return nextInShow(app, merged?.key, merged?.value ?: alone, video)?.video
-}
-
-/**
- * What follows [video] in the show with [copies] on servers and perhaps a local [folder], in the
- * order of the show's pages ([pageSections]); null when [video] isn't found there.
- */
-private fun nextInShow(app: DesktopApp, folder: File?, copies: List<ServerCopy>, video: Video): Next? {
-    copies.forEach(app.serverLibrary::loadChildren)
-    val seasons = seasonsOf(app, copies) ?: return null
-    val local = folder?.let(::foldersIn).orEmpty().mapNotNull { dir -> seasonNumber(dir.name)?.let { it to dir } }.toMap()
-    val bySeason = seasons.groupBy { it.item.seasonIndex }
-    val split = bySeason.size > 1 || local.isNotEmpty()
-    val beside = folder?.let(::videosIn).orEmpty()
-    val numbers: List<Int?> = if (split) seasonOrder(local.keys + bySeason.keys) else listOf(null)
-
-    /** A season's episodes, or the whole of a show that isn't split into seasons. */
-    fun episodes(number: Int?): List<Card> {
-        val holders = if (split) bySeason[number].orEmpty() else seasons
-        // a show without seasons holds its own episodes, listed above
-        holders.filter { it !in copies }.forEach(app.serverLibrary::loadChildren)
-        val own = if (split) local[number]?.let(::videosIn).orEmpty() else beside
-        val (files, fileNumbers) = seasonFiles(app, own, if (split) beside else emptyList(), number)
-        return episodeCards(app, files, fileNumbers, episodesIn(app, holders).orEmpty(), number)
-    }
-
-    fun videoOf(card: Card): Video? = when (card) {
-        is Card.LocalFile -> card.video
-        is Card.RemoteVideo -> card.video
-        else -> null
-    }
-
-    // where it is by itself, or else by its number: a server's episode that's listed as the file here
-    val at = when (video) {
-        is LocalVideo -> numbers.firstOrNull { number -> !split || video.file.parentFile == local[number] || video.file in beside }
-        is ServerVideo -> video.item.seasonIndex.takeIf { split }
-    }
-    val season = if (video is LocalVideo && video.file in beside && split) {
-        Titles.episodeNumbers(beside.map { it.name })[beside.indexOf(video.file)]?.let { it.season ?: 1 } ?: return null
-    } else {
-        at
-    }
-    if (season !in numbers) return null
-    val cards = episodes(season)
-    var index = cards.indexOfFirst { videoOf(it)?.key == video.key }
-    if (index < 0 && video is ServerVideo && video.item.episodeIndex != null) {
-        val files = cards.filterIsInstance<Card.LocalFile>()
-        val parsed = Titles.episodeNumbers(files.map { it.video.name })
-        val file = files.indices.firstOrNull { parsed[it]?.episode == video.item.episodeIndex }
-        if (file != null) index = cards.indexOf(files[file])
-    }
-    if (index < 0) return null
-    cards.getOrNull(index + 1)?.let { return Next(videoOf(it)) }
-    // on to the next season, but never from the seasons into the specials or out of them
-    if (season == null || season == 0) return Next(null)
-    val later = numbers.drop(numbers.indexOf(season) + 1).filter { it != null && it != 0 }
-    return Next(later.firstNotNullOfOrNull { episodes(it).firstOrNull()?.let(::videoOf) })
-}
-
-/** Specials after the seasons, and any without a number after those. */
-private fun seasonOrder(numbers: Collection<Int?>): List<Int?> =
-    numbers.distinct().sortedBy { if (it == null) Int.MAX_VALUE else if (it == 0) Int.MAX_VALUE - 1 else it }
-
-/**
- * The files of the season [number]: [own], those of its folder, and those [beside] the season
- * folders whose names say they're of it; each with the number its name gives.
- */
-private fun seasonFiles(
-    app: DesktopApp,
-    own: List<File>,
-    beside: List<File>,
-    number: Int?,
-): Pair<List<Card.LocalFile>, List<Titles.EpisodeNumber?>> {
-    val besideNumbers = Titles.episodeNumbers(beside.map { it.name })
-    val inSeason = beside.indices.filter { i -> besideNumbers[i]?.let { (it.season ?: 1) == number } == true }
-    val besideCards = fileCards(app, beside)
-    val files = fileCards(app, own) + inSeason.map { besideCards[it] }
-    return files to Titles.episodeNumbers(own.map { it.name }) + inSeason.map { besideNumbers[it] }
 }
 
 private fun nextFile(file: File): Video? {
@@ -340,238 +272,45 @@ private fun coverIn(folder: File, depth: Int = 3): File? {
         .firstNotNullOfOrNull { dir -> videosIn(dir).firstOrNull() ?: coverIn(dir, depth - 1) }
 }
 
-/** The videos on [account]'s server that were stopped partway here, by their ids, newest first. */
-private fun playedHere(app: DesktopApp, account: ServerAccount): List<String> {
-    val prefix = ServerKeys.of(account, "")
-    return app.settings.recent.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
-}
-
-/**
- * What to go on with on the media servers: what was stopped partway here, and the servers' own
- * continue watching lists, a video in both listed once.
- */
-private fun serverResume(
-    app: DesktopApp,
-    matches: Map<File, List<ServerCopy>>,
-): List<Resume> = app.serverLibrary.accounts.flatMap { account ->
-    // the folder each of the account's merged shows is under
-    val folders = matches
-        .flatMap { (dir, copies) -> copies.filter { it.account.id == account.id }.map { it.item.id to dir.path } }
-        .toMap()
-    val settings = app.settings
-    val theirs = app.serverLibrary.home(account)?.resume.orEmpty()
-    val mine = playedHere(app, account).mapNotNull { id ->
-        val key = ServerKeys.of(account, id)
-        val item = app.serverLibrary.item(account, id) ?: theirs.firstOrNull { it.id == id }
-        item?.takeIf { settings.position(key) > 0 && settings.duration(key) > 0 }
-    }
-    val recent = settings.recent
-    (mine + theirs).distinctBy { it.id }
-        .filter { it.type in PLAYABLE && !settings.hiddenFromRow(ServerKeys.of(account, it.id)) }
-        .sortedBy { recent.indexOf(ServerKeys.of(account, it.id)).takeIf { at -> at >= 0 } ?: Int.MAX_VALUE }
-        .mapNotNull { item ->
-            val key = ServerKeys.of(account, item.id)
-            val length = item.runtime?.takeIf { it > 0 } ?: settings.duration(key)
-            val position = settings.startPosition(key, item.position, item.played)
-            if (position <= 0 || length <= 0) return@mapNotNull null
-            val number = item.episodeIndex?.let { if ((item.seasonIndex ?: 1) > 1) "S${item.seasonIndex} E$it" else "Episode $it" }
-            val show = item.seriesName.takeIf { item.type == ItemType.Episode }
-            val title = number.takeIf { show != null } ?: item.name
-            item to Resume(
-                video = ServerVideo(account, item),
-                show = show,
-                title = title,
-                left = RecentVideos.timeLeft(length - position),
-                progress = (position / length).toFloat().coerceIn(0f, 1f),
-                of = item.seriesId?.takeIf { show != null }?.let(folders::get),
-                faded = !app.serverLibrary.reachable(account),
-            )
-        }
-        // a show once, as for local videos
-        .distinctBy { (item, _) -> item.seriesId ?: item.id }
-        .map { it.second }
-}
-
-/** Asks the servers about the videos stopped partway here, again after changes. */
-@Composable
-private fun LoadPlayedHere(app: DesktopApp) {
-    for (account in app.serverLibrary.accounts) for (id in playedHere(app, account)) key(account.id, id) {
-        val status = app.servers.status(account)
-        LaunchedEffect(status, app.serverLibrary.changes) {
-            withContext(Dispatchers.IO) { app.serverLibrary.loadItem(account, id) }
-        }
+/** What to go on with on the media servers ([serverStops]), with [matches] saying which folder each show is under. */
+private fun serverResume(app: DesktopApp, matches: Map<File, List<ServerCopy>>): List<Resume> {
+    val merged = matches.flatMap { (dir, copies) -> copies.map { (it.account.id to it.item.id) to dir.path } }.toMap()
+    return serverStops(app.serverLibrary, app.settings, merged).map { stop ->
+        Resume(
+            video = ServerVideo(stop.account, stop.item),
+            show = stop.show,
+            title = stop.title,
+            left = RecentVideos.timeLeft(stop.length - stop.position),
+            progress = (stop.position / stop.length).toFloat().coerceIn(0f, 1f),
+            of = stop.of,
+            faded = !app.serverLibrary.reachable(stop.account),
+        )
     }
 }
 
-/**
- * Local and server videos to go on with, those played here latest first and then the server's. A
- * show that's mixed in and in both places is picked up once, where it was last played here.
- */
-private fun continueWatching(app: DesktopApp, local: List<Resume>, server: List<Resume>): List<Resume> {
-    if (server.isEmpty()) return local
-    val recent = app.settings.recent
-    fun rank(item: Resume) = recent.indexOf(item.video.key).takeIf { at -> at >= 0 } ?: Int.MAX_VALUE
-    fun mixed(item: Resume) = app.settings.serverShowsMixed((item.video as ServerVideo).account.id)
-    val here = local.filter { it.of != null }.associateBy { it.of }
-    // the server's copy of a show that's here gives way, unless it was played more lately
-    val others = server.filterNot { item -> mixed(item) && here[item.of]?.let { rank(it) <= rank(item) } == true }
-    val newer = others.filter(::mixed).mapNotNullTo(HashSet()) { it.of }
-    return (local.filterNot { it.of in newer } + others).sortedBy(::rank)
-}
+/** Local and server videos to go on with ([mergeContinueWatching]). */
+private fun continueWatching(app: DesktopApp, local: List<Resume>, server: List<Resume>): List<Resume> =
+    mergeContinueWatching(
+        local, server, app.settings.recent,
+        key = { it.video.key },
+        of = { it.of },
+        mixed = { app.settings.serverShowsMixed((it.video as ServerVideo).account.id) },
+    )
 
-private val PLAYABLE = setOf(ItemType.Episode, ItemType.Film, ItemType.Video)
-
-/** How far into a server's video it was left, 0 to 1. */
-private val ServerItem.share: Float get() = runtime?.takeIf { it > 0 }?.let { (position / it).toFloat().coerceIn(0f, 1f) } ?: 0f
-
-/** A card of the library's grid, for something on this computer or on a media server. */
-private sealed interface Card {
-    val key: String
-    val title: String
-
-    /** A folder; [copies] are the servers' copies of it, where it's a show or season mixed in with theirs. */
-    data class LocalFolder(val folder: Folder, override val title: String, val copies: List<ServerCopy> = emptyList()) : Card {
-        override val key: String get() = folder.dir.path
-    }
-
-    /** A video file, [number] in its folder or among its show's episodes. */
-    data class LocalFile(val video: LocalVideo, override val title: String, val number: Int) : Card {
-        override val key: String get() = video.key
-    }
-
-    /** A show, season or folder on a server, which [opens] as a page. */
-    data class Remote(val copy: ServerCopy, override val title: String, val opens: ServerPlace) : Card {
-        override val key: String get() = "server:${copy.account.id}/${copy.item.id}"
-    }
-
-    /** A video on a server; [marked] with the server's mark where it's listed among local files. */
-    data class RemoteVideo(
-        val copy: ServerCopy,
-        override val title: String,
-        val number: Int?,
-        val marked: Boolean = false,
-    ) : Card {
-        override val key: String get() = "server:${copy.account.id}/${copy.item.id}"
-        val video: ServerVideo get() = ServerVideo(copy.account, copy.item)
-    }
-}
-
-private val Card.isFolder: Boolean get() = this is Card.LocalFolder || this is Card.Remote
-
-/** Cards under one [label], if they need one. */
-private data class Section(val key: String, val label: String?, val cards: List<Card>)
-
-private fun serverCard(copy: ServerCopy, above: ServerPlace?): Card {
-    val name = copy.item.name
-    val copies = listOf(copy)
-    return when (copy.item.type) {
-        ItemType.Show -> Card.Remote(copy, name, ServerPlace.Show(copies, above))
-        ItemType.Folder -> Card.Remote(copy, name, ServerPlace.Folder(copies, above))
-        ItemType.Season -> Card.Remote(copy, name, ServerPlace.Season(copies, ServerPlace.Show(copies, above), copy.item.seasonIndex))
-        else -> Card.RemoteVideo(copy, name, null)
-    }
-}
+private val Card.RemoteVideo.video: ServerVideo get() = ServerVideo(copy.account, copy.item)
 
 /** The library's folders as far as servers' shows are matched with them; none without a server. */
-private fun showsToMatch(app: DesktopApp): List<LocalShow> =
+private fun showsToMatch(app: DesktopApp): List<LocalShow<File>> =
     if (app.servers.accounts.isEmpty()) emptyList() else localShows(app.settings.libraryRoot?.let(::File))
 
-/** As [showMatches], after listing what it needs from the servers. Call it off the UI thread. */
-private fun loadShowMatches(app: DesktopApp): Map<File, List<ServerCopy>> {
-    val shows = showsToMatch(app)
-    showCandidates(app, shows).values.flatten().forEach(app.serverLibrary::loadNumbering)
-    return showMatches(app, shows)
-}
-
-private fun videoTitles(app: DesktopApp, videos: List<File>): List<String> =
-    if (app.settings.tidyNames) Titles.episodes(videos.map { it.name }) else videos.map { it.nameWithoutExtension }
-
-private fun fileCards(app: DesktopApp, videos: List<File>): List<Card.LocalFile> =
-    videoTitles(app, videos).mapIndexed { i, title -> Card.LocalFile(LocalVideo(videos[i]), title, i + 1) }
-
-/** The sections of the library's top: local folders and videos, with what the servers have among or after them. */
-private fun homeSections(
-    app: DesktopApp,
-    listing: Listing,
-    matches: Map<File, List<ServerCopy>>,
-    continuing: Boolean,
-): List<Section> {
-    val folders = listing.folders.map { folder ->
-        Card.LocalFolder(folder, app.settings.title(folder.dir.name), matches[folder.dir].orEmpty())
-    }
-    val videos = fileCards(app, listing.videos)
-    val here = folders.flatMapTo(HashSet()) { card -> card.copies.map { it.account.id to it.item.id } }
-    val (mixed, grouped) = app.serverLibrary.accounts.partition { app.settings.serverShowsMixed(it.id) }
-    fun cards(account: ServerAccount) = app.serverLibrary.home(account)?.items.orEmpty()
-        .filterNot { account.id to it.id in here }
-        .map { serverCard(ServerCopy(account, it), null) }
-    val byTitle = compareBy(NaturalOrder) { card: Card -> card.title }
-    val among = mixed.flatMap(::cards)
-    val groups = grouped.map { it to cards(it).sortedWith(byTitle) }.filter { it.second.isNotEmpty() }
-    // one list in title order once a server's are among them
-    val local = if (among.isEmpty()) listOf(folders, videos) else listOf((folders + videos + among).sortedWith(byTitle))
-    // labelled groups only when there are two kinds to tell apart, Continue watching among them
-    val kinds = local.count { it.isNotEmpty() } + groups.size + if (continuing) 1 else 0
-    return local.filter { it.isNotEmpty() }.map { cards ->
-        val (key, label) = if (cards.any { it.isFolder }) "folders" to "Folders" else "videos" to "Videos"
-        Section(key, label.takeIf { kinds > 1 }, cards)
-    } + groups.map { (account, cards) -> Section("server:${account.id}", "On ${account.name}", cards) }
-}
-
-private fun plainSections(app: DesktopApp, folders: List<Card>, videos: List<Card>, continuing: Boolean = false): List<Section> {
-    val kinds = listOf(continuing, folders.isNotEmpty(), videos.isNotEmpty()).count { it }
-    return listOfNotNull(
-        Section("folders", "Folders".takeIf { kinds > 1 }, folders).takeIf { folders.isNotEmpty() },
-        Section("videos", "Videos".takeIf { kinds > 1 }, videos).takeIf { videos.isNotEmpty() },
-    )
-}
-
-private fun localSections(app: DesktopApp, listing: Listing): List<Section> = plainSections(
-    app,
-    listing.folders.map { Card.LocalFolder(it, app.settings.title(it.dir.name)) },
-    fileCards(app, listing.videos),
-)
-
-/**
- * The episodes of one season, or of a show that has only one: the local [files] as they are, and
- * each episode the [servers] have whose number isn't among them. A file's season is what its name
- * says, or [season].
- */
-private fun episodeCards(
-    app: DesktopApp,
-    files: List<Card.LocalFile>,
-    numbers: List<Titles.EpisodeNumber?>,
-    servers: List<List<ServerCopy>>,
-    season: Int?,
-): List<Card> {
-    val local = numbers.mapNotNull { number -> number?.let { (it.season ?: season) to it.episode } }
-    val only = serverOnly(servers, local).map {
-        Card.RemoteVideo(it, it.item.name, it.item.episodeIndex, marked = files.isNotEmpty())
-    }
-    if (files.isEmpty()) return only
-    if (only.isEmpty()) return files
-    val numbered = files.mapIndexed { i, card -> card.copy(number = numbers[i]?.episode ?: card.number) to numbers[i]?.episode }
-    // by episode; a file or an episode without a number comes last
-    return (numbered + only.map { it to it.number }).sortedBy { it.second ?: Int.MAX_VALUE }.map { it.first }
-}
-
-/** A server's episodes inside each of [holders], a season or a show without seasons, by account; null until listed. */
-private fun episodesIn(app: DesktopApp, holders: List<ServerCopy>): List<List<ServerCopy>>? = holders.map { holder ->
-    val children = app.serverLibrary.children(holder) ?: return null
-    children.filter { it.type in PLAYABLE }.map { ServerCopy(holder.account, it) }
-}
-
-/** What holds each show's episodes: its seasons, or itself if it has none; null until listed. */
-private fun seasonsOf(app: DesktopApp, shows: List<ServerCopy>): List<ServerCopy>? = shows.flatMap { show ->
-    val children = app.serverLibrary.children(show) ?: return null
-    children.filter { it.type == ItemType.Season }.map { ServerCopy(show.account, it) }.ifEmpty { listOf(show) }
-}
+/** A page's cards are of files on this computer. */
+private typealias LibraryCardModel = Card<File, File>
 
 /**
  * The page of a show or a season that's in a local folder, on servers, or both, or of a server's
- * folder; null while there's nothing to show yet. [folder] is the local folder [listing] lists,
- * [season] its season's number if it is one, and [above] the videos of the show's folder over it.
- * Lists what it needs from the servers.
+ * folder; null while there's nothing to show yet ([ShowPages.page]). [folder] is the local folder
+ * [listing] lists, [season] its season's number if it is one, and [above] the videos of the show's
+ * folder over it. Lists what it needs from the servers.
  */
 @Composable
 private fun pageSections(
@@ -582,89 +321,21 @@ private fun pageSections(
     season: Int?,
     above: List<File>,
     matches: Map<File, List<ServerCopy>>,
-): List<Section>? {
-    val visible = app.serverLibrary.accounts.mapTo(HashSet()) { it.id }
-    fun List<ServerCopy>.visible() = filter { it.account.id in visible }
-    val shows = when (place) {
+): List<Section<File, File>>? {
+    val page = showPages(app).page(
+        place, listing.folders.map { it.dir }, listing.videos, matches,
         // only a folder at the top of the library is a show, and a season's folder is inside one
-        null -> folder?.let { if (season != null) it.parentFile else it }
-            ?.let { matches[it] }.orEmpty()
-        is ServerPlace.Show -> place.copies.visible()
-        is ServerPlace.Season -> emptyList()
-        is ServerPlace.Folder -> emptyList()
-    }
-    LoadServerChildren(app, shows)
-    val seasons = seasonsOf(app, shows)
-    val localSeasons = if (place == null && season == null && shows.isNotEmpty()) {
-        listing.folders.mapNotNull { f -> seasonNumber(f.dir.name)?.let { it to f } }.toMap()
-    } else {
-        emptyMap()
-    }
-    // a show's page lists seasons once there's more than one to tell apart
-    val bySeason = seasons.orEmpty().groupBy { it.item.seasonIndex }
-    val split = seasons != null && (bySeason.size > 1 || localSeasons.isNotEmpty())
-    val holders = when (place) {
-        is ServerPlace.Season, is ServerPlace.Folder -> place.copies.visible()
-        is ServerPlace.Show -> if (split) emptyList() else seasons.orEmpty()
-        null -> when {
-            season != null -> bySeason[season].orEmpty()
-            split -> emptyList()
-            else -> seasons.orEmpty()
-        }
-    }
-    LoadServerChildren(app, holders)
-
-    if (place is ServerPlace.Folder) {
-        val items = holders.flatMap { holder ->
-            app.serverLibrary.children(holder)?.map { ServerCopy(holder.account, it) } ?: return null
-        }.map { serverCard(it, place) }
-        return plainSections(app, items.filter { it.isFolder }, items.filterNot { it.isFolder })
-    }
-
-    if (place == null && shows.isEmpty()) return localSections(app, listing)
-
-    if (split && season == null && place !is ServerPlace.Season) {
-        val show = place as? ServerPlace.Show ?: ServerPlace.Show(shows)
-        val numbers = seasonOrder(localSeasons.keys + bySeason.keys)
-        val cards = numbers.map { number ->
-            val copies = bySeason[number].orEmpty()
-            localSeasons[number]?.let { Card.LocalFolder(it, app.settings.title(it.dir.name), copies) }
-                ?: Card.Remote(
-                    copies.first(),
-                    copies.first().item.name.ifEmpty { "Season $number" },
-                    ServerPlace.Season(copies, show, number, localShow = folder),
-                )
-        }
-        val others = listing.folders.filter { it !in localSeasons.values }
-            .map { Card.LocalFolder(it, app.settings.title(it.dir.name)) }
-        // a file beside the season folders is listed in its season; one of no season stays here
-        val episodes = Titles.episodeNumbers(listing.videos.map { it.name })
-        val loose = fileCards(app, listing.videos).filterIndexed { i, _ ->
-            episodes[i]?.let { (it.season ?: 1) in numbers } != true
-        }
-        return plainSections(app, cards + others, loose)
-    }
-
-    // one season's episodes
-    val number = (place as? ServerPlace.Season)?.number ?: season
-    val own = if (place is ServerPlace.Season) emptyList() else listing.videos
-    // the files of this season that lie in the show's folder itself
-    val beside = if (place is ServerPlace.Season) listing.videos else above
-    val (files, numbers) = seasonFiles(app, own, beside, number)
-    val episodes = episodesIn(app, holders)
-    // a local folder is shown without waiting for its server
-    val listed = episodes != null && (shows.isEmpty() || seasons != null)
-    if (!listed && files.isEmpty() && listing.folders.isEmpty()) return null
-    val cards = episodeCards(app, files, numbers, episodes.orEmpty(), number)
-    val folders = if (place == null) listing.folders.map { Card.LocalFolder(it, app.settings.title(it.dir.name)) } else emptyList()
-    return plainSections(app, folders, cards)
+        show = folder?.let { if (season != null) it.parentFile else it }, season = season, above = above,
+    )
+    LoadServerChildren(app.servers, app.serverLibrary, page.load)
+    return page.sections
 }
 
 /** The large picture for a server's page: the episode stopped partway, or the first not watched, or the first. */
-private fun pictureOf(app: DesktopApp, title: String, cards: List<Card>): Picture? {
+private fun pictureOf(app: DesktopApp, title: String, cards: List<LibraryCardModel>): Picture? {
     val settings = app.settings
-    fun position(card: Card) = when (card) {
-        is Card.LocalFile -> settings.position(card.video.key)
+    fun position(card: LibraryCardModel) = when (card) {
+        is Card.LocalFile -> settings.position(card.key)
         is Card.RemoteVideo -> card.copy.item.position
         else -> 0.0
     }
@@ -673,10 +344,10 @@ private fun pictureOf(app: DesktopApp, title: String, cards: List<Card>): Pictur
     }
     val stopped = videos.firstOrNull { position(it) > 0 }
     val card = stopped ?: videos.firstOrNull {
-        if (it is Card.LocalFile) !settings.watched(it.video.key) else !(it as Card.RemoteVideo).copy.item.played
+        if (it is Card.LocalFile) !settings.watched(it.key) else !(it as Card.RemoteVideo).copy.item.played
     } ?: videos.firstOrNull() ?: return null
     val (video, length) = when (card) {
-        is Card.LocalFile -> card.video to settings.duration(card.video.key)
+        is Card.LocalFile -> LocalVideo(card.file) to settings.duration(card.key)
         else -> (card as Card.RemoteVideo).video to (card.copy.item.runtime ?: 0.0)
     }
     val going = stopped != null && length > 0
@@ -723,7 +394,7 @@ internal fun LibraryHeader(
             .toList().reversed()
             .map { dir -> (if (dir == root) "Library" else app.settings.title(dir.name)) to { onOpenFolder(dir) } }
         else -> {
-            val local = place.localShow
+            val local = place.localShow?.let(::File)
             listOf<Pair<String, () -> Unit>>("Library" to { onOpenPlace(null) }) + if (local != null) {
                 listOf(app.settings.title(local.name) to { onOpenFolder(local) })
             } else {
@@ -787,7 +458,7 @@ internal fun LibraryBody(
     onOpenPlace: (ServerPlace?) -> Unit = {},
 ) {
     val (root, found) = locate(app, folder)
-    val current = if (place != null) place.localShow else found
+    val current = if (place != null) place.localShow?.let(::File) else found
     val fromServers = app.serverLibrary.accounts.any { !app.serverLibrary.home(it)?.items.isNullOrEmpty() }
     // a server that signs Mizune out takes its pages with it
     val gone = place != null && place.copies.none { it.account in app.serverLibrary.accounts }
@@ -867,7 +538,7 @@ private fun FolderContents(
     val season = folder?.takeIf { place == null && it.parentFile?.parentFile == root }?.let { seasonNumber(it.name) }
     var besideSeason by remember(folder) { mutableStateOf(emptyList<File>()) }
     // the library's folders as matched with the servers' shows
-    var toMatch by remember(folder) { mutableStateOf(emptyList<LocalShow>()) }
+    var toMatch by remember(folder) { mutableStateOf(emptyList<LocalShow<File>>()) }
     // listed again when a menu changes what's watched, for the folders' counts
     LaunchedEffect(folder, app.settings.progressChanges, app.servers.accounts) {
         if (folder == null) return@LaunchedEffect
@@ -892,17 +563,17 @@ private fun FolderContents(
     val shown = listing ?: return
     if (!looked) return
     // at the top every folder's shows, below it only those of the folder being shown or the one above
-    val candidates = if (place == null) showCandidates(app, toMatch) else emptyMap()
-    LoadShowNumbering(app, candidates.filterKeys { atRoot || it == folder || it == folder?.parentFile }.values.flatten())
-    val matches = if (candidates.isEmpty()) emptyMap() else showMatches(app, toMatch)
-    if (wanted) LoadPlayedHere(app)
+    val candidates = if (place == null) showPages(app).showCandidates(toMatch) else emptyMap()
+    LoadShowNumbering(app.servers, app.serverLibrary, candidates.filterKeys { atRoot || it == folder || it == folder?.parentFile }.values.flatten())
+    val matches = if (candidates.isEmpty()) emptyMap() else showPages(app).showMatches(toMatch)
+    if (wanted) LoadPlayedHere(app.servers, app.serverLibrary, app.settings.recent)
     // read here, so a video taken out of the row or marked goes at once
     app.settings.progressChanges
     val continuing = if (wanted) continueWatching(app, resume, serverResume(app, matches)) else emptyList()
     // the library's own folder by its name too, as every folder below it is; the header says Library
     val title = place?.title ?: folder?.let { app.settings.title(it.name) }.orEmpty().ifEmpty { "Your library" }
     val sections = if (atRoot) {
-        homeSections(app, shown, matches, continuing.isNotEmpty())
+        showPages(app).home(shown.folders.map { it.dir }, shown.videos, matches, continuing.isNotEmpty())
     } else {
         pageSections(app, folder, place, shown, season, besideSeason, matches) ?: return
     }
@@ -946,7 +617,7 @@ private fun FolderContents(
         val onScreen by remember(grid) {
             derivedStateOf { grid.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key } }
         }
-        val videos = listed.filterIsInstance<Card.LocalFile>().map { it.video }
+        val videos = listed.filterIsInstance<Card.LocalFile<File>>().map { LocalVideo(it.file) }
         val scores = rememberFolderScores(app, LocalKnownWords.current, videos) { it.key in onScreen }
         // about half the window, but never so short it's a strip or so tall the grid's out of sight
         val pictureHeight = (maxHeight * 0.56f).coerceIn(300.dp, 620.dp)
@@ -994,16 +665,16 @@ private fun FolderContents(
                 )
             }
             for (section in sections) {
-                if (section.label != null) {
+                section.label?.let { label ->
                     item(key = "section:" + section.key, span = { GridItemSpan(maxLineSpan) }) {
-                        SectionLabel(section.label, Modifier.padding(top = 10.dp))
+                        SectionLabel(label, Modifier.padding(top = 10.dp))
                     }
                 }
                 items(section.cards, key = { it.key }) { card ->
                     when (card) {
-                        is Card.LocalFolder -> LocalFolderCard(app, card, onOpenFolder)
+                        is Card.LocalFolder -> LocalFolderCard(app, card, shown.folders.first { it.dir == card.folder }, onOpenFolder)
                         is Card.LocalFile -> {
-                            val video = card.video
+                            val video = LocalVideo(card.file)
                             LibraryCard(
                                 app = app,
                                 thumbnailOf = video,
@@ -1060,8 +731,7 @@ private fun FolderContents(
 }
 
 @Composable
-private fun LocalFolderCard(app: DesktopApp, card: Card.LocalFolder, onOpenFolder: (File) -> Unit) {
-    val item = card.folder
+private fun LocalFolderCard(app: DesktopApp, card: Card.LocalFolder<File>, item: Folder, onOpenFolder: (File) -> Unit) {
     // a folder that opens a server's episodes too can't count them here, so it says nothing of how many
     val shared = card.copies.isNotEmpty()
     LibraryCard(

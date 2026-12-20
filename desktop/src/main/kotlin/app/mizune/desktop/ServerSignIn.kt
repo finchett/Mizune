@@ -63,6 +63,8 @@ import app.mizune.servers.ServerKind
 import app.mizune.servers.ServerSignedOut
 import app.mizune.servers.ServerUnreachable
 import app.mizune.servers.SignedIn
+import app.mizune.ui.MediaServers
+import app.mizune.ui.ServerMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -590,7 +592,7 @@ private fun ServerChoice(name: String, detail: String, selected: Boolean, mono: 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ServerMark()
+        ServerMark(scheme.control, scheme.controlLine)
         Column {
             Text(name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
             if (detail.isNotEmpty()) {
@@ -600,33 +602,6 @@ private fun ServerChoice(name: String, detail: String, selected: Boolean, mono: 
                     color = scheme.onSurfaceVariant,
                 )
             }
-        }
-    }
-}
-
-/** Two stacked units in a small box, which marks a server in lists. */
-@Composable
-internal fun ServerMark() {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        Modifier.size(28.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(scheme.control)
-            .border(1.dp, scheme.controlLine, RoundedCornerShape(8.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        ServerGlyph(scheme.onSurfaceVariant)
-    }
-}
-
-/** [ServerMark]'s two units on their own, for wherever a server is marked without the box. */
-@Composable
-internal fun ServerGlyph(color: Color) {
-    Canvas(Modifier.size(14.dp, 12.dp)) {
-        val line = 1.2.dp.toPx()
-        val unit = Size(size.width - line, 4.5.dp.toPx())
-        listOf(line / 2, size.height - unit.height - line / 2).forEach { top ->
-            drawRoundRect(color, Offset(line / 2, top), unit, CornerRadius(1.5.dp.toPx()), style = Stroke(line))
         }
     }
 }

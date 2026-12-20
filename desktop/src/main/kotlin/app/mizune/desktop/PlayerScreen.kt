@@ -135,6 +135,8 @@ import app.mizune.dictionary.LookupResult
 import app.mizune.dictionary.LineWords
 import app.mizune.dictionary.TermEntry
 import app.mizune.library.formatTime
+import app.mizune.servers.Opening
+import app.mizune.servers.SubtitleProblem
 import app.mizune.subs.SubtitleTrack
 import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.detail

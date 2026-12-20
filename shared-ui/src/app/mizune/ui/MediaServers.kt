@@ -1,4 +1,4 @@
-package app.mizune.desktop
+package app.mizune.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,27 +16,33 @@ import app.mizune.servers.MediaServer
 import app.mizune.servers.PlexServer
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerKind
+import app.mizune.servers.ServerSecrets
 import app.mizune.servers.ServerStatus
+import app.mizune.servers.ServerStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 
 /**
- * The media servers someone has signed in to. Accounts are in [Settings] and their tokens in
+ * The media servers someone has signed in to. Accounts are in [ServerStore] and their tokens in
  * [secrets]. [server], [check], [add], [signOut] and [remove] block, so keep them off the UI
  * thread; everything else is Compose state for the UI to read.
  */
 class MediaServers(
-    private val settings: Settings,
+    private val settings: ServerStore,
     private val secrets: ServerSecrets,
+    private val appVersion: String,
+    /** This device's name, which servers list the sign-in under. */
+    private val deviceName: () -> String,
+    /** Opens a page in the browser, for signing in to Plex. */
+    val openPage: (String) -> Unit,
     val plexTv: String = "https://plex.tv",
     val discover: () -> List<DiscoveredServer> = { JellyfinDiscovery.find() },
-    val openPage: (String) -> Unit = ::openInBrowser,
     val logError: (String, Throwable) -> Unit = { _, _ -> },
     private val connect: (ServerAccount, String, ClientInfo) -> MediaServer = ::mediaServer,
 ) {
-    /** What servers are told about this install; made on first use, as the computer's name can be slow. */
-    val client: ClientInfo by lazy { ClientInfo(APP_VERSION, computerName(), settings.serverDeviceId) }
+    /** What servers are told about this install; made on first use, as the device's name can be slow. */
+    val client: ClientInfo by lazy { ClientInfo(appVersion, deviceName(), settings.serverDeviceId) }
 
     val accounts: List<ServerAccount> get() = settings.serverAccounts
 
@@ -59,7 +65,7 @@ class MediaServers(
         private set
 
     /** Told an account's id when what its server listed is no longer the user's to see. */
-    internal var onForget: (String) -> Unit = {}
+    var onForget: (String) -> Unit = {}
 
     fun openSignIn(account: ServerAccount? = null) {
         signIn = SignIn(account)
@@ -169,13 +175,16 @@ fun mediaServer(account: ServerAccount, token: String, client: ClientInfo): Medi
     ServerKind.Plex -> PlexServer(account, token, client)
 }
 
-private fun computerName(): String =
-    (System.getenv("COMPUTERNAME") ?: runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull())
-        ?.removeSuffix(".local")?.takeIf { it.isNotBlank() } ?: "Computer"
+/** What a problem with [account]'s server is, or null while there's none to speak of. */
+fun MediaServers.problem(account: ServerAccount): String? = when (status(account)) {
+    ServerStatus.Unreachable -> "Can't be reached at ${account.addresses.first().substringAfter("://").trimEnd('/')}"
+    ServerStatus.SignedOut -> if (hasNoToken(account)) "Mizune isn't signed in to this server." else "The server signed Mizune out."
+    else -> null
+}
 
 /** Checks the servers when this appears and each time the window regains focus, never in between. */
 @Composable
-internal fun CheckServers(servers: MediaServers, focused: Boolean = LocalWindowInfo.current.isWindowFocused) {
+fun CheckServers(servers: MediaServers, focused: Boolean = LocalWindowInfo.current.isWindowFocused) {
     var checked by remember { mutableStateOf(false) }
     LaunchedEffect(focused) {
         if (focused || !checked) {

@@ -1,19 +1,30 @@
-package app.mizune.desktop
+package app.mizune.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import app.mizune.servers.ServerKind
+
+/** Whether the servers' icons come at the start of the library's header rather than by the cog. */
+const val SERVER_ICONS_AT_START = true
 
 /*
  * The marks that stand for a media server in the library, drawn rather than shipped as pictures.
@@ -28,7 +39,7 @@ private const val USE_LOGOS = true
  * colours while [connected]; otherwise, and for the plain glyph, it's drawn in [color].
  */
 @Composable
-internal fun ServiceMark(kind: ServerKind, color: Color, connected: Boolean = true) {
+fun ServiceMark(kind: ServerKind, color: Color, connected: Boolean = true) {
     Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
         if (!USE_LOGOS) return@Box ServerGlyph(color)
         when (kind) {
@@ -84,5 +95,35 @@ private fun PlexMark(color: Color) {
             close()
         }
         drawPath(path, color)
+    }
+}
+
+/** Two stacked units in a small box, which marks a server in lists. */
+@Composable
+fun ServerMark(
+    fill: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+    line: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(28.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(fill)
+            .border(1.dp, line, RoundedCornerShape(8.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        ServerGlyph(scheme.onSurfaceVariant)
+    }
+}
+
+/** [ServerMark]'s two units on their own, for wherever a server is marked without the box. */
+@Composable
+fun ServerGlyph(color: Color) {
+    Canvas(Modifier.size(14.dp, 12.dp)) {
+        val line = 1.2.dp.toPx()
+        val unit = Size(size.width - line, 4.5.dp.toPx())
+        listOf(line / 2, size.height - unit.height - line / 2).forEach { top ->
+            drawRoundRect(color, Offset(line / 2, top), unit, CornerRadius(1.5.dp.toPx()), style = Stroke(line))
+        }
     }
 }

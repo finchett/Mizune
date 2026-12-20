@@ -313,7 +313,7 @@ class JellyfinServer(
 
     private fun providerIds(json: JSONObject): Map<String, String> {
         val ids = json.optJSONObject("ProviderIds") ?: return emptyMap()
-        return ids.keySet().mapNotNull { name ->
+        return ids.keys().asSequence().mapNotNull { name ->
             val provider = name.lowercase().takeIf { it in ServerItem.PROVIDERS } ?: return@mapNotNull null
             ids.string(name)?.takeIf { it.isNotBlank() }?.let { provider to it }
         }.toMap()

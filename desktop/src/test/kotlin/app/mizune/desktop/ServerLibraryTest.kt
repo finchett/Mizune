@@ -16,9 +16,21 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.mizune.servers.ItemType
+import app.mizune.servers.Numbered
 import app.mizune.servers.ServerAccount
+import app.mizune.servers.ServerCopy
 import app.mizune.servers.ServerItem
+import app.mizune.servers.ServerListings
+import app.mizune.servers.ServerPlace
 import app.mizune.servers.ServerStatus
+import app.mizune.servers.ShowName
+import app.mizune.servers.canPlace
+import app.mizune.servers.folderShowName
+import app.mizune.servers.matchShows
+import app.mizune.servers.seasonNumber
+import app.mizune.servers.serverOnly
+import app.mizune.servers.serverShowName
+import app.mizune.ui.LoadServerHomes
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,11 +58,11 @@ class ServerLibraryTest {
                 place = null
             }
             val openPlace = { to: ServerPlace? ->
-                folder = to?.localShow
+                folder = to?.localShow?.let(::File)
                 place = to
             }
             DesktopTheme(null) {
-                LoadServerHomes(app)
+                LoadServerHomes(app.servers, app.serverLibrary)
                 Chrome(
                     header = { LibraryHeader(app, folder, openFolder, onOpenSettings = {}, place = place, onOpenPlace = openPlace) },
                     body = { LibraryBody(app, folder, openFolder, { opened += it }, place, openPlace) },

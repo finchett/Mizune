@@ -17,7 +17,9 @@ import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.library.RecentVideos
 import app.mizune.library.Titles
 import app.mizune.library.isVideoName
+import app.mizune.servers.KeptProgress
 import app.mizune.servers.ServerAccount
+import app.mizune.servers.ServerStore
 import app.mizune.ui.AppTheme
 import app.mizune.ui.ThemeFamily
 import app.mizune.ui.ThemeMode
@@ -57,7 +59,7 @@ object AppDirs {
  * ~/.java on Linux). Settings the UI reads are Compose state so changes apply immediately.
  * -Dmizune.prefs=<node> keeps a separate set in place of the app's own, to try a first launch.
  */
-class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune") {
+class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune") : ServerStore, KeptProgress {
     private val prefs = Preferences.userRoot().node(node)
     private val videos = prefs.node("videos")
 
@@ -373,9 +375,9 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
      * The media servers signed in to (MediaServers), without their tokens, which are in
      * ServerSecrets.
      */
-    var serverAccounts by mutableStateOf(readServerAccounts())
+    override var serverAccounts by mutableStateOf(readServerAccounts())
         private set
-    fun updateServerAccounts(accounts: List<ServerAccount>) {
+    override fun updateServerAccounts(accounts: List<ServerAccount>) {
         prefs.put("server_accounts", JSONArray(accounts.map { it.toJson() }).toString())
         serverAccounts = accounts
     }
@@ -386,7 +388,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     }
 
     /** What media servers know this install by; its own, so as not to share the usage counts' id. */
-    val serverDeviceId: String by lazy {
+    override val serverDeviceId: String by lazy {
         prefs.get("server_device_id", null)
             ?: java.util.UUID.randomUUID().toString().also { prefs.put("server_device_id", it) }
     }
@@ -394,8 +396,8 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     private var groupedServers by mutableStateOf(prefs.get("grouped_servers", "").split(',').filter { it.isNotEmpty() }.toSet())
 
     /** Whether an account's shows are mixed in with local ones, rather than in a group of their own. */
-    fun serverShowsMixed(accountId: String): Boolean = accountId !in groupedServers
-    fun setServerShowsMixed(accountId: String, mixed: Boolean) {
+    override fun serverShowsMixed(accountId: String): Boolean = accountId !in groupedServers
+    override fun setServerShowsMixed(accountId: String, mixed: Boolean) {
         groupedServers = if (mixed) groupedServers - accountId else groupedServers + accountId
         prefs.put("grouped_servers", groupedServers.joinToString(","))
     }
@@ -472,8 +474,8 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
 
     // per video, keyed by a hash of the path (Preferences keys are limited to 80 characters)
 
-    fun position(path: String): Double = videos.getDouble("${key(path)}.pos", 0.0)
-    fun duration(path: String): Double = videos.getDouble("${key(path)}.dur", 0.0)
+    override fun position(path: String): Double = videos.getDouble("${key(path)}.pos", 0.0)
+    override fun duration(path: String): Double = videos.getDouble("${key(path)}.dur", 0.0)
 
     fun savePosition(path: String, seconds: Double, duration: Double) {
         val k = key(path)
@@ -493,7 +495,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     fun watched(path: String): Boolean = videos.getBoolean("${key(path)}.watched", false)
 
     /** The videos played last, newest first, for Continue watching at the top of the library (RecentVideos). */
-    var recent by mutableStateOf(prefs.get("recent", "").split('\n').filter { it.isNotEmpty() })
+    override var recent by mutableStateOf(prefs.get("recent", "").split('\n').filter { it.isNotEmpty() })
         private set
 
     /** Counts progress changed from the library's menus, so its cards draw theirs again. */
@@ -532,16 +534,14 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         progressChanges++
     }
 
-    fun hiddenFromRow(key: String): Boolean = videos.getBoolean("${key(key)}.hidden", false)
+    override fun hiddenFromRow(key: String): Boolean = videos.getBoolean("${key(key)}.hidden", false)
 
     /**
      * Where a media server's video starts, in seconds: the later of where it was left here and on
      * the server. The server's place is left aside once it says [played] and nothing is kept here.
      */
-    fun startPosition(key: String, serverPosition: Double, played: Boolean): Double {
-        val here = position(key)
-        return if (played && here <= 0) 0.0 else maxOf(here, serverPosition)
-    }
+    fun startPosition(key: String, serverPosition: Double, played: Boolean): Double =
+        app.mizune.servers.startPosition(position(key), serverPosition, played)
 
     /** How a video is named over the player and on a card: a server's by the server's own name for it. */
     fun title(video: Video): String = when (video) {

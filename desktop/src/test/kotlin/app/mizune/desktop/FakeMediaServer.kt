@@ -2,6 +2,7 @@ package app.mizune.desktop
 
 import app.mizune.servers.ItemType
 import app.mizune.servers.MediaServer
+import app.mizune.servers.MemoryServerSecrets
 import app.mizune.servers.Playback
 import app.mizune.servers.RemoteSubtitle
 import app.mizune.servers.ServerAccount

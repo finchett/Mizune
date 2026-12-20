@@ -6,9 +6,11 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.mizune.desktop.mpv.MpvLib
 import app.mizune.desktop.mpv.MpvPlayer
 import app.mizune.servers.ItemType
+import app.mizune.servers.MemoryServerSecrets
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerItem
 import app.mizune.servers.ServerKind
+import app.mizune.servers.SubtitleProblem
 import app.mizune.ui.AppTheme
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer

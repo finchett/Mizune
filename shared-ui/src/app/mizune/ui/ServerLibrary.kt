@@ -1,4 +1,4 @@
-package app.mizune.desktop
+package app.mizune.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -8,46 +8,22 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalWindowInfo
-import app.mizune.library.Titles
 import app.mizune.servers.ItemType
 import app.mizune.servers.MediaServer
+import app.mizune.servers.Numbered
 import app.mizune.servers.ServerAccount
+import app.mizune.servers.ServerCatalog
+import app.mizune.servers.ServerCopy
+import app.mizune.servers.ServerHome
 import app.mizune.servers.ServerItem
+import app.mizune.servers.ServerListings
 import app.mizune.servers.ServerStatus
+import app.mizune.servers.playedHere
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
-
-/** One server's copy of something in the library. */
-internal data class ServerCopy(val account: ServerAccount, val item: ServerItem)
-
-/** A page of the library that's on a media server. */
-internal sealed interface ServerPlace {
-    /** Each server's copy of what's shown; more than one only where servers share a local show. */
-    val copies: List<ServerCopy>
-    val above: ServerPlace?
-    val title: String get() = copies.first().item.name
-    /** The local folder of the same show, when its page is under that folder's. */
-    val localShow: File? get() = null
-
-    data class Show(override val copies: List<ServerCopy>, override val above: ServerPlace? = null) : ServerPlace
-
-    /** The season numbered [number] of [show]; [copies] are the seasons. */
-    data class Season(
-        override val copies: List<ServerCopy>,
-        val show: Show,
-        val number: Int?,
-        override val localShow: File? = null,
-    ) : ServerPlace {
-        override val above: ServerPlace get() = show
-        override val title: String get() = copies.first().item.name.ifEmpty { "Season ${number ?: ""}".trim() }
-    }
-
-    /** A folder of a library that holds more than shows or films. */
-    data class Folder(override val copies: List<ServerCopy>, override val above: ServerPlace? = null) : ServerPlace
-}
 
 /**
  * What the media servers have, as last listed, for the library to draw without waiting. The
@@ -55,15 +31,12 @@ internal sealed interface ServerPlace {
  * disk in [keptIn] so that they're there after a restart. Signing out deletes them. The calls that
  * load block, so keep them off the UI thread.
  */
-internal class ServerLibrary(
+class ServerLibrary(
     private val servers: MediaServers,
     keptIn: File,
     private val logError: (String, Throwable) -> Unit,
-) {
-    /** A server's top level: what its libraries hold, and its own continue watching list. */
-    class Home(val items: List<ServerItem>, val resume: List<ServerItem>)
-
-    private val homes = mutableStateMapOf<String, Home>()
+) : ServerCatalog {
+    private val homes = mutableStateMapOf<String, ServerHome>()
     private val listings = mutableStateMapOf<Pair<String, String>, List<ServerItem>>()
 
     private val items = mutableStateMapOf<Pair<String, String>, ServerItem>()
@@ -94,20 +67,20 @@ internal class ServerLibrary(
     }
 
     /** The accounts whose shows belong in the library: all but those signed out. */
-    val accounts: List<ServerAccount> get() = servers.accounts.filter { servers.status(it) != ServerStatus.SignedOut }
+    override val accounts: List<ServerAccount> get() = servers.accounts.filter { servers.status(it) != ServerStatus.SignedOut }
 
-    fun reachable(account: ServerAccount) = servers.status(account) != ServerStatus.Unreachable
+    override fun reachable(account: ServerAccount) = servers.status(account) != ServerStatus.Unreachable
 
-    fun home(account: ServerAccount): Home? = homes[account.id].takeIf { servers.status(account) != ServerStatus.SignedOut }
+    override fun home(account: ServerAccount): ServerHome? = homes[account.id].takeIf { servers.status(account) != ServerStatus.SignedOut }
 
     /** Whether [account]'s top level has been asked of its server since the app started. */
     fun listed(account: ServerAccount) = account.id in listed
 
     /** What's directly inside [copy], or null until it has been listed. */
-    fun children(copy: ServerCopy): List<ServerItem>? = listings[copy.account.id to copy.item.id]
+    override fun children(copy: ServerCopy): List<ServerItem>? = listings[copy.account.id to copy.item.id]
 
     /** The item [id] of [account]'s server, or null until [loadItem] has asked for it. */
-    fun item(account: ServerAccount, id: String): ServerItem? = items[account.id to id]
+    override fun item(account: ServerAccount, id: String): ServerItem? = items[account.id to id]
 
     fun loadItem(account: ServerAccount, id: String) = load(account, { it.item(id) }) { items[account.id to id] = it }
 
@@ -121,13 +94,13 @@ internal class ServerLibrary(
             // a library of one kind is its shows or films; any other is browsed by its folders
             server.children(library)
         }
-        Home(items.distinctBy { it.id }, server.resume())
+        ServerHome(items.distinctBy { it.id }, server.resume())
     }) {
         homes[account.id] = it
         listed += account.id
     }
 
-    fun loadChildren(copy: ServerCopy) {
+    override fun loadChildren(copy: ServerCopy) {
         val at = changes
         load(copy.account, { it.children(copy.item) }) {
             listings[copy.account.id to copy.item.id] = it
@@ -139,7 +112,7 @@ internal class ServerLibrary(
      * How [show]'s episodes are numbered, as far as [canPlace] needs: its seasons, and with more
      * than one of them each season's episodes too. Null until [loadNumbering] has listed them.
      */
-    fun numbering(show: ServerCopy): List<Numbered>? {
+    override fun numbering(show: ServerCopy): List<Numbered>? {
         val children = children(show) ?: return null
         val seasons = children.filter { it.type == ItemType.Season }
         if (seasons.isEmpty()) return children.map { Numbered(it.seasonIndex, it.episodeIndex) }
@@ -152,7 +125,7 @@ internal class ServerLibrary(
     }
 
     /** Lists what [numbering] needs of [show] that hasn't been listed since the last change. */
-    fun loadNumbering(show: ServerCopy) {
+    override fun loadNumbering(show: ServerCopy) {
         fun fresh(copy: ServerCopy) {
             if (listedAt[copy.account.id to copy.item.id] != changes) loadChildren(copy)
         }
@@ -212,12 +185,12 @@ internal class ServerLibrary(
 
 /** Lists each server's top level as the library appears, after changes and as the window regains focus. */
 @Composable
-internal fun LoadServerHomes(app: DesktopApp, focused: Boolean = LocalWindowInfo.current.isWindowFocused) {
-    for (account in app.servers.accounts) key(account.id) {
-        val status = app.servers.status(account)
-        LaunchedEffect(status, app.serverLibrary.changes, focused) {
-            if (focused || !app.serverLibrary.listed(account)) {
-                withContext(Dispatchers.IO) { app.serverLibrary.loadHome(account) }
+fun LoadServerHomes(servers: MediaServers, library: ServerLibrary, focused: Boolean = LocalWindowInfo.current.isWindowFocused) {
+    for (account in servers.accounts) key(account.id) {
+        val status = servers.status(account)
+        LaunchedEffect(status, library.changes, focused) {
+            if (focused || !library.listed(account)) {
+                withContext(Dispatchers.IO) { library.loadHome(account) }
             }
         }
     }
@@ -225,50 +198,33 @@ internal fun LoadServerHomes(app: DesktopApp, focused: Boolean = LocalWindowInfo
 
 /** Lists what's needed to tell whether each of [shows] can be merged with a local folder. */
 @Composable
-internal fun LoadShowNumbering(app: DesktopApp, shows: List<ServerCopy>) {
+fun LoadShowNumbering(servers: MediaServers, library: ServerLibrary, shows: List<ServerCopy>) {
     for (copy in shows) key(copy.account.id, copy.item.id) {
-        val status = app.servers.status(copy.account)
-        LaunchedEffect(status, app.serverLibrary.changes) {
-            withContext(Dispatchers.IO) { app.serverLibrary.loadNumbering(copy) }
+        val status = servers.status(copy.account)
+        LaunchedEffect(status, library.changes) {
+            withContext(Dispatchers.IO) { library.loadNumbering(copy) }
         }
     }
 }
 
 /** Lists what's inside each of [copies], again after changes and as its server comes back. */
 @Composable
-internal fun LoadServerChildren(app: DesktopApp, copies: List<ServerCopy>) {
+fun LoadServerChildren(servers: MediaServers, library: ServerLibrary, copies: List<ServerCopy>) {
     for (copy in copies) key(copy.account.id, copy.item.id) {
-        val status = app.servers.status(copy.account)
-        LaunchedEffect(status, app.serverLibrary.changes) {
-            withContext(Dispatchers.IO) { app.serverLibrary.loadChildren(copy) }
+        val status = servers.status(copy.account)
+        LaunchedEffect(status, library.changes) {
+            withContext(Dispatchers.IO) { library.loadChildren(copy) }
         }
     }
 }
 
-private val seasonFolder = Regex("""(?:season\s*|s)(\d{1,2})|第\s*(\d{1,2})\s*期|specials""", RegexOption.IGNORE_CASE)
-
-/** The season a folder called [name] holds, 0 for specials, or null when it isn't a season's folder. */
-internal fun seasonNumber(name: String): Int? {
-    val match = seasonFolder.matchEntire(Titles.clean(name)) ?: return null
-    return match.groupValues.drop(1).firstOrNull { it.isNotEmpty() }?.toInt() ?: 0
-}
-
-/**
- * The episodes in [server] to list beside local files: those whose number isn't among [local],
- * which gives each file's season (null when it could be any) and number. One that two servers
- * have is listed once, and one without a number is always listed.
- */
-internal fun serverOnly(server: List<List<ServerCopy>>, local: List<Pair<Int?, Int>>): List<ServerCopy> {
-    val listed = HashSet<Pair<Int?, Int>>()
-    return server.flatMap { episodes ->
-        val new = episodes.filter { copy ->
-            val number = copy.item.episodeIndex ?: return@filter true
-            val season = copy.item.seasonIndex
-            local.none { (of, episode) -> episode == number && (of == null || season == null || of == season) } &&
-                (season to number) !in listed
+/** Asks the servers about the videos stopped partway here, again after changes. */
+@Composable
+fun LoadPlayedHere(servers: MediaServers, library: ServerLibrary, recent: List<String>) {
+    for (account in library.accounts) for (id in playedHere(account, recent)) key(account.id, id) {
+        val status = servers.status(account)
+        LaunchedEffect(status, library.changes) {
+            withContext(Dispatchers.IO) { library.loadItem(account, id) }
         }
-        // only now, so that two of one server's own with a number both stay
-        new.forEach { copy -> copy.item.episodeIndex?.let { listed += copy.item.seasonIndex to it } }
-        new
     }
 }

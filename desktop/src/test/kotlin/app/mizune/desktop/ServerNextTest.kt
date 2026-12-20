@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.mizune.servers.ItemType
 import app.mizune.servers.ServerItem
+import app.mizune.ui.LoadServerHomes
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -72,7 +73,7 @@ class ServerNextTest {
         setContent {
             val folder = remember { mutableStateOf<File?>(null) }
             DesktopTheme(null) {
-                LoadServerHomes(app)
+                LoadServerHomes(app.servers, app.serverLibrary)
                 LibraryBody(app, folder.value, { folder.value = it }, {}, null, {})
             }
         }

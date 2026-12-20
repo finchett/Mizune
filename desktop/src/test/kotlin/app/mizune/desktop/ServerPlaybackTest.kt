@@ -21,6 +21,8 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.mizune.desktop.mpv.MpvLib
 import app.mizune.desktop.mpv.MpvPlayer
 import app.mizune.servers.ItemType
+import app.mizune.servers.MemoryServerSecrets
+import app.mizune.servers.Opening
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerItem
 import app.mizune.servers.ServerKind
@@ -510,7 +512,7 @@ class ServerPlaybackTest {
     @Test(timeout = 90_000)
     fun aCardsClipIsCutFromTheProxy() {
         needsMpv()
-        val stream = ServerStream(app, episode)
+        val stream = serverStream(app, episode)
         val source = (stream.open() as Opening.Ready).source
         val out = File(dir, "clip.ogg")
         assertTrue(VideoClips.audioClip(source, 30.0, 32.0, null, out))

@@ -6,6 +6,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.mizune.ui.FrequencyIcon
 import app.mizune.ui.FrequencyPalette
+import app.mizune.ui.MediaServers
 import app.mizune.ui.comprehensionTargets
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -114,6 +115,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import app.mizune.ui.SectionLabel
+import app.mizune.ui.ServerMark
 
 /** The panes of the settings screen, in the order they appear in its sidebar. */
 enum class SettingsPane(val label: String) {
@@ -460,7 +462,7 @@ internal fun MediaServersSection(servers: MediaServers) {
             servers.accounts.forEach { account ->
                 val status = servers.status(account)
                 Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ServerMark()
+                    ServerMark(MaterialTheme.colorScheme.control, MaterialTheme.colorScheme.controlLine)
                     Box(Modifier.weight(1f)) {
                         SettingRow(
                             account.name,

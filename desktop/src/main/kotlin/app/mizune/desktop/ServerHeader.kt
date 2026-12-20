@@ -26,11 +26,10 @@ import app.mizune.servers.ServerStatus
 import app.mizune.ui.MenuChoice
 import app.mizune.ui.MenuGroup
 import app.mizune.ui.MenuNote
+import app.mizune.ui.ServiceMark
+import app.mizune.ui.problem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-
-/** Whether the servers' icons sit before the path, at the header's left, rather than beside the cog. */
-internal const val SERVER_ICONS_AT_START = true
 
 /** A server icon's button: the mark in [IconAction]'s padding, the size of the settings cog's. */
 internal val ServerIconSize = 24.dp
@@ -83,15 +82,7 @@ private fun ServerIcon(app: DesktopApp, account: ServerAccount, color: Color, ho
                 then()
             }
             MenuGroup(account.name, note = account.kind.name, first = true)
-            val wrong = when (status) {
-                ServerStatus.Unreachable -> "Can't be reached at ${account.addresses.first().substringAfter("://").trimEnd('/')}"
-                ServerStatus.SignedOut -> if (app.servers.hasNoToken(account)) {
-                    "Mizune isn't signed in to this server."
-                } else {
-                    "The server signed Mizune out."
-                }
-                else -> null
-            }
+            val wrong = app.servers.problem(account)
             if (wrong == null) {
                 MenuNote("Signed in as ${account.userName}")
             } else {

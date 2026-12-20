@@ -1,5 +1,7 @@
 package app.mizune.desktop
 
+import app.mizune.servers.MemoryServerSecrets
+import app.mizune.servers.ServerSecrets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
