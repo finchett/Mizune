@@ -119,6 +119,7 @@ class PlexServer(
             playSessionId = null,
             // the key has the time the file last changed in it
             version = key,
+            previewIndexes = part.string("indexes"),
         )
     }
 
@@ -144,6 +145,28 @@ class PlexServer(
         val name = "$title$language.$format"
         val text = SubtitleEncoding.decode(bytes, name, listOfNotNull(SubtitleFiles.codeForTag(track.language)))
         return SubtitleText(name, text)
+    }
+
+    /**
+     * The part's `sd` index, which the server has only if it's set to make video preview
+     * thumbnails. It's fetched whole if it's no more than [MAX_PREVIEW_INDEX] bytes, and otherwise,
+     * or if it can't be read, a picture at a time.
+     */
+    override fun previews(playback: Playback, width: Int): ServerPreviews? {
+        if ("sd" !in playback.previewIndexes.orEmpty().split(',')) return null
+        val index = "/library/parts/${encode(playback.mediaSourceId)}/indexes/sd"
+        val response = exchange(index, limit = MAX_PREVIEW_INDEX).second
+        if (response.status == 404) return null
+        if (!response.ok) throw failure(response)
+        val whole = if (response.tooBig) null else BifPreviews.parse(response.body)
+        return whole ?: SinglePreviews { time ->
+            val picture = exchange("$index/$time", limit = MAX_PREVIEW_IMAGE).second
+            when {
+                picture.status == 404 || picture.tooBig -> null
+                picture.ok -> picture.body
+                else -> throw failure(picture)
+            }
+        }
     }
 
     /** Scaled by the server, or the picture as it is if the server can't scale it. */
@@ -254,12 +277,16 @@ class PlexServer(
      * says which that was. An address that stops answering has to be confirmed again, as the
      * network may have changed. Everything a server is asked here is a GET.
      */
-    private fun exchange(path: String, headers: Map<String, String> = emptyMap()): Pair<String, PlexHttp.Response> {
+    private fun exchange(
+        path: String,
+        headers: Map<String, String> = emptyMap(),
+        limit: Int = Int.MAX_VALUE,
+    ): Pair<String, PlexHttp.Response> {
         var failure: ServerUnreachable? = null
         for (base in addresses) {
             try {
                 if (base !in confirmed && !confirm(base)) continue
-                val response = http.request(base, "GET", path, token, headers)
+                val response = http.request(base, "GET", path, token, headers, limit)
                 address = base
                 return base to response
             } catch (e: ServerUnreachable) {

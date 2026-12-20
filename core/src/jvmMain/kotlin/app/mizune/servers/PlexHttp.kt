@@ -11,7 +11,12 @@ import javax.net.ssl.SSLException
 
 /** The requests both signing in to Plex and browsing a Plex Media Server make. */
 internal class PlexHttp(private val client: ClientInfo) {
-    class Response(val status: Int, val body: ByteArray) {
+    class Response(
+        val status: Int,
+        val body: ByteArray,
+        /** The body was more than the request's limit, and was left unread. */
+        val tooBig: Boolean = false,
+    ) {
         val ok get() = status in 200..299
 
         fun text() = String(body, Charsets.UTF_8)
@@ -69,6 +74,7 @@ internal class PlexHttp(private val client: ClientInfo) {
         path: String,
         token: String? = null,
         extra: Map<String, String> = emptyMap(),
+        limit: Int = Int.MAX_VALUE,
     ): Response {
         try {
             val connection = URL(base + path).openConnection() as HttpURLConnection
@@ -86,7 +92,10 @@ internal class PlexHttp(private val client: ClientInfo) {
             val status = connection.responseCode
             if (status < 0) throw IOException("Not an HTTP server")
             val stream = if (status < 400) connection.inputStream else connection.errorStream
-            return Response(status, stream?.use { it.readBytes() } ?: ByteArray(0))
+            val bytes = if (connection.contentLengthLong > limit) null else stream?.use { it.readUpTo(limit) } ?: ByteArray(0)
+            // or closing it would read on
+            if (bytes == null) connection.disconnect()
+            return Response(status, bytes ?: ByteArray(0), tooBig = bytes == null)
         } catch (e: SSLException) {
             throw ServerUnreachable("Couldn't make a secure connection to the server. Its certificate may not be trusted.", e)
         } catch (e: IOException) {

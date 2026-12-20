@@ -153,6 +153,8 @@ class Playback(
     val playSessionId: String?,
     /** Changes when the file on the server does, where the server says. */
     val version: String? = null,
+    /** The preview indexes Plex says it has made of the file, such as "sd". */
+    val previewIndexes: String? = null,
 )
 
 /** What per-video state is stored under for a server video. It doesn't change with the server's address. */

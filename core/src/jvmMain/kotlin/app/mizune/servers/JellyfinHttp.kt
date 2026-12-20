@@ -10,7 +10,13 @@ import javax.net.ssl.SSLException
 
 /** The requests both signing in and browsing make to a Jellyfin server. */
 internal class JellyfinHttp(private val client: ClientInfo) {
-    class Response(val status: Int, val body: ByteArray, val location: String?) {
+    class Response(
+        val status: Int,
+        val body: ByteArray,
+        val location: String?,
+        /** The body was more than the request's limit, and was left unread. */
+        val tooBig: Boolean = false,
+    ) {
         val ok get() = status in 200..299
 
         fun text() = String(body, Charsets.UTF_8)
@@ -57,6 +63,7 @@ internal class JellyfinHttp(private val client: ClientInfo) {
         token: String? = null,
         body: JSONObject? = null,
         readTimeout: Int = 20_000,
+        limit: Int = Int.MAX_VALUE,
     ): Response {
         try {
             val connection = URL(base + path).openConnection() as HttpURLConnection
@@ -75,8 +82,10 @@ internal class JellyfinHttp(private val client: ClientInfo) {
             val status = connection.responseCode
             if (status < 0) throw IOException("Not an HTTP server")
             val stream = if (status < 400) connection.inputStream else connection.errorStream
-            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-            return Response(status, bytes, connection.getHeaderField("Location"))
+            val bytes = if (connection.contentLengthLong > limit) null else stream?.use { it.readUpTo(limit) } ?: ByteArray(0)
+            // or closing it would read on
+            if (bytes == null) connection.disconnect()
+            return Response(status, bytes ?: ByteArray(0), connection.getHeaderField("Location"), tooBig = bytes == null)
         } catch (e: SSLException) {
             throw ServerUnreachable("Couldn't make a secure connection to the server. Its certificate may not be trusted.", e)
         } catch (e: IOException) {

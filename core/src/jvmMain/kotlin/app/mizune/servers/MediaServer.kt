@@ -35,6 +35,12 @@ interface MediaServer {
      */
     fun subtitleText(playback: Playback, track: RemoteSubtitle): SubtitleText?
 
+    /**
+     * The server's own preview pictures of [playback]'s video, the size nearest [width] pixels where
+     * it has several, or null if it hasn't made any.
+     */
+    fun previews(playback: Playback, width: Int): ServerPreviews? = null
+
     /** The item's picture, at most [maxWidth] pixels wide, or null if it has none. */
     fun image(itemId: String, maxWidth: Int): ByteArray?
 

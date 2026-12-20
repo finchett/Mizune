@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 /** A Jellyfin server, 10.10 or later. */
 class JellyfinServer(
@@ -128,6 +129,36 @@ class JellyfinServer(
         return SubtitleText(name, text)
     }
 
+    /** From the item's `Trickplay`, which lists by media source the widths it has sheets of. */
+    override fun previews(playback: Playback, width: Int): ServerPreviews? {
+        val item = get("/Items/${encode(playback.itemId)}?$user&fields=Trickplay").json()
+        val sources = item.optJSONObject("Trickplay") ?: return null
+        // Android's JSONObject has keys() but not keySet()
+        val widths = sources.keys().asSequence().firstOrNull { it.equals(playback.mediaSourceId, ignoreCase = true) }
+            ?.let(sources::optJSONObject) ?: return null
+        val info = widths.keys().asSequence().mapNotNull(widths::optJSONObject)
+            .filter { info -> TRICKPLAY_NUMBERS.all { info.optInt(it) > 0 } }
+            .minByOrNull { abs(it.optInt("Width") - width) } ?: return null
+        val sheetWidth = info.optInt("Width")
+        return TrickplayPreviews(
+            width = sheetWidth,
+            height = info.optInt("Height"),
+            columns = info.optInt("TileWidth"),
+            rows = info.optInt("TileHeight"),
+            count = info.optInt("ThumbnailCount"),
+            interval = info.optLong("Interval"),
+        ) { index ->
+            val path = "/Videos/${encode(playback.itemId)}/Trickplay/$sheetWidth/$index.jpg" +
+                "?mediaSourceId=${encode(playback.mediaSourceId)}"
+            val response = exchange("GET", path, limit = MAX_PREVIEW_IMAGE).second
+            when {
+                response.status == 404 || response.tooBig -> null
+                response.ok -> response.body
+                else -> throw failure(response)
+            }
+        }
+    }
+
     override fun image(itemId: String, maxWidth: Int): ByteArray? {
         val (_, response) = exchange("GET", "/Items/${encode(itemId)}/Images/Primary?maxWidth=$maxWidth")
         return when {
@@ -221,13 +252,14 @@ class JellyfinServer(
         path: String,
         body: JSONObject? = null,
         readTimeout: Int = 20_000,
+        limit: Int = Int.MAX_VALUE,
     ): Pair<String, JellyfinHttp.Response> {
         val first = address
         var failure: ServerUnreachable? = null
         for (base in listOf(first) + account.addresses.filter { it != first }) {
             try {
                 if (base !in confirmed && !confirm(base)) continue
-                val response = http.request(base, method, path, token, body, readTimeout)
+                val response = http.request(base, method, path, token, body, readTimeout, limit)
                 address = base
                 return base to response
             } catch (e: ServerUnreachable) {
@@ -321,6 +353,7 @@ class JellyfinServer(
         /** Jellyfin counts time in ticks of 100 ns. */
         const val TICKS_PER_SECOND = 10_000_000.0
         const val PAGE = 200
+        val TRICKPLAY_NUMBERS = listOf("Width", "Height", "TileWidth", "TileHeight", "ThumbnailCount", "Interval")
         val NOT_VIDEO = setOf("music", "books", "photos", "livetv", "playlists", "boxsets", "trailers")
         val TEXT_FORMATS = setOf("srt", "ass", "ssa", "vtt")
     }
