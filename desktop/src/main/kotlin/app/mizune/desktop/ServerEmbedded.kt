@@ -10,6 +10,7 @@ import app.mizune.subs.WantedTrack
 /** Why some of a server video's subtitles aren't there. */
 internal enum class SubtitleProblem {
     Uncued,
+    NotReadableContainer,
     NotMatroska,
     WholeVideo,
     TooMuch,
@@ -18,7 +19,8 @@ internal enum class SubtitleProblem {
 
     fun message(server: String): String = when (this) {
         Uncued -> "Mizune can't read the subtitles inside this video, because the video file's index doesn't list them."
-        NotMatroska -> "Mizune can only read subtitles inside a video on $server when the video is an MKV file."
+        NotReadableContainer -> "Mizune can only read subtitles inside a video on $server when the video is an MKV or MP4 file."
+        NotMatroska -> "Mizune can only read picture subtitles inside a video on $server when the video is an MKV file."
         WholeVideo -> "$server sent the whole video when asked for part of it, so Mizune can't read the subtitles inside this video."
         TooMuch -> "Mizune stopped reading the subtitles inside this video, because finding them would have meant downloading too much of it."
         Unfetched -> "Mizune couldn't fetch this video's subtitles from $server."
@@ -40,6 +42,9 @@ internal fun Playback.ranges() = HttpRangeSource(url, headers)
 
 internal val Playback.isMatroska: Boolean
     get() = container.orEmpty().lowercase().split(',').any { it == "mkv" || it == "webm" || it == "matroska" }
+
+internal val Playback.isMp4: Boolean
+    get() = container.orEmpty().lowercase().split(',').any { it == "mp4" || it == "m4v" || it == "mov" }
 
 /**
  * [track] as it is found in the file. Its index counts the file's tracks, except that a server may

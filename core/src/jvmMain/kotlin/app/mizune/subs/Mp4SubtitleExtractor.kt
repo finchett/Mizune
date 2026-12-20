@@ -9,8 +9,12 @@ import java.nio.channels.FileChannel
  *
  * The sample tables say where each line is, so only the boxes leading to them and the lines
  * themselves are read; audio and video are skipped by seeking, and so are their sample tables.
+ * Over HTTP that is a few small requests to find the movie header, at either end of the file, and
+ * then the lines. A fragmented file also takes a request for each fragment.
  */
-class Mp4SubtitleExtractor(private val channel: FileChannel) {
+class Mp4SubtitleExtractor(private val source: ByteSource) {
+
+    constructor(channel: FileChannel) : this(FileSource(channel))
 
     private class Sample(val offset: Long, val size: Long, val time: Long, val duration: Long)
 
@@ -40,24 +44,47 @@ class Mp4SubtitleExtractor(private val channel: FileChannel) {
         var chunkOffsets = LongArray(0)
     }
 
-    private val reader = Reader(channel)
+    private val reader = Reader(source)
     private var movieTimescale = 1L
     private val tracks = mutableMapOf<Long, Track>()
     private val chapterTracks = mutableSetOf<Long>()
 
     /** The text subtitle tracks. */
     fun extract(): List<SubtitleTrack> {
+        readIndex()
+        return read(textTracks().sortedBy { it.id })
+    }
+
+    /** The tracks in [wanted], in that order, reading no other track's lines. Call it once on an extractor. */
+    fun extractWanted(wanted: List<WantedTrack>): List<CuedTrack> {
+        readIndex()
+        // a server counts a file's tracks in the order the movie header has them
+        val all = tracks.values.toList()
+        val found = wanted.map { want -> all.getOrNull(want.position)?.takeIf { agrees(it, want) } }
+        val chosen = found.filterNotNull().distinct()
+        val read = chosen.zip(read(chosen)).toMap()
+        return found.map { track -> read[track]?.let { CuedTrack.Text(it) } ?: CuedTrack.Unreadable }
+    }
+
+    /** Finds where every text track's lines are. */
+    private fun readIndex() {
         reader.position = 0
+        var fragmented = false
         boxes(reader.size) { type, start, end ->
             when (type) {
                 "moov" -> {
-                    parseMoov(end)
-                    if (textTracks().isEmpty()) return emptyList()
+                    fragmented = parseMoov(end)
+                    // without fragments the movie header says it all, so nothing past it is wanted
+                    if (textTracks().isEmpty() || !fragmented) return
                 }
                 "moof" -> parseMoof(start, end)
             }
         }
-        return textTracks().sortedBy { it.id }.map { track ->
+    }
+
+    private fun read(chosen: List<Track>): List<SubtitleTrack> {
+        source.prefetch(chosen.flatMap { track -> track.samples.filter(::hasText).map { it.offset until it.offset + it.size } })
+        return chosen.map { track ->
             // seconds added to every time by the edit list
             val shift = track.emptyEdit.toDouble() / movieTimescale - track.mediaStart.toDouble() / track.timescale
             val cues = track.samples.mapNotNull { sample ->
@@ -67,6 +94,14 @@ class Mp4SubtitleExtractor(private val channel: FileChannel) {
             }
             SubtitleTrack(track.name ?: "Track ${track.id}", track.language, cues.normalized())
         }
+    }
+
+    /** Whether the file's [track] can be the one the server described. */
+    private fun agrees(track: Track, want: WantedTrack): Boolean {
+        if (want.codec.lowercase() !in SERVER_CODECS || track !in textTracks()) return false
+        val given = SubtitleFiles.codeForTag(want.language) ?: return true
+        val own = SubtitleFiles.codeForTag(track.language) ?: return true
+        return given == own
     }
 
     // QuickTime chapter titles are text tracks too; a tref "chap" from another track marks them
@@ -86,24 +121,30 @@ class Mp4SubtitleExtractor(private val channel: FileChannel) {
         }
     }
 
-    private fun parseMoov(end: Long) = boxes(end) { type, _, boxEnd ->
-        when (type) {
-            "mvhd" -> {
-                val version = reader.readU8()
-                reader.skip(if (version == 1) 3 + 16L else 3 + 8L)
-                movieTimescale = reader.readU32().coerceAtLeast(1)
-            }
-            "trak" -> parseTrak(boxEnd)
-            "mvex" -> boxes(boxEnd) { child, _, _ ->
-                if (child == "trex") {
-                    reader.skip(4)
-                    val track = tracks[reader.readU32()]
-                    reader.skip(4) // sample description index
-                    track?.defaultDuration = reader.readU32()
-                    track?.defaultSize = reader.readU32()
+    /** Returns whether the file is fragmented. */
+    private fun parseMoov(end: Long): Boolean {
+        var fragmented = false
+        boxes(end) { type, _, boxEnd ->
+            if (type == "mvex") fragmented = true
+            when (type) {
+                "mvhd" -> {
+                    val version = reader.readU8()
+                    reader.skip(if (version == 1) 3 + 16L else 3 + 8L)
+                    movieTimescale = reader.readU32().coerceAtLeast(1)
+                }
+                "trak" -> parseTrak(boxEnd)
+                "mvex" -> boxes(boxEnd) { child, _, _ ->
+                    if (child == "trex") {
+                        reader.skip(4)
+                        val track = tracks[reader.readU32()]
+                        reader.skip(4) // sample description index
+                        track?.defaultDuration = reader.readU32()
+                        track?.defaultSize = reader.readU32()
+                    }
                 }
             }
         }
+        return fragmented
     }
 
     private fun parseTrak(end: Long) {
@@ -305,8 +346,7 @@ class Mp4SubtitleExtractor(private val channel: FileChannel) {
 
     /** A timed-text sample: its length in two bytes, the text, then style boxes this doesn't need. */
     private fun readLine(sample: Sample): String? {
-        // a file still downloading has its index but not all of its lines
-        if (sample.size < 2 || sample.offset < 0 || sample.offset + sample.size > reader.size) return null
+        if (!hasText(sample)) return null
         reader.position = sample.offset
         val length = minOf(reader.readU16().toLong(), sample.size - 2)
         if (length <= 0) return null
@@ -319,6 +359,12 @@ class Mp4SubtitleExtractor(private val channel: FileChannel) {
         val text = String(bytes, charset).removePrefix("﻿").replace("\r\n", "\n").replace('\r', '\n')
         return SrtParser.parseBlockText(text)
     }
+
+    /**
+     * Whether a sample holds any text and all of it is there: the gaps between lines are samples of
+     * an empty length, and a file still downloading has its index but not all of its lines.
+     */
+    private fun hasText(sample: Sample) = sample.size > 2 && sample.offset >= 0 && sample.offset + sample.size <= reader.size
 
     /** mdhd's language: three letters packed in 15 bits, or an old Macintosh language code. */
     private fun mdhdLanguage(code: Int): String? = when {
@@ -337,9 +383,9 @@ class Mp4SubtitleExtractor(private val channel: FileChannel) {
         return name.takeUnless { it.isEmpty() || it.endsWith("Handler") || it in GENERIC_HANDLER_NAMES }
     }
 
-    /** Small buffered reader over a FileChannel with cheap seeking. */
-    private class Reader(private val channel: FileChannel) {
-        val size: Long = channel.size()
+    /** Small buffered reader over a [ByteSource] with cheap seeking. */
+    private class Reader(private val source: ByteSource) {
+        val size: Long get() = source.size
         private val buffer: ByteBuffer = ByteBuffer.allocate(8192)
         private var bufferStart = 0L
         private var bufferLength = 0
@@ -356,13 +402,7 @@ class Mp4SubtitleExtractor(private val channel: FileChannel) {
         private fun fill() {
             buffer.clear()
             bufferStart = position
-            var read = 0
-            while (buffer.hasRemaining()) {
-                val n = channel.read(buffer, bufferStart + read)
-                if (n <= 0) break
-                read += n
-            }
-            bufferLength = read
+            bufferLength = source.read(position, buffer)
         }
 
         fun skip(n: Long) {
@@ -389,6 +429,9 @@ class Mp4SubtitleExtractor(private val channel: FileChannel) {
     companion object {
         // "tx3g" in MP4, "text" in QuickTime; the samples are laid out the same
         private val TEXT_ENTRIES = setOf("tx3g", "text")
+
+        /** What a media server calls these tracks' codec. */
+        private val SERVER_CODECS = setOf("mov_text", "tx3g", "text")
 
         // far more lines than any film has, to stop at when a damaged file's count can't be checked
         private const val MAX_LINES = 1_000_000

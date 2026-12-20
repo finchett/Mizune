@@ -25,6 +25,7 @@ import app.mizune.subs.ImageSubtitleTrack
 import app.mizune.subs.PictureIndex
 import app.mizune.subs.ImageSubtitles
 import app.mizune.subs.MatroskaSubtitleExtractor
+import app.mizune.subs.Mp4SubtitleExtractor
 import app.mizune.subs.SubtitleEncoding
 import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.SubtitleTrack
@@ -249,8 +250,8 @@ class DesktopApp(
         val text = playback.subtitles.filterNot(RemoteSubtitle::picture)
         // tracks the server won't give, which are read out of the video itself
         var inside = if (server.givesEmbeddedText) emptyList() else text.filterNot(RemoteSubtitle::external)
-        if (inside.isNotEmpty() && !playback.isMatroska) {
-            problem(SubtitleProblem.NotMatroska)
+        if (inside.isNotEmpty() && !playback.isMatroska && !playback.isMp4) {
+            problem(SubtitleProblem.NotReadableContainer)
             inside = emptyList()
         }
         subtitleCache.load("${video.key}|${playback.version}|$SERVER_TRACKS") {
@@ -277,7 +278,10 @@ class DesktopApp(
             }
             if (inside.isNotEmpty()) {
                 try {
-                    val read = MatroskaSubtitleExtractor(playback.ranges()).extractCued(inside.map { playback.wanted(it) })
+                    val file = playback.ranges()
+                    val wanted = inside.map { playback.wanted(it) }
+                    val read = if (playback.isMp4) Mp4SubtitleExtractor(file).extractWanted(wanted)
+                    else MatroskaSubtitleExtractor(file).extractCued(wanted)
                     for ((remote, found) in inside.zip(read)) {
                         if (found is CuedTrack.Text) {
                             add(remote.index, found.track)
@@ -435,6 +439,6 @@ class DesktopApp(
     companion object {
         private val BUNDLED = listOf("JMdict_english.zip")
         /** Changes with what's read of a server video's subtitles, so what was kept before is read again. */
-        private const val SERVER_TRACKS = "embedded"
+        private const val SERVER_TRACKS = "embedded-mp4"
     }
 }

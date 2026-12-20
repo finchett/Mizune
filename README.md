@@ -206,10 +206,10 @@ The app shows these once, on first run.
 - Picture subtitles can only be read in English and Japanese. Other peek languages need text
   subtitles.
 - Subtitle files next to a video aren't found when the video is opened from another app.
-- Subtitle tracks inside a video on a Plex server, and picture subtitles from either server, can
-  only be read from MKV files whose index lists them, which files made by mkvmerge or FFmpeg
-  normally do. VobSub and DVB picture subtitles, and picture subtitles in separate files, aren't
-  read from a media server.
+- Text subtitles inside a video on a Plex server can only be read from MKV and MP4 files.
+  Picture subtitles inside a video on either server can only be read from MKV files. An MKV file's
+  index has to list the subtitles, which files made by mkvmerge or FFmpeg normally do. VobSub and
+  DVB picture subtitles, and picture subtitles in separate files, aren't read from a media server.
 - Media servers send Mizune the original file without transcoding it, so your connection has to be
   fast enough for that file. Seek bar previews are off for these videos.
 - Plex asks for Plex Pass or Remote Watch Pass to play from a server away from your network.

@@ -8,7 +8,7 @@ import java.util.Base64
 /** A subtitle track as a media server lists it: [position] is its place among the file's tracks, from 0. */
 class WantedTrack(val position: Int, val codec: String, val language: String?)
 
-/** What [MatroskaSubtitleExtractor.extractCued] made of one [WantedTrack]. */
+/** What [MatroskaSubtitleExtractor.extractCued] or [Mp4SubtitleExtractor.extractWanted] made of one [WantedTrack]. */
 sealed class CuedTrack {
     class Text(val track: SubtitleTrack) : CuedTrack()
 
@@ -17,7 +17,7 @@ sealed class CuedTrack {
     /** The file's index lists none of the track's blocks, so they can't be found without reading it all. */
     object Uncued : CuedTrack()
 
-    /** The file isn't Matroska, or doesn't have that track where the server says. */
+    /** The file isn't what the server says it is, or doesn't have that track where the server says. */
     object Unreadable : CuedTrack()
 }
 

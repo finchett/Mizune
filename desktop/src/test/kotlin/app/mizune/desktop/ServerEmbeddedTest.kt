@@ -36,6 +36,8 @@ private class FakePlayingPlex : AutoCloseable {
     val requests = CopyOnWriteArrayList<Request>()
     @Volatile var file = "/pictures.mkv"
     @Volatile var container = "mkv"
+    /** Part of the file's address, which changes when the file does. */
+    @Volatile var partVersion = "2"
     /** Stream index, codec and language of each subtitle track. */
     @Volatile var streams = listOf(Triple(1, "srt", "eng"), Triple(2, "pgs", "jpn"))
     /** How the file is answered when asked for a part: "part", "whole" or "error". */
@@ -85,7 +87,7 @@ private class FakePlayingPlex : AutoCloseable {
         val subtitles = streams.map { (index, codec, language) ->
             JSONObject().put("streamType", 3).put("index", index).put("codec", codec).put("languageCode", language)
         }
-        val part = JSONObject().put("id", 1).put("key", "/library/parts/1/2/file.mkv").put("container", container)
+        val part = JSONObject().put("id", 1).put("key", "/library/parts/1/$partVersion/file.mkv").put("container", container)
             .put("Stream", JSONArray(subtitles))
         return JSONObject().put("ratingKey", "7").put("type", "movie").put("title", "Lighthouse on Wednesday")
             .put("Media", JSONArray().put(JSONObject().put("Part", JSONArray().put(part))))
@@ -149,6 +151,39 @@ class ServerEmbeddedTest {
         assertEquals(reads, fake.reads.size)
     }
 
+    /** See core's Mp4SubtitleExtractorTest for how the two files were made. */
+    @Test
+    fun textInsideAnMp4IsReadOnceWhereverItsIndexIs() {
+        for (name in listOf("moov-at-end.mp4", "moov-at-front.mp4")) {
+            fake.file = "/$name"
+            fake.container = "mp4"
+            fake.streams = listOf(Triple(1, "mov_text", "jpn"), Triple(2, "mov_text", "eng"))
+            // a new part key, as for a file that changed on the server
+            fake.partVersion = name
+            val playback = app.serverPlayback(film)
+            fake.requests.clear()
+            val problems = mutableListOf<SubtitleProblem>()
+            val tracks = app.loadSubtitles(film, playback) { problems += it }
+            assertEquals(emptyList<SubtitleProblem>(), problems)
+            assertEquals(listOf("今日は勉強", "Study today"), tracks.map { it.cues.first().text })
+            assertEquals(listOf(6, 6), tracks.map { it.cues.size })
+            val reads = fake.reads.size
+            assertTrue("$name: $reads requests", reads in 2..14)
+            assertTrue(app.openPictureTracks(film, tracks, playback).isEmpty())
+            assertEquals(tracks, app.loadSubtitles(film, playback))
+            assertEquals(reads, fake.reads.size)
+        }
+    }
+
+    /** As the player has it: the stream proxied to mpv, and the lines inside the video in the panel. */
+    @Test(timeout = 60_000)
+    fun anMp4PlaysWithItsSubtitles() {
+        fake.file = "/moov-at-end.mp4"
+        fake.container = "mp4"
+        fake.streams = listOf(Triple(1, "mov_text", "jpn"))
+        assertSays("今日は勉強")
+    }
+
     private fun message(problem: SubtitleProblem) = problem.message("Living room")
 
     private fun problems(): List<SubtitleProblem> {
@@ -183,9 +218,9 @@ class ServerEmbeddedTest {
 
     @Test(timeout = 60_000)
     fun anotherContainerIsSaidSoWithoutReadingTheFile() {
-        fake.container = "mp4"
-        fake.streams = listOf(Triple(1, "mov_text", "jpn"))
-        assertSays("Mizune can only read subtitles inside a video on Living room when the video is an MKV file.")
+        fake.container = "avi"
+        fake.streams = listOf(Triple(1, "srt", "jpn"))
+        assertSays("Mizune can only read subtitles inside a video on Living room when the video is an MKV or MP4 file.")
         assertTrue(fake.reads.none { it.range?.startsWith("bytes=0-16383") == true })
     }
 

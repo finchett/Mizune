@@ -176,7 +176,7 @@ words, and only then gives the local address to mpv. The server always sends the
 Mizune fetches text subtitle tracks from the server and caches the parsed tracks by the video's
 key and the file's version. A set isn't cached if it's empty or a track failed to load. Jellyfin
 can give the text of tracks inside a video as well as separate files. Plex only serves separate
-files, so Mizune reads the tracks inside a video from the file itself.
+files, so Mizune reads the tracks inside an MKV or MP4 video from the file itself.
 
 ### Reading tracks inside a video
 
@@ -185,6 +185,12 @@ file's index (the Cues, usually at the end), which lists where each subtitle blo
 the start of the file for the list of tracks, then the index, then the blocks. A track is matched with
 the server's by its position in the file, and its codec and language have to agree. For a
 24-minute episode with two text tracks this is well under 100 KB.
+
+`Mp4SubtitleExtractor` reads an MP4, M4V or QuickTime file the same way, for Plex. It finds the
+movie header from the sizes of the boxes before it, wherever in the file the header is, and then
+fetches the lines that the header's sample tables point to. A track is matched by its position,
+codec and language too. A fragmented MP4 keeps its tables in pieces throughout the file, so it
+takes a request for each fragment.
 
 `HttpRangeSource` makes the requests. Parts that are close together are asked for at once, four
 requests run at a time, and it stops after 64 MB or 50,000 requests. An answer that isn't the part

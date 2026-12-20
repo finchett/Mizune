@@ -312,7 +312,7 @@ class ServerPlaybackTest {
         assertEquals(2, fake.count("/Subtitles/"))
         assertEquals(first, app.loadSubtitles(episode))
         assertEquals(2, fake.count("/Subtitles/"))
-        assertEquals(listOf(episode.key, "v1", "embedded"), app.subtitleSources(episode))
+        assertEquals(listOf(episode.key, "v1", "embedded-mp4"), app.subtitleSources(episode))
         assertEquals(2, fake.count("/Subtitles/"))
         assertEquals(0, fake.count("/stream"))
     }

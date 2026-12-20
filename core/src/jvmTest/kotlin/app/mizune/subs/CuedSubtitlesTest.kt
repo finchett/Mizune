@@ -16,10 +16,10 @@ import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
-private const val TOKEN = "made-up-token"
+internal const val TOKEN = "made-up-token"
 
 /** Serves one file with byte ranges, or ignores them if [whole]. */
-private class RangeServer(var file: ByteArray) : AutoCloseable {
+internal class RangeServer(var file: ByteArray) : AutoCloseable {
     class Request(val from: Long, val to: Long, val url: String)
 
     val requests = CopyOnWriteArrayList<Request>()

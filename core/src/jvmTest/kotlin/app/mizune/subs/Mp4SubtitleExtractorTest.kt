@@ -1,6 +1,7 @@
 package app.mizune.subs
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -73,6 +74,57 @@ class Mp4SubtitleExtractorTest {
             tracks[0].cues,
         )
         assertCues(listOf(Cue(1.0, 3.0, "Hello"), Cue(3.0, 5.25, "How are you?")), tracks[1].cues)
+    }
+
+    private val spoken = listOf("今日は勉強", "明日は休み", "雨が降る", "本を読む", "駅で待つ", "また来週")
+
+    /**
+     * `moov-at-end.mp4` is `ffmpeg -f lavfi -i testsrc2=size=160x90:rate=10:duration=30 -i ja.srt
+     * -i en.srt -map 0 -map 1 -map 2 -c:v libx264 -preset veryslow -crf 30 -g 20 -pix_fmt yuv420p
+     * -c:s mov_text -metadata:s:s:0 language=jpn -metadata:s:s:1 language=eng` (ffmpeg 9), with six
+     * made-up lines in each SRT, two seconds long and four apart. `moov-at-front.mp4` is it remuxed
+     * with `-c copy -movflags +faststart`.
+     */
+    @Test
+    fun readsOverRangesWhereverTheMovieHeaderIs() {
+        RangeServer(ByteArray(0)).use { server ->
+            for (name in listOf("moov-at-end.mp4", "moov-at-front.mp4")) {
+                server.file = javaClass.getResourceAsStream("/mp4/$name")!!.use { it.readBytes() }
+                server.requests.clear()
+                val found = Mp4SubtitleExtractor(server.source()).extractWanted(listOf(WantedTrack(1, "mov_text", "jpn")))
+                val track = (found.single() as CuedTrack.Text).track
+                assertEquals(name, extract(name).first(), track)
+                assertEquals(spoken, track.cues.map { it.text })
+                // the start, the movie header when it's at the end, and no more than a request a line
+                assertTrue("$name: ${server.requests.size} requests", server.requests.size in 2..8)
+                assertTrue("$name: ${server.asked} of ${server.file.size}", server.asked < server.file.size / 2)
+                assertTrue(server.requests.all { it.to - it.from < HttpRangeSource.WINDOW && TOKEN !in it.url })
+            }
+        }
+    }
+
+    @Test
+    fun matchesTheServersTrackByPlaceCodecAndLanguage() {
+        RangeServer(ByteArray(0)).use { server ->
+            server.file = javaClass.getResourceAsStream("/mp4/plain.mp4")!!.use { it.readBytes() }
+            val found = Mp4SubtitleExtractor(server.source()).extractWanted(
+                listOf(
+                    WantedTrack(2, "tx3g", "eng"),
+                    WantedTrack(1, "mov_text", "eng"), // another language there
+                    WantedTrack(1, "srt", "jpn"), // another codec there
+                    WantedTrack(0, "mov_text", null), // the video
+                    WantedTrack(9, "mov_text", "jpn"),
+                    WantedTrack(1, "mov_text", null),
+                ),
+            )
+            assertEquals("Hello", (found[0] as CuedTrack.Text).track.cues.first().text)
+            assertEquals(List(4) { CuedTrack.Unreadable }, found.subList(1, 5))
+            assertEquals("こんにちは", (found[5] as CuedTrack.Text).track.cues.first().text)
+
+            server.file = ByteArray(100_000) { 7 }
+            val nothing = Mp4SubtitleExtractor(server.source()).extractWanted(listOf(WantedTrack(1, "mov_text", "jpn")))
+            assertEquals(listOf(CuedTrack.Unreadable), nothing)
+        }
     }
 
     /** A real file's first text track against ffmpeg's reading of it. Set MIZUNE_TEST_MP4 and MIZUNE_TEST_MP4_SRT to run it. */
