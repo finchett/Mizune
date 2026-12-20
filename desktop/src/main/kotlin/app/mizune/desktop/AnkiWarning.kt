@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -35,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import app.mizune.anki.AnkiConnect
 import app.mizune.browser.ExtensionEngine.AnkiStart
 import app.mizune.ui.Cog
+import app.mizune.ui.warningInk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -104,10 +103,6 @@ internal fun rememberAnkiWarning(
 }
 
 private val Amber = Color(0xFFE6A035)
-
-/** Text that warns: something isn't working, or wasn't accepted. */
-internal val ColorScheme.warningInk: Color
-    get() = if (surface.luminance() > 0.5f) Color(0xFF875000) else Color(0xFFFFCA75)
 
 @Composable
 internal fun SettingsCog(color: Color) {

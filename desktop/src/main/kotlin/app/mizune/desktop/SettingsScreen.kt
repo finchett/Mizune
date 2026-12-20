@@ -116,6 +116,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import app.mizune.ui.SectionLabel
 import app.mizune.ui.ServerMark
+import app.mizune.ui.serverDetail
+import app.mizune.ui.warningInk
 
 /** The panes of the settings screen, in the order they appear in its sidebar. */
 enum class SettingsPane(val label: String) {
@@ -466,11 +468,7 @@ internal fun MediaServersSection(servers: MediaServers) {
                     Box(Modifier.weight(1f)) {
                         SettingRow(
                             account.name,
-                            detail = when (status) {
-                                ServerStatus.SignedOut -> "Signed out"
-                                ServerStatus.Unreachable -> "Can't be reached"
-                                else -> "${account.kind.name} · signed in as ${account.userName}"
-                            },
+                            detail = serverDetail(account, status),
                             detailColor = if (status == null || status == ServerStatus.Ok) {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             } else {
