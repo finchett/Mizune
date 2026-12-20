@@ -138,7 +138,13 @@ internal class ServerFixture(private val node: String) : AutoCloseable {
     val account = ServerAccount("one", ServerKind.Jellyfin, "Home server", "server-1", listOf("http://192.0.2.1:8096"), "user-1", "aki")
     val server = FakeMediaServer(account)
     val settings: Settings
+    private val secrets = MemoryServerSecrets()
     val app: DesktopApp
+
+    /** The app over this fixture's folders and settings, as another launch would have it. */
+    fun launch(): DesktopApp = DesktopApp(File(dir, "data").apply { mkdirs() }, File(dir, "cache"), settings, secrets) { of, _, _ ->
+        if (of.id == account.id) server else FakeMediaServer(of)
+    }
 
     init {
         fun video(path: String) = File(root, path).apply {
@@ -163,7 +169,7 @@ internal class ServerFixture(private val node: String) : AutoCloseable {
             (episodes.take(3)).forEach { markWatched(it.absolutePath) }
             savePosition(others.first().absolutePath, 620.0, 1440.0)
         }
-        app = DesktopApp(File(dir, "data").apply { mkdirs() }, File(dir, "cache"), settings, MemoryServerSecrets()) { of, _, _ -> if (of.id == account.id) server else FakeMediaServer(of) }
+        app = launch()
         // frames for the files, which aren't real videos, where Thumbnails keeps them
         val frames = File(dir, "cache/thumbnails").apply { mkdirs() }
         for (file in episodes + others) {

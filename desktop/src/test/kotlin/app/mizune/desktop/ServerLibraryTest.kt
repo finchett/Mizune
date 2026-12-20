@@ -16,11 +16,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.mizune.servers.ItemType
+import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerItem
 import app.mizune.servers.ServerStatus
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -34,7 +37,7 @@ class ServerLibraryTest {
     @After
     fun tidy() = fixture.close()
 
-    private fun library(test: ComposeUiTest.() -> Unit) = runDesktopComposeUiTest(width = 1100, height = 1400) {
+    private fun library(app: DesktopApp = this.app, test: ComposeUiTest.() -> Unit) = runDesktopComposeUiTest(width = 1100, height = 1400) {
         setContent {
             var folder by remember { mutableStateOf<File?>(null) }
             var place by remember { mutableStateOf<ServerPlace?>(null) }
@@ -136,6 +139,59 @@ class ServerLibraryTest {
             // under Continue watching and in the library, both local, and nothing opened
             assertEquals(2, count("Paper Planes"))
             assertEquals(0, count("No Stamp"))
+        }
+    }
+
+    private val keptFile get() = File(fixture.dir, "cache/servers/${fixture.account.id}.json")
+
+    @Test
+    fun anUnreachableServersCardsAreThereAfterARestart() {
+        fixture.signIn()
+        library {
+            waitFor("Another Show")
+            open("Another Show")
+            waitFor("No Stamp")
+        }
+        fixture.server.status = ServerStatus.Unreachable
+        val later = fixture.launch()
+        later.servers.check()
+        library(later) {
+            waitFor("Another Show")
+            waitFor("Lighthouse on Wednesday")
+            onNodeWithText("Another Show").performMouseInput { click() }
+            waitForIdle()
+            assertEquals(2, count("Paper Planes"))
+            assertEquals(0, count("No Stamp"))
+        }
+        // and what was opened is still listed, without asking
+        val show = ServerCopy(fixture.account, fixture.server.item("Another Show"))
+        val season = later.serverLibrary.children(show)!!.single()
+        assertEquals(6, later.serverLibrary.children(ServerCopy(fixture.account, season))!!.size)
+    }
+
+    @Test
+    fun whatIsKeptIsTheItemsAndNothingOfTheSignIn() {
+        fixture.signIn()
+        val was = app.serverLibrary.home(fixture.account)!!
+        val kept = ServerListings(File(fixture.dir, "cache/servers")).read(fixture.account)!!
+        assertEquals(was.items, kept.home!!.items)
+        assertEquals(was.resume, kept.home!!.resume)
+        val text = keptFile.readText()
+        assertFalse("token" in text)
+        assertFalse(fixture.account.addresses.single() in text)
+        // another user's aren't this one's
+        assertNull(ServerListings(File(fixture.dir, "cache/servers")).read(fixture.account.copy(userId = "user-2")))
+    }
+
+    @Test
+    fun signingOutOrRemovingDeletesWhatWasKept() {
+        for (leave in listOf<(ServerAccount) -> Unit>(app.servers::signOut, app.servers::remove)) {
+            fixture.signIn()
+            assertTrue(keptFile.isFile)
+            leave(fixture.account)
+            assertFalse(keptFile.exists())
+            assertNull(app.serverLibrary.home(fixture.account))
+            assertNull(fixture.launch().serverLibrary.home(fixture.account))
         }
     }
 

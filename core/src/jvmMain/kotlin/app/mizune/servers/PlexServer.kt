@@ -305,7 +305,7 @@ class PlexServer(
             } else {
                 (json.int("viewCount") ?: 0) > 0
             },
-            imageTag = json.string("thumb"),
+            imageTag = json.string("thumb")?.let(::withoutToken),
             year = json.int("year"),
         )
     }

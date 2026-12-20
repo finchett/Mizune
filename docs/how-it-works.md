@@ -234,8 +234,12 @@ there's a local folder for it. Playing the local file doesn't tell the server an
 
 Listings are held in memory. The top of the library is listed again when the window regains focus,
 a show's or folder's page when it's opened, and both after something is watched. If a server stops
-being reachable, the cards already listed stay in place, faded. After a restart they don't appear
-until the server can be reached.
+being reachable, the cards already listed stay in place, faded.
+
+The latest listings are also written to the app's cache directory, one JSON file per account in
+`servers/`, so that the cards are there at the next start while the server can't be reached. A file
+holds what `ServerItem` carries (ids, names, numbers, watched state and where the user stopped), with
+no addresses and no tokens. Signing out of an account or removing it deletes its file.
 
 Mizune doesn't transcode, download videos for offline use or draw seek bar previews for server
 videos. Media servers aren't supported on Android or in the

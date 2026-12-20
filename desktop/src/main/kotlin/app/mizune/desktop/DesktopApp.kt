@@ -72,7 +72,7 @@ class DesktopApp(
     /** Started by main, so tests never touch the feed. */
     val updater = Updater(cacheDir, dataDir, automatic = { settings.autoUpdate }, logError = ::logError)
     val servers = MediaServers(settings, serverSecrets, logError = ::logError, connect = connectServer)
-    internal val serverLibrary = ServerLibrary(servers, ::logError)
+    internal val serverLibrary = ServerLibrary(servers, File(cacheDir, "servers"), ::logError)
     private val proxy = lazy { StreamProxy() }
     /** Where the player and the card cutter read a media server's videos from. */
     val streams: StreamProxy get() = proxy.value

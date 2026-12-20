@@ -58,6 +58,9 @@ class MediaServers(
     var signIn by mutableStateOf<SignIn?>(null)
         private set
 
+    /** Told an account's id when what its server listed is no longer the user's to see. */
+    internal var onForget: (String) -> Unit = {}
+
     fun openSignIn(account: ServerAccount? = null) {
         signIn = SignIn(account)
     }
@@ -114,6 +117,8 @@ class MediaServers(
         val kept = account.copy(id = old?.id ?: account.id)
         // first, so that a token that can't be kept leaves the accounts as they were
         secrets.write(kept.id, token)
+        // another user of the server, or another server, has other things to list
+        if (old != null && (old.serverId != kept.serverId || old.userId != kept.userId)) onForget(kept.id)
         settings.updateServerAccounts(
             if (old == null) accounts + kept else accounts.map { if (it.id == old.id) kept else it },
         )
@@ -144,6 +149,7 @@ class MediaServers(
             runCatching { secrets.delete(account.id) }.onFailure { logError("delete media server sign-in", it) }
             changed(account.id)
             then()
+            onForget(account.id)
             keptInFile = secrets.keptInFile
             server
         }

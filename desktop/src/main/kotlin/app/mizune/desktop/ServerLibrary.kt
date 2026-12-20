@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.Normalizer
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /** One server's copy of something in the library. */
@@ -51,10 +52,15 @@ internal sealed interface ServerPlace {
 
 /**
  * What the media servers have, as last listed, for the library to draw without waiting. The
- * listings are kept while a server can't be reached, so its cards can stay in place, faded. The
- * calls that load block, so keep them off the UI thread.
+ * listings are kept while a server can't be reached, so its cards can stay in place, faded, and on
+ * disk in [keptIn] so that they're there after a restart. Signing out deletes them. The calls that
+ * load block, so keep them off the UI thread.
  */
-internal class ServerLibrary(private val servers: MediaServers, private val logError: (String, Throwable) -> Unit) {
+internal class ServerLibrary(
+    private val servers: MediaServers,
+    keptIn: File,
+    private val logError: (String, Throwable) -> Unit,
+) {
     /** A server's top level: what its libraries hold, and its own continue watching list. */
     class Home(val items: List<ServerItem>, val resume: List<ServerItem>)
 
@@ -63,9 +69,27 @@ internal class ServerLibrary(private val servers: MediaServers, private val logE
 
     private val items = mutableStateMapOf<Pair<String, String>, ServerItem>()
 
+    private val kept = ServerListings(keptIn)
+
+    /** The accounts whose top level has been listed in this run, rather than read from disk. */
+    private val listed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Counts each account's sign-outs, so that a listing that was on its way isn't kept after one. */
+    private val forgotten = HashMap<String, Int>()
+
     /** Counts changes made from the app, so that the library lists again. */
     var changes by mutableIntStateOf(0)
         private set
+
+    init {
+        for (account in servers.accounts) {
+            val was = kept.read(account) ?: continue
+            was.home?.let { homes[account.id] = it }
+            was.children.forEach { (id, list) -> listings[account.id to id] = list }
+            was.items.forEach { (id, item) -> items[account.id to id] = item }
+        }
+        servers.onForget = ::forget
+    }
 
     /** The accounts whose shows belong in the library: all but those signed out. */
     val accounts: List<ServerAccount> get() = servers.accounts.filter { servers.status(it) != ServerStatus.SignedOut }
@@ -74,52 +98,79 @@ internal class ServerLibrary(private val servers: MediaServers, private val logE
 
     fun home(account: ServerAccount): Home? = homes[account.id].takeIf { servers.status(account) != ServerStatus.SignedOut }
 
+    /** Whether [account]'s top level has been asked of its server since the app started. */
+    fun listed(account: ServerAccount) = account.id in listed
+
     /** What's directly inside [copy], or null until it has been listed. */
     fun children(copy: ServerCopy): List<ServerItem>? = listings[copy.account.id to copy.item.id]
 
     /** The item [id] of [account]'s server, or null until [loadItem] has asked for it. */
     fun item(account: ServerAccount, id: String): ServerItem? = items[account.id to id]
 
-    fun loadItem(account: ServerAccount, id: String) = load(account) { server ->
-        items[account.id to id] = server.item(id)
-    }
+    fun loadItem(account: ServerAccount, id: String) = load(account, { it.item(id) }) { items[account.id to id] = it }
 
     /** Something was watched on a server, so what it has is listed again. */
     fun changed() {
         synchronized(this) { changes++ }
     }
 
-    fun loadHome(account: ServerAccount) = load(account) { server ->
+    fun loadHome(account: ServerAccount) = load(account, { server ->
         val items = server.libraries().flatMap { library ->
             // a library of one kind is its shows or films; any other is browsed by its folders
             server.children(library)
         }
-        homes[account.id] = Home(items.distinctBy { it.id }, server.resume())
+        Home(items.distinctBy { it.id }, server.resume())
+    }) {
+        homes[account.id] = it
+        listed += account.id
     }
 
-    fun loadChildren(copy: ServerCopy) = load(copy.account) { server ->
-        listings[copy.account.id to copy.item.id] = server.children(copy.item)
+    fun loadChildren(copy: ServerCopy) = load(copy.account, { it.children(copy.item) }) {
+        listings[copy.account.id to copy.item.id] = it
     }
 
     /** Marks a video watched or unwatched on its server, in the background. */
     fun setPlayed(copy: ServerCopy, played: Boolean) {
         thread(isDaemon = true, name = "server-set-played") {
-            load(copy.account) {
-                it.setPlayed(copy.item.id, played)
-                changed()
-            }
+            load(copy.account, { it.setPlayed(copy.item.id, played) }) { changed() }
         }
     }
 
-    private fun load(account: ServerAccount, work: (MediaServer) -> Unit) {
+    /** Lets go of everything [accountId]'s server listed, on disk too. */
+    private fun forget(accountId: String) {
+        synchronized(forgotten) {
+            forgotten[accountId] = (forgotten[accountId] ?: 0) + 1
+            homes.remove(accountId)
+            listings.keys.filter { it.first == accountId }.forEach(listings::remove)
+            items.keys.filter { it.first == accountId }.forEach(items::remove)
+            listed -= accountId
+            kept.delete(accountId)
+        }
+    }
+
+    /** Asks [account]'s server for something with [ask], and [keep]s the answer unless signed out meanwhile. */
+    private fun <T> load(account: ServerAccount, ask: (MediaServer) -> T, keep: (T) -> Unit) {
         if (servers.status(account) != ServerStatus.Ok) return
-        try {
-            work(servers.server(account) ?: return)
+        val before = synchronized(forgotten) { forgotten[account.id] }
+        val answer = try {
+            ask(servers.server(account) ?: return)
         } catch (e: Exception) {
             logError("media server library", e)
             // the header's icon says what's wrong, if it's the connection or the sign-in
             servers.check()
+            return
         }
+        synchronized(forgotten) {
+            if (forgotten[account.id] != before) return
+            keep(answer)
+            runCatching { save(account) }.onFailure { logError("keep media server listings", it) }
+        }
+    }
+
+    private fun save(account: ServerAccount) {
+        fun <T> Map<Pair<String, String>, T>.ofAccount() =
+            entries.filter { it.key.first == account.id }.associate { it.key.second to it.value }
+        kept.write(account, ServerListings.Kept(homes[account.id], listings.ofAccount(), items.ofAccount()))
     }
 }
 
@@ -129,7 +180,7 @@ internal fun LoadServerHomes(app: DesktopApp, focused: Boolean = LocalWindowInfo
     for (account in app.servers.accounts) key(account.id) {
         val status = app.servers.status(account)
         LaunchedEffect(status, app.serverLibrary.changes, focused) {
-            if (focused || app.serverLibrary.home(account) == null) {
+            if (focused || !app.serverLibrary.listed(account)) {
                 withContext(Dispatchers.IO) { app.serverLibrary.loadHome(account) }
             }
         }
