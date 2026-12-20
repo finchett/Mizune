@@ -68,7 +68,7 @@ class JellyfinServer(
                     ItemType.Film -> "&recursive=true&includeItemTypes=Movie"
                     else -> ""
                 }
-                pages("/Items?parentId=$id&$user&sortBy=SortName$kind")
+                pages("/Items?parentId=$id&$user&sortBy=SortName&fields=ProviderIds$kind")
             }
         }
     }
@@ -272,10 +272,19 @@ class JellyfinServer(
                 played = data?.optBoolean("Played") ?: false,
                 imageTag = json.optJSONObject("ImageTags")?.string("Primary"),
                 year = json.int("ProductionYear"),
+                providerIds = providerIds(json),
             )
         } catch (e: JSONException) {
             throw ServerError("The server listed an item without an id", e)
         }
+    }
+
+    private fun providerIds(json: JSONObject): Map<String, String> {
+        val ids = json.optJSONObject("ProviderIds") ?: return emptyMap()
+        return ids.keySet().mapNotNull { name ->
+            val provider = name.lowercase().takeIf { it in ServerItem.PROVIDERS } ?: return@mapNotNull null
+            ids.string(name)?.takeIf { it.isNotBlank() }?.let { provider to it }
+        }.toMap()
     }
 
     private fun parseSubtitle(stream: JSONObject): RemoteSubtitle {

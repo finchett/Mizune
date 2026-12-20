@@ -223,20 +223,30 @@ they don't touch the real stores unless asked to
 ### The library
 
 Unless a server is set to have its own group, its shows and films are listed with the local
-folders and videos. A top-level folder of the media folder is matched with a server's show by
-title, ignoring case and character width. Their episodes are matched by season and episode number,
-and the local file is listed in place of the server's copy.
+folders and videos. A top-level folder of the media folder is merged with a server's show when
+their titles are the same after ignoring case, character width, release tags and a year in
+brackets at the end. Where both give a year, or an id from TVDB, TMDB or IMDb, these have to agree
+as well. A folder gives an id the way Jellyfin or Plex reads one, such as `[tvdbid-12345]` or
+`{tvdb-12345}`. Nothing is merged when there's doubt: two shows on a server match the folder, a show
+matches two folders, or two servers' matches disagree about the year or an id.
+
+The episodes of a merged show are matched by season and episode number, and the local file is
+listed in place of the server's copy. A show stays as two cards when its files can't be placed in the
+server's seasons: most of them have no number; their names give no season and the server has no
+first season; or the server has several seasons and a number runs past the end of its season, as
+with absolute numbering. To check this Mizune lists a matching show's seasons, and their episodes
+when there's more than one, so the two cards become one once these have arrived.
 
 This has limits. A show named differently in the two places (in Japanese in one and in romaji in
 the other, for example) is listed twice. A file without a number in its name can't be matched, and
 films are never matched with local files. Two servers' copies of a show are only combined when
 there's a local folder for it. Playing the local file doesn't tell the server anything.
 
-Listings are held in memory. The top of the library is listed again when the window regains focus,
-a show's or folder's page when it's opened, and both after something is watched. If a server stops
-being reachable, the cards already listed stay in place, faded.
+The top of the library is listed again when the window regains focus, a show's or folder's page
+when it's opened, and both after something is watched. If a server stops being reachable, the cards
+already listed stay in place, faded.
 
-The latest listings are also written to the app's cache directory, one JSON file per account in
+The latest listings are written to the app's cache directory, one JSON file per account in
 `servers/`, so that the cards are there at the next start while the server can't be reached. A file
 holds what `ServerItem` carries (ids, names, numbers, watched state and where the user stopped), with
 no addresses and no tokens. Signing out of an account or removing it deletes its file.

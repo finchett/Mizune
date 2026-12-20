@@ -136,6 +136,19 @@ class PlexServerTest {
     }
 
     @Test
+    fun readsAShowsYearAndProviderIds() = withServer({
+        container(
+            """"Metadata":[{"ratingKey":"10","type":"show","title":"Show Name","year":2019,"guid":"plex://show/abc",
+            "Guid":[{"id":"tvdb://12"},{"id":"tmdb://7"},{"id":"other://1"}]}]""",
+        )
+    }) { server, fake ->
+        val show = server.children(ServerItem("1", ItemType.Folder, "Shows", holds = ItemType.Show)).single()
+        assertEquals(2019, show.year)
+        assertEquals(mapOf("tvdb" to "12", "tmdb" to "7"), show.providerIds)
+        assertTrue(fake.asked.single().query.contains("includeGuids=1"))
+    }
+
+    @Test
     fun readsContinueWatching() = withServer({
         container(""""Hub":[{"Metadata":[$episode]}]""")
     }) { server, fake ->

@@ -101,7 +101,18 @@ class JellyfinServerTest {
             assertEquals(3, fake.asked.size)
             assertTrue(fake.asked[0].query.contains("parentId=v1"))
             assertTrue(fake.asked[0].query.contains("includeItemTypes=Series"))
+            assertTrue(fake.asked[0].query.contains("fields=ProviderIds"))
         }
+    }
+
+    @Test
+    fun readsAShowsYearAndProviderIds() = withServer({
+        Reply("""{"Items":[{"Id":"show-1","Name":"Show Name","Type":"Series","ProductionYear":2019,
+            "ProviderIds":{"Tvdb":"12","Imdb":"tt004","Tmdb":"","AniDB":"9"}}],"TotalRecordCount":1}""")
+    }) { server, _ ->
+        val show = server.children(ServerItem("v1", ItemType.Folder, "Shows", holds = ItemType.Show)).single()
+        assertEquals(2019, show.year)
+        assertEquals(mapOf("tvdb" to "12", "imdb" to "tt004"), show.providerIds)
     }
 
     @Test

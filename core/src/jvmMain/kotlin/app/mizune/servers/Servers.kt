@@ -96,10 +96,20 @@ data class ServerItem(
     /** Changes when the item's picture does; null when it has no picture. */
     val imageTag: String? = null,
     val year: Int? = null,
+    /**
+     * What a show or film is called in databases, such as "tvdb" to "12345": those of [PROVIDERS]
+     * that the server names.
+     */
+    val providerIds: Map<String, String> = emptyMap(),
     /** For a library that holds only shows or only films, which of the two. */
     val holds: ItemType? = null,
 ) {
     val hasImage: Boolean get() = imageTag != null
+
+    companion object {
+        /** The databases whose ids are read, from servers and from folder names. */
+        val PROVIDERS = setOf("tvdb", "tmdb", "imdb")
+    }
 }
 
 /** A subtitle track of a video on a server. */

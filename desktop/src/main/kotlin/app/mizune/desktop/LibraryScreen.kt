@@ -86,7 +86,6 @@ import app.mizune.library.NaturalOrder
 import app.mizune.library.Progress
 import app.mizune.library.RecentVideos
 import app.mizune.library.Titles
-import app.mizune.library.isVideoName
 import app.mizune.servers.ItemType
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerItem
@@ -121,8 +120,8 @@ private data class Listing(val folders: List<Folder>, val videos: List<File>)
 
 /**
  * A video stopped partway, to pick up again: its show (null for one at the top), name, and how far
- * in. [of] is what its show is matched by, so that it's only picked up once; [faded] while its media
- * server can't be reached.
+ * in. [of] is the folder of its show, or that its server's show is merged with, so that it's only
+ * picked up once; [faded] while its media server can't be reached.
  */
 private data class Resume(
     val video: Video,
@@ -167,10 +166,6 @@ private fun pictureOf(app: DesktopApp, folder: File): Picture? {
     )
 }
 
-private fun videosIn(folder: File): List<File> =
-    folder.listFiles().orEmpty().filter { it.isFile && !it.isHidden && isVideoName(it.name) }
-        .sortedWith(compareBy(NaturalOrder) { it.name })
-
 /**
  * The video after [video]: the next one in its folder, in the order the library lists them, or for
  * an episode of a show that a media server has, the next of the show as its pages list it, on into
@@ -180,7 +175,7 @@ private fun videosIn(folder: File): List<File> =
 internal fun nextVideo(app: DesktopApp, video: Video): Video? = when (video) {
     is LocalVideo -> {
         val show = showFolder(app, video.file)
-        val copies = show?.let { copiesOf(app, it) }.orEmpty()
+        val copies = show?.let { loadShowMatches(app)[it] }.orEmpty()
         val next = if (copies.isEmpty()) null else nextInShow(app, show, copies, video)
         // a file the show's pages don't list goes on through its folder
         if (next == null) nextFile(video.file) else next.video
@@ -206,15 +201,10 @@ private fun nextEpisode(app: DesktopApp, video: ServerVideo): Video? {
     val item = video.item
     val series = item.seriesId?.takeIf { item.type == ItemType.Episode } ?: return null
     val alone = listOf(ServerCopy(video.account, ServerItem(series, ItemType.Show, item.seriesName.orEmpty())))
-    val name = item.seriesName?.takeIf { app.settings.serverShowsMixed(video.account.id) }
-    val folder = name?.let {
-        app.settings.libraryRoot?.let(::File)?.let(::foldersIn)?.firstOrNull { dir ->
-            titleKey(app.settings.title(dir.name)) == titleKey(name)
-        }
+    val merged = loadShowMatches(app).entries.firstOrNull { (_, copies) ->
+        copies.any { it.account.id == video.account.id && it.item.id == series }
     }
-    val copies = folder?.let { copiesOf(app, it) }.orEmpty()
-        .takeIf { copies -> copies.any { it.account.id == video.account.id && it.item.id == series } }
-    return nextInShow(app, folder.takeIf { copies != null }, copies ?: alone, video)?.video
+    return nextInShow(app, merged?.key, merged?.value ?: alone, video)?.video
 }
 
 /**
@@ -336,19 +326,11 @@ private fun stopped(app: DesktopApp, root: File): List<Resume> {
                 title = title,
                 left = RecentVideos.timeLeft(settings.duration(path) - settings.position(path)),
                 progress = settings.progress(path),
-                of = generateSequence(parent) { it.parentFile }.firstOrNull { it.parentFile == root }
-                    ?.let { titleKey(settings.title(it.name)) },
+                of = generateSequence(parent) { it.parentFile }.firstOrNull { it.parentFile == root }?.path,
             )
         }
         .toList()
 }
-
-/** The videos in [folder] and the folders under it, at most [depth] levels down, as a show split into seasons has. */
-private fun videosUnder(folder: File, depth: Int = 3): List<File> =
-    if (depth == 0) emptyList() else videosIn(folder) + foldersIn(folder).flatMap { videosUnder(it, depth - 1) }
-
-private fun foldersIn(folder: File): List<File> =
-    folder.listFiles().orEmpty().filter { it.isDirectory && !it.isHidden }.sortedWith(compareBy(NaturalOrder) { it.name })
 
 /** The first video in [folder]'s subfolders, for a show split into seasons, looking at most [depth] levels down. */
 private fun coverIn(folder: File, depth: Int = 3): File? {
@@ -368,7 +350,14 @@ private fun playedHere(app: DesktopApp, account: ServerAccount): List<String> {
  * What to go on with on the media servers: what was stopped partway here, and the servers' own
  * continue watching lists, a video in both listed once.
  */
-private fun serverResume(app: DesktopApp): List<Resume> = app.serverLibrary.accounts.flatMap { account ->
+private fun serverResume(
+    app: DesktopApp,
+    matches: Map<File, List<ServerCopy>>,
+): List<Resume> = app.serverLibrary.accounts.flatMap { account ->
+    // the folder each of the account's merged shows is under
+    val folders = matches
+        .flatMap { (dir, copies) -> copies.filter { it.account.id == account.id }.map { it.item.id to dir.path } }
+        .toMap()
     val settings = app.settings
     val theirs = app.serverLibrary.home(account)?.resume.orEmpty()
     val mine = playedHere(app, account).mapNotNull { id ->
@@ -394,7 +383,7 @@ private fun serverResume(app: DesktopApp): List<Resume> = app.serverLibrary.acco
                 title = title,
                 left = RecentVideos.timeLeft(length - position),
                 progress = (position / length).toFloat().coerceIn(0f, 1f),
-                of = show?.let(::titleKey),
+                of = item.seriesId?.takeIf { show != null }?.let(folders::get),
                 faded = !app.serverLibrary.reachable(account),
             )
         }
@@ -483,14 +472,15 @@ private fun serverCard(copy: ServerCopy, above: ServerPlace?): Card {
     }
 }
 
-/** The mixed-in servers' copies of the show in [folder], matched by its title. */
-private fun copiesOf(app: DesktopApp, folder: File): List<ServerCopy> {
-    val title = titleKey(app.settings.title(folder.name))
-    return app.serverLibrary.accounts.filter { app.settings.serverShowsMixed(it.id) }.mapNotNull { account ->
-        app.serverLibrary.home(account)?.items
-            ?.firstOrNull { it.type == ItemType.Show && titleKey(it.name) == title }
-            ?.let { ServerCopy(account, it) }
-    }
+/** The library's folders as far as servers' shows are matched with them; none without a server. */
+private fun showsToMatch(app: DesktopApp): List<LocalShow> =
+    if (app.servers.accounts.isEmpty()) emptyList() else localShows(app.settings.libraryRoot?.let(::File))
+
+/** As [showMatches], after listing what it needs from the servers. Call it off the UI thread. */
+private fun loadShowMatches(app: DesktopApp): Map<File, List<ServerCopy>> {
+    val shows = showsToMatch(app)
+    showCandidates(app, shows).values.flatten().forEach(app.serverLibrary::loadNumbering)
+    return showMatches(app, shows)
 }
 
 private fun videoTitles(app: DesktopApp, videos: List<File>): List<String> =
@@ -500,9 +490,14 @@ private fun fileCards(app: DesktopApp, videos: List<File>): List<Card.LocalFile>
     videoTitles(app, videos).mapIndexed { i, title -> Card.LocalFile(LocalVideo(videos[i]), title, i + 1) }
 
 /** The sections of the library's top: local folders and videos, with what the servers have among or after them. */
-private fun homeSections(app: DesktopApp, listing: Listing, continuing: Boolean): List<Section> {
+private fun homeSections(
+    app: DesktopApp,
+    listing: Listing,
+    matches: Map<File, List<ServerCopy>>,
+    continuing: Boolean,
+): List<Section> {
     val folders = listing.folders.map { folder ->
-        Card.LocalFolder(folder, app.settings.title(folder.dir.name), copiesOf(app, folder.dir))
+        Card.LocalFolder(folder, app.settings.title(folder.dir.name), matches[folder.dir].orEmpty())
     }
     val videos = fileCards(app, listing.videos)
     val here = folders.flatMapTo(HashSet()) { card -> card.copies.map { it.account.id to it.item.id } }
@@ -586,14 +581,14 @@ private fun pageSections(
     listing: Listing,
     season: Int?,
     above: List<File>,
+    matches: Map<File, List<ServerCopy>>,
 ): List<Section>? {
     val visible = app.serverLibrary.accounts.mapTo(HashSet()) { it.id }
     fun List<ServerCopy>.visible() = filter { it.account.id in visible }
     val shows = when (place) {
         // only a folder at the top of the library is a show, and a season's folder is inside one
         null -> folder?.let { if (season != null) it.parentFile else it }
-            ?.takeIf { it.parentFile == app.settings.libraryRoot?.let(::File) }
-            ?.let { copiesOf(app, it) }.orEmpty()
+            ?.let { matches[it] }.orEmpty()
         is ServerPlace.Show -> place.copies.visible()
         is ServerPlace.Season -> emptyList()
         is ServerPlace.Folder -> emptyList()
@@ -871,9 +866,12 @@ private fun FolderContents(
     val root = app.settings.libraryRoot?.let(::File)
     val season = folder?.takeIf { place == null && it.parentFile?.parentFile == root }?.let { seasonNumber(it.name) }
     var besideSeason by remember(folder) { mutableStateOf(emptyList<File>()) }
+    // the library's folders as matched with the servers' shows
+    var toMatch by remember(folder) { mutableStateOf(emptyList<LocalShow>()) }
     // listed again when a menu changes what's watched, for the folders' counts
-    LaunchedEffect(folder, app.settings.progressChanges) {
+    LaunchedEffect(folder, app.settings.progressChanges, app.servers.accounts) {
         if (folder == null) return@LaunchedEffect
+        toMatch = withContext(Dispatchers.IO) { showsToMatch(app) }
         if (season != null) besideSeason = withContext(Dispatchers.IO) { videosIn(folder.parentFile) }
         listing = withContext(Dispatchers.IO) { list(folder, app.settings) }
     }
@@ -893,16 +891,20 @@ private fun FolderContents(
     }
     val shown = listing ?: return
     if (!looked) return
+    // at the top every folder's shows, below it only those of the folder being shown or the one above
+    val candidates = if (place == null) showCandidates(app, toMatch) else emptyMap()
+    LoadShowNumbering(app, candidates.filterKeys { atRoot || it == folder || it == folder?.parentFile }.values.flatten())
+    val matches = if (candidates.isEmpty()) emptyMap() else showMatches(app, toMatch)
     if (wanted) LoadPlayedHere(app)
     // read here, so a video taken out of the row or marked goes at once
     app.settings.progressChanges
-    val continuing = if (wanted) continueWatching(app, resume, serverResume(app)) else emptyList()
+    val continuing = if (wanted) continueWatching(app, resume, serverResume(app, matches)) else emptyList()
     // the library's own folder by its name too, as every folder below it is; the header says Library
     val title = place?.title ?: folder?.let { app.settings.title(it.name) }.orEmpty().ifEmpty { "Your library" }
     val sections = if (atRoot) {
-        homeSections(app, shown, continuing.isNotEmpty())
+        homeSections(app, shown, matches, continuing.isNotEmpty())
     } else {
-        pageSections(app, folder, place, shown, season, besideSeason) ?: return
+        pageSections(app, folder, place, shown, season, besideSeason, matches) ?: return
     }
     // under a header laid over the page, the page starts below it
     val overlay = LocalHeaderOverlay.current

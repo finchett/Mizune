@@ -84,6 +84,7 @@ internal class ServerListings(private val dir: File) {
         .put("played", item.played)
         .put("imageTag", item.imageTag)
         .put("year", item.year)
+        .put("providerIds", item.providerIds.takeIf { it.isNotEmpty() }?.let(::JSONObject))
         .put("holds", item.holds?.name)
 
     private fun item(json: JSONObject): ServerItem {
@@ -104,6 +105,7 @@ internal class ServerListings(private val dir: File) {
             played = json.getBoolean("played"),
             imageTag = string("imageTag"),
             year = int("year"),
+            providerIds = json.optJSONObject("providerIds")?.let { ids -> ids.keySet().associateWith(ids::getString) }.orEmpty(),
             holds = string("holds")?.let(ItemType::valueOf),
         )
     }

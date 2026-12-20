@@ -17,7 +17,6 @@ import app.mizune.servers.ServerStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
@@ -77,6 +76,9 @@ internal class ServerLibrary(
     /** Counts each account's sign-outs, so that a listing that was on its way isn't kept after one. */
     private val forgotten = HashMap<String, Int>()
 
+    /** What [changes] was when each place was last listed in this run. */
+    private val listedAt = ConcurrentHashMap<Pair<String, String>, Int>()
+
     /** Counts changes made from the app, so that the library lists again. */
     var changes by mutableIntStateOf(0)
         private set
@@ -125,9 +127,42 @@ internal class ServerLibrary(
         listed += account.id
     }
 
-    fun loadChildren(copy: ServerCopy) = load(copy.account, { it.children(copy.item) }) {
-        listings[copy.account.id to copy.item.id] = it
+    fun loadChildren(copy: ServerCopy) {
+        val at = changes
+        load(copy.account, { it.children(copy.item) }) {
+            listings[copy.account.id to copy.item.id] = it
+            listedAt[copy.account.id to copy.item.id] = at
+        }
     }
+
+    /**
+     * How [show]'s episodes are numbered, as far as [canPlace] needs: its seasons, and with more
+     * than one of them each season's episodes too. Null until [loadNumbering] has listed them.
+     */
+    fun numbering(show: ServerCopy): List<Numbered>? {
+        val children = children(show) ?: return null
+        val seasons = children.filter { it.type == ItemType.Season }
+        if (seasons.isEmpty()) return children.map { Numbered(it.seasonIndex, it.episodeIndex) }
+        val marks = seasons.map { Numbered(it.seasonIndex, null) }
+        if (!severalSeasons(seasons)) return marks
+        return marks + seasons.flatMap { season ->
+            val episodes = children(ServerCopy(show.account, season)) ?: return null
+            episodes.map { Numbered(season.seasonIndex, it.episodeIndex) }
+        }
+    }
+
+    /** Lists what [numbering] needs of [show] that hasn't been listed since the last change. */
+    fun loadNumbering(show: ServerCopy) {
+        fun fresh(copy: ServerCopy) {
+            if (listedAt[copy.account.id to copy.item.id] != changes) loadChildren(copy)
+        }
+        fresh(show)
+        val seasons = children(show).orEmpty().filter { it.type == ItemType.Season }
+        if (severalSeasons(seasons)) seasons.forEach { fresh(ServerCopy(show.account, it)) }
+    }
+
+    private fun severalSeasons(seasons: List<ServerItem>) =
+        seasons.mapNotNullTo(HashSet()) { it.seasonIndex?.takeIf { number -> number != 0 } }.size > 1
 
     /** Marks a video watched or unwatched on its server, in the background. */
     fun setPlayed(copy: ServerCopy, played: Boolean) {
@@ -144,6 +179,7 @@ internal class ServerLibrary(
             listings.keys.filter { it.first == accountId }.forEach(listings::remove)
             items.keys.filter { it.first == accountId }.forEach(items::remove)
             listed -= accountId
+            listedAt.keys.removeIf { it.first == accountId }
             kept.delete(accountId)
         }
     }
@@ -187,6 +223,17 @@ internal fun LoadServerHomes(app: DesktopApp, focused: Boolean = LocalWindowInfo
     }
 }
 
+/** Lists what's needed to tell whether each of [shows] can be merged with a local folder. */
+@Composable
+internal fun LoadShowNumbering(app: DesktopApp, shows: List<ServerCopy>) {
+    for (copy in shows) key(copy.account.id, copy.item.id) {
+        val status = app.servers.status(copy.account)
+        LaunchedEffect(status, app.serverLibrary.changes) {
+            withContext(Dispatchers.IO) { app.serverLibrary.loadNumbering(copy) }
+        }
+    }
+}
+
 /** Lists what's inside each of [copies], again after changes and as its server comes back. */
 @Composable
 internal fun LoadServerChildren(app: DesktopApp, copies: List<ServerCopy>) {
@@ -197,9 +244,6 @@ internal fun LoadServerChildren(app: DesktopApp, copies: List<ServerCopy>) {
         }
     }
 }
-
-/** What two titles are matched by: the same whatever their case and the width of their characters. */
-internal fun titleKey(title: String): String = Normalizer.normalize(title, Normalizer.Form.NFKC).trim().lowercase()
 
 private val seasonFolder = Regex("""(?:season\s*|s)(\d{1,2})|第\s*(\d{1,2})\s*期|specials""", RegexOption.IGNORE_CASE)
 

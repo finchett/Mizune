@@ -64,6 +64,11 @@ internal class FakeMediaServer(override val account: ServerAccount) : MediaServe
         }
     }
 
+    /** Says that the show [name] is from [year]. */
+    fun redate(name: String, year: Int) {
+        contents.getValue("shows").replaceAll { if (it.id == name) it.copy(year = year) else it }
+    }
+
     fun film(name: String) {
         add("films", ServerItem(name, ItemType.Film, name, runtime = 5400.0, imageTag = "1"))
     }

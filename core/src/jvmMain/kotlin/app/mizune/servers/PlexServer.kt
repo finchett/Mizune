@@ -62,7 +62,7 @@ class PlexServer(
     /** A [ItemType.Folder] is taken to be a library, as Plex has no other folders here. */
     override fun children(parent: ServerItem): List<ServerItem> = pages(
         if (parent.type == ItemType.Folder) {
-            "/library/sections/${encode(parent.id)}/all"
+            "/library/sections/${encode(parent.id)}/all?includeGuids=1"
         } else {
             "/library/metadata/${encode(parent.id)}/children"
         },
@@ -307,8 +307,16 @@ class PlexServer(
             },
             imageTag = json.string("thumb")?.let(::withoutToken),
             year = json.int("year"),
+            providerIds = providerIds(json),
         )
     }
+
+    /** From the `Guid` entries, such as `tvdb://12345`; the older `guid` string isn't one of them. */
+    private fun providerIds(json: JSONObject): Map<String, String> = json.objects("Guid").mapNotNull { guid ->
+        val id = guid.string("id") ?: return@mapNotNull null
+        val provider = id.substringBefore("://", "").takeIf { it in ServerItem.PROVIDERS } ?: return@mapNotNull null
+        id.substringAfter("://").substringBefore('?').takeIf { it.isNotBlank() }?.let { provider to it }
+    }.toMap()
 
     private fun parseSubtitle(stream: JSONObject, index: Int): RemoteSubtitle {
         val codec = stream.string("codec") ?: stream.string("format").orEmpty()
