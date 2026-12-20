@@ -122,10 +122,11 @@ class PlexServer(
         )
     }
 
+    override val givesEmbeddedText: Boolean get() = false
+
     /**
      * Only external text tracks, which the server serves as files. Null for picture tracks and for
-     * tracks inside the video: there is no confirmed way to get an embedded track's text from a
-     * Plex server without its transcoder.
+     * tracks inside the video, which Plex doesn't serve; those are read from the file itself.
      */
     override fun subtitleText(playback: Playback, track: RemoteSubtitle): SubtitleText? {
         val path = track.path

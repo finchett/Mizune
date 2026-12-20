@@ -26,6 +26,9 @@ interface MediaServer {
 
     fun playback(itemId: String): Playback
 
+    /** Whether [subtitleText] gives the text of tracks inside a video. If not, they're read from the file. */
+    val givesEmbeddedText: Boolean get() = true
+
     /**
      * The text of one of [playback]'s tracks, or null where there is none to fetch: a picture track,
      * or one the kind of server can't give the text of.

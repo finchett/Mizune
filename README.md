@@ -71,7 +71,7 @@ Subtitles can be files next to the video or tracks inside it: SRT, ASS and WebVT
 subtitles (PGS), which are read with OCR (Tesseract on a computer, Google's ML Kit on Android).
 
 On desktop, Mizune can also play from a [Jellyfin](https://jellyfin.org/) or
-[Plex](https://www.plex.tv/) server, with the same lookups and Anki cards, using the server's text
+[Plex](https://www.plex.tv/) server, with the same lookups and Anki cards, using the server's
 subtitles. Add a server under Settings › General › Media servers. Its shows are mixed in with the
 ones in your folder unless you keep them in a group of their own, which you choose from the
 server's icon at the top left of the library. The icon also shows when the server can't be reached
@@ -206,8 +206,10 @@ The app shows these once, on first run.
 - Picture subtitles can only be read in English and Japanese. Other peek languages need text
   subtitles.
 - Subtitle files next to a video aren't found when the video is opened from another app.
-- Mizune can't read picture subtitles (such as PGS) from a media server. From a Plex server it
-  only reads separate subtitle files, not the subtitle tracks inside a video.
+- Subtitle tracks inside a video on a Plex server, and picture subtitles from either server, can
+  only be read from MKV files whose index lists them, which files made by mkvmerge or FFmpeg
+  normally do. VobSub and DVB picture subtitles, and picture subtitles in separate files, aren't
+  read from a media server.
 - Media servers send Mizune the original file without transcoding it, so your connection has to be
   fast enough for that file. Seek bar previews are off for these videos.
 - Plex asks for Plex Pass or Remote Watch Pass to play from a server away from your network.

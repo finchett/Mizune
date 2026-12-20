@@ -135,8 +135,8 @@ Other note types are matched by their field names.
   [ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2) on Android, whose
   bundled Japanese model reads English too. Only tracks in the study or peek language that no
   text track covers are read. Their timing comes from the file, so they can be used a second
-  after the video opens. Each line's text is read a few lines ahead of playback and the rest in
-  the background, at about 50 ms a line on an M-series Mac and 20–50 ms on a recent Android
+  after the video opens. Each line's text is read a few lines ahead of playback and, for a file
+  on this computer or phone, the rest in the background, at about 50 ms a line on an M-series Mac and 20–50 ms on a recent Android
   phone. The text is kept, so a second viewing needs no OCR.
 - Tracks, audio included, are picked by the languages in settings. A track chosen for one video
   (the cog in the player) overrides that for that video. A track's language tag is checked
@@ -175,8 +175,31 @@ words, and only then gives the local address to mpv. The server always sends the
 
 Mizune fetches text subtitle tracks from the server and caches the parsed tracks by the video's
 key and the file's version. A set isn't cached if it's empty or a track failed to load. Jellyfin
-can give the text of tracks inside a video as well as separate files. For Plex, only separate files
-are read, as there is no confirmed way to get an embedded track without its transcoder.
+can give the text of tracks inside a video as well as separate files. Plex only serves separate
+files, so Mizune reads the tracks inside a video from the file itself.
+
+### Reading tracks inside a video
+
+`MatroskaSubtitleExtractor.extractCued` reads an MKV file over HTTP range requests, using the
+file's index (the Cues, usually at the end), which lists where each subtitle block is. It fetches
+the start of the file for the list of tracks, then the index, then the blocks. A track is matched with
+the server's by its position in the file, and its codec and language have to agree. For a
+24-minute episode with two text tracks this is well under 100 KB.
+
+`HttpRangeSource` makes the requests. Parts that are close together are asked for at once, four
+requests run at a time, and it stops after 64 MB or 50,000 requests. An answer that isn't the part
+asked for is hung up on without being read, so a server that ignores ranges never sends Mizune the
+whole video. A track that the index doesn't list is left unread, because finding its blocks would
+mean reading the whole file.
+
+PGS tracks are read the same way, for both Plex and Jellyfin. Their timing needs only the first
+2 KB of each block. A line's picture is fetched when the line is about to be shown, so unlike a
+local file's, the rest of the track isn't read in the background, and lines not yet reached are
+blank in the transcript. The timing and the text already read are kept, so those lines need
+nothing from the server next time.
+
+The known-word percentage counts a server video's text tracks, including ones read this way. As
+with local files, picture subtitles aren't counted.
 
 The server is told when playback starts, about every ten seconds while playing, after a pause or a
 seek, and when it stops. A video watched to the end is marked watched. A quick look reports the
@@ -214,8 +237,8 @@ a show's or folder's page when it's opened, and both after something is watched.
 being reachable, the cards already listed stay in place, faded. After a restart they don't appear
 until the server can be reached.
 
-Mizune doesn't transcode, download videos for offline use, read a server's picture subtitles or
-draw seek bar previews for server videos. Media servers aren't supported on Android or in the
+Mizune doesn't transcode, download videos for offline use or draw seek bar previews for server
+videos. Media servers aren't supported on Android or in the
 browser extension.
 
 ## Updates

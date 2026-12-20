@@ -42,7 +42,9 @@ private class FakePlayingJellyfin : AutoCloseable {
     @Volatile var position = 0.0
     /** The codec of the only subtitle track, or null for the usual two text tracks. */
     @Volatile var pictureTrack: String? = null
-    private val video = javaClass.getResourceAsStream("/episode.mkv")!!.use { it.readBytes() }
+    /** The test resource every episode streams. */
+    @Volatile var file = "/episode.mkv"
+    private val video by lazy { javaClass.getResourceAsStream(file)!!.use { it.readBytes() } }
     private val threads = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         executor = threads
@@ -97,7 +99,7 @@ private class FakePlayingJellyfin : AutoCloseable {
     private fun playbackInfo(): JSONObject {
         fun track(index: Int, language: String, codec: String) = JSONObject()
             .put("Type", "Subtitle").put("Index", index).put("Language", language).put("Codec", codec)
-            .put("IsTextSubtitleStream", codec != "PGSSUB")
+            .put("IsTextSubtitleStream", codec != "PGSSUB" && codec != "DVDSUB")
         val tracks = pictureTrack?.let { listOf(track(2, "jpn", it)) } ?: listOf(track(2, "jpn", "srt"), track(3, "eng", "ass"))
         val source = JSONObject().put("Id", "source").put("Container", "mkv").put("ETag", "v1")
             .put("RunTimeTicks", 60 * TICKS).put("MediaStreams", JSONArray(tracks))
@@ -315,15 +317,49 @@ class ServerPlaybackTest {
         assertEquals(0, fake.count("/stream"))
     }
 
-    @Test
-    fun pictureSubtitlesAreSaidToBeUnreadable() {
+    /** `pictures.mkv`, from `mkvmerge.mkv`'s sources (see core's CuedSubtitlesTest): video, English SRT, Japanese PGS. */
+    @Test(timeout = 60_000)
+    fun picturesAreTimedFromTheStreamAndFetchedAsTheirLinesAreAskedFor() {
         fake.pictureTrack = "PGSSUB"
+        fake.file = "/pictures.mkv"
         val playback = app.serverPlayback(episode)
         val text = app.loadSubtitles(episode, playback)
         assertEquals(emptyList<Any>(), text)
-        assertTrue(app.pictureSubtitlesOnly(playback, text))
-        assertEquals(emptyList<Any>(), app.openPictureTracks(episode, text))
+        assertEquals(null, app.pictureSubtitleNote(playback, text))
+        val track = app.openPictureTracks(episode, text, playback).single()
+        assertEquals(6, track.cues.size)
+        assertEquals(2.0, track.cues.first().start, 0.01)
         assertEquals(0, fake.count("/Subtitles/"))
+        val timing = fake.count("/stream")
+        assertTrue("$timing", timing in 1..20)
+
+        // the same file again needs nothing from the server
+        app.openPictureTracks(episode, text, playback)
+        assertEquals(timing, fake.count("/stream"))
+
+        val lines = track.pictures!!
+        assumeTrue(
+            "no Tesseract here",
+            runCatching { TesseractRecognizer(TesseractRecognizer.dataDir(File(dir, "ocr"), listOf("jpn")), "jpn").close() }.isSuccess,
+        )
+        lines.start()
+        lines.want(2, ahead = 1)
+        waitFor("two lines") { lines.readCount == 2 }
+        Thread.sleep(300)
+        assertEquals("a request a line", timing + 2, fake.count("/stream"))
+        lines.close()
+    }
+
+    @Test
+    fun otherPictureSubtitlesAreSaidToBeUnreadable() {
+        fake.pictureTrack = "DVDSUB"
+        val playback = app.serverPlayback(episode)
+        assertEquals(
+            "Mizune can only read picture subtitles that are PGS tracks inside the video.",
+            app.pictureSubtitleNote(playback, emptyList()),
+        )
+        assertEquals(emptyList<Any>(), app.openPictureTracks(episode, emptyList(), playback))
+        assertEquals(0, fake.count("/stream"))
     }
 
     @Test(timeout = 60_000)

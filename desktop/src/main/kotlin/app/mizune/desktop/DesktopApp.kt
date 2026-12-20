@@ -19,7 +19,10 @@ import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerSignedOut
 import app.mizune.servers.StreamProxy
 import app.mizune.stats.UsageStats
+import app.mizune.subs.CuedTrack
 import app.mizune.subs.EmbeddedSubtitleCache
+import app.mizune.subs.ImageSubtitleTrack
+import app.mizune.subs.PictureIndex
 import app.mizune.subs.ImageSubtitles
 import app.mizune.subs.MatroskaSubtitleExtractor
 import app.mizune.subs.SubtitleEncoding
@@ -224,10 +227,14 @@ class DesktopApp(
      * cover. For a media server's video, the text tracks its server gives: [playback] is how the
      * server said to play it, asked for here when the caller doesn't have it.
      */
-    fun loadSubtitles(item: Video, playback: Playback? = null): List<SubtitleTrack> = when (item) {
-        is LocalVideo -> loadSubtitles(item.file)
-        is ServerVideo -> loadSubtitles(item, playback ?: serverPlayback(item))
-    }
+    fun loadSubtitles(item: Video, playback: Playback? = null): List<SubtitleTrack> = loadSubtitles(item, playback) {}
+
+    /** As [loadSubtitles], telling [problem] why any of a server video's tracks are missing. */
+    internal fun loadSubtitles(item: Video, playback: Playback?, problem: (SubtitleProblem) -> Unit): List<SubtitleTrack> =
+        when (item) {
+            is LocalVideo -> loadSubtitles(item.file)
+            is ServerVideo -> loadSubtitles(item, playback ?: serverPlayback(item), problem)
+        }
 
     private fun server(video: ServerVideo): MediaServer = servers.server(video.account) ?: throw ServerSignedOut()
 
@@ -237,26 +244,55 @@ class DesktopApp(
     /** Tracks that aren't kept, as some are still to be had. */
     private class NotKept(val tracks: List<SubtitleTrack>) : Exception()
 
-    private fun loadSubtitles(video: ServerVideo, playback: Playback): List<SubtitleTrack> = try {
+    private fun loadSubtitles(video: ServerVideo, playback: Playback, problem: (SubtitleProblem) -> Unit): List<SubtitleTrack> = try {
+        val server = server(video)
+        val text = playback.subtitles.filterNot(RemoteSubtitle::picture)
+        // tracks the server won't give, which are read out of the video itself
+        var inside = if (server.givesEmbeddedText) emptyList() else text.filterNot(RemoteSubtitle::external)
+        if (inside.isNotEmpty() && !playback.isMatroska) {
+            problem(SubtitleProblem.NotMatroska)
+            inside = emptyList()
+        }
         subtitleCache.load("${video.key}|${playback.version}") {
-            val server = server(video)
             val tracks = mutableListOf<SubtitleTrack>()
             var failure: Exception? = null
-            for (remote in playback.subtitles.filterNot(RemoteSubtitle::picture)) {
+            var missing = false
+            fun failed(e: Exception) {
+                logError("media server subtitles ${video.key}", e)
+                failure = e
+                problem(SubtitleProblem.of(e))
+            }
+            // two tracks of one title and language still have to be told apart
+            fun add(index: Int, track: SubtitleTrack) {
+                tracks += if (tracks.none { it.name == track.name }) track
+                else SubtitleTrack("$index ${track.name}", track.language, track.cues)
+            }
+            for (remote in text - inside.toSet()) {
                 try {
-                    val text = server.subtitleText(playback, remote) ?: continue
-                    val track = SubtitleFiles.parseSidecar(text.fileName, text.text) ?: continue
-                    // two tracks of one title and language still have to be told apart
-                    tracks += if (tracks.none { it.name == track.name }) track
-                    else SubtitleTrack("${remote.index} ${track.name}", track.language, track.cues)
+                    val given = server.subtitleText(playback, remote) ?: continue
+                    add(remote.index, SubtitleFiles.parseSidecar(given.fileName, given.text) ?: continue)
                 } catch (e: Exception) {
-                    logError("media server subtitles ${video.key}", e)
-                    failure = e
+                    failed(e)
+                }
+            }
+            if (inside.isNotEmpty()) {
+                try {
+                    val read = MatroskaSubtitleExtractor(playback.ranges()).extractCued(inside.map { playback.wanted(it) })
+                    for ((remote, found) in inside.zip(read)) {
+                        if (found is CuedTrack.Text) {
+                            add(remote.index, found.track)
+                        } else {
+                            missing = true
+                            problem(if (found == CuedTrack.Uncued) SubtitleProblem.Uncued else SubtitleProblem.Unreadable)
+                        }
+                    }
+                } catch (e: Exception) {
+                    failed(e)
                 }
             }
             if (tracks.isEmpty()) failure?.let { throw it }
             // nothing at all isn't kept either, so subtitles added on the server are found next time
-            if (tracks.isEmpty() || failure != null) throw NotKept(tracks)
+            if (tracks.isEmpty() || failure != null || missing) throw NotKept(tracks)
             tracks
         }
     } catch (e: NotKept) {
@@ -264,14 +300,22 @@ class DesktopApp(
     }
 
     /**
-     * Whether the server has subtitles in the study or peek language only as pictures, with no
-     * track among [text] in that language.
+     * Why the server's picture subtitles can't be read, where it has some in the study or peek
+     * language and no track among [text] is in that language. Null for tracks that can be read.
      */
-    internal fun pictureSubtitlesOnly(playback: Playback, text: List<SubtitleTrack>): Boolean {
+    internal fun pictureSubtitleNote(playback: Playback, text: List<SubtitleTrack>): String? {
         val languages = listOfNotNull(settings.targetLanguage, settings.peekLanguage)
-        return playback.subtitles.any { track ->
+        val pictures = playback.subtitles.filter { track ->
             val language = SubtitleFiles.codeForTag(track.language)
             track.picture && language != null && language in languages && text.none { SubtitleFiles.isLanguage(it, language) }
+        }
+        val pgs = pictures.filter { !it.external && it.codec.lowercase() in PGS_CODECS }
+        return when {
+            pictures.isEmpty() -> null
+            pgs.isEmpty() -> "Mizune can only read picture subtitles that are PGS tracks inside the video."
+            pgs.none { ImageSubtitles.model(SubtitleFiles.codeForTag(it.language)!!) != null } ->
+                "Mizune can only read picture subtitles in English and Japanese."
+            else -> null
         }
     }
 
@@ -299,28 +343,81 @@ class DesktopApp(
      * [text] covers them: ready at once with their timing, their text read by OCR as they're
      * played (see [app.mizune.subs.PictureLines]) and kept for next time. Scans
      * the file, so call it off the UI thread; the tracks are closed with the session. A media
-     * server's pictures aren't read.
+     * server's video has only the timing and the lines near the one playing fetched, and [problem]
+     * is told why its pictures can't be found.
      */
-    fun openPictureTracks(item: Video, text: List<SubtitleTrack>): List<SubtitleTrack> = when (item) {
+    internal fun openPictureTracks(
+        item: Video,
+        text: List<SubtitleTrack>,
+        playback: Playback? = null,
+        problem: (SubtitleProblem) -> Unit = {},
+    ): List<SubtitleTrack> = when (item) {
         is LocalVideo -> openPictureTracks(item.file, text)
-        is ServerVideo -> emptyList()
+        is ServerVideo -> openServerPictures(item, text, playback ?: serverPlayback(item), problem)
     }
+
+    /** The study and peek languages that pictures would have to supply. */
+    private fun pictureLanguages(text: List<SubtitleTrack>) =
+        listOfNotNull(settings.targetLanguage, settings.peekLanguage).filter { code ->
+            ImageSubtitles.model(code) != null && text.none { SubtitleFiles.isLanguage(it, code) }
+        }
 
     private fun openPictureTracks(video: File, text: List<SubtitleTrack>): List<SubtitleTrack> {
         if (!SubtitleFiles.isMatroska(video.name)) return emptyList()
-        val languages = listOfNotNull(settings.targetLanguage, settings.peekLanguage).filter { code ->
-            ImageSubtitles.model(code) != null && text.none { SubtitleFiles.isLanguage(it, code) }
-        }
+        val languages = pictureLanguages(text)
         if (languages.isEmpty()) return emptyList()
         val images = RandomAccessFile(video, "r").use { MatroskaSubtitleExtractor(it.channel).extractAll().second }
-        return ImageSubtitles.tracksToRead(text, images, languages).map { track ->
-            val model = ImageSubtitles.model(track)!!
-            ImageSubtitles.open(
-                track,
-                newRecognizer = { TesseractRecognizer(TesseractRecognizer.dataDir(cacheDir, listOf(model)), model) },
-                store = subtitleCache.lineStore("${identity(video)}|ocr|${track.name}|${track.lineCount}"),
-            )
+        return ocr(identity(video), ImageSubtitles.tracksToRead(text, images, languages))
+    }
+
+    private fun openServerPictures(
+        video: ServerVideo,
+        text: List<SubtitleTrack>,
+        playback: Playback,
+        problem: (SubtitleProblem) -> Unit,
+    ): List<SubtitleTrack> {
+        val languages = pictureLanguages(text)
+        val inside = playback.subtitles.filter {
+            it.picture && !it.external && it.codec.lowercase() in PGS_CODECS && SubtitleFiles.codeForTag(it.language) in languages
         }
+        if (inside.isEmpty()) return emptyList()
+        if (!playback.isMatroska) {
+            problem(SubtitleProblem.NotMatroska)
+            return emptyList()
+        }
+        val identity = "${video.key}|${playback.version}"
+        val file = playback.ranges()
+        var missing: SubtitleProblem? = null
+        var found = emptyList<PictureIndex>()
+        try {
+            // which tracks are read goes by the languages in settings, which can change
+            found = subtitleCache.pictures("$identity|${inside.map { it.index }}") {
+                val read = MatroskaSubtitleExtractor(file).extractCued(inside.map { playback.wanted(it) })
+                if (CuedTrack.Uncued in read) missing = SubtitleProblem.Uncued
+                else if (read.any { it !is CuedTrack.Picture }) missing = SubtitleProblem.Unreadable
+                val indexes = read.filterIsInstance<CuedTrack.Picture>().map { it.index }
+                // a set with a track missing isn't kept
+                if (missing != null) throw NotKeptPictures(indexes)
+                indexes
+            }
+        } catch (e: NotKeptPictures) {
+            found = e.tracks
+        }
+        missing?.let(problem)
+        // a source for each block, so a long showing doesn't use up one budget
+        val images = found.map { index -> index.open { at, length -> playback.ranges().bytes(at, length) } }
+        return ocr(identity, ImageSubtitles.tracksToRead(text, images, languages))
+    }
+
+    private class NotKeptPictures(val tracks: List<PictureIndex>) : Exception()
+
+    private fun ocr(identity: String, tracks: List<ImageSubtitleTrack>): List<SubtitleTrack> = tracks.map { track ->
+        val model = ImageSubtitles.model(track)!!
+        ImageSubtitles.open(
+            track,
+            newRecognizer = { TesseractRecognizer(TesseractRecognizer.dataDir(cacheDir, listOf(model)), model) },
+            store = subtitleCache.lineStore("$identity|ocr|${track.name}|${track.lineCount}"),
+        )
     }
 
     /** What [item]'s subtitles are read from, which changes when they may have. */

@@ -159,6 +159,7 @@ import app.mizune.ui.TappableText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.CopyOnWriteArrayList
 import java.awt.Cursor
 import app.mizune.ui.MenuGroup
 import app.mizune.ui.MenuToggle
@@ -194,6 +195,8 @@ class PlayerKeys {
 /** A [PlayerKeys.notice]. Each is its own object, so saying the same thing twice shows it again. */
 class Notice(val text: String)
 
+private const val NO_SUBTITLES = "No text subtitles found for this video."
+
 @Composable
 internal fun PlayerScreen(
     app: DesktopApp,
@@ -223,30 +226,45 @@ internal fun PlayerScreen(
             return@LaunchedEffect
         }
         val playback = (opened as Opening.Ready).playback
-        val tracks = withContext(Dispatchers.IO) { runCatching { app.loadSubtitles(session.video, playback) } }
+        // why some of a server video's tracks are missing
+        val server = (session.video as? ServerVideo)?.account?.name
+        val problems = CopyOnWriteArrayList<SubtitleProblem>()
+        val tracks = withContext(Dispatchers.IO) {
+            runCatching { app.loadSubtitles(session.video, playback) { problems += it } }
+        }
         val text = tracks.getOrElse {
             app.logError("subtitles ${session.video.key}", it)
-            subtitleStatus = "Couldn't read subtitles: ${it.message}"
+            subtitleStatus = if (server == null) "Couldn't read subtitles: ${it.message}"
+            else (problems.firstOrNull() ?: SubtitleProblem.of(it)).message(server)
             subtitlesRead = true
             return@LaunchedEffect
         }
         session.setTracks(text)
-        subtitleStatus = if (text.isEmpty()) "No text subtitles found for this video." else null
+        // a server's pictures may still be to come, so nothing is said to be missing until they've been looked for
+        if (server == null) subtitleStatus = if (text.isEmpty()) NO_SUBTITLES else null
+        else if (text.isNotEmpty()) subtitleStatus = null
         subtitlesRead = true
-        if (playback != null && app.pictureSubtitlesOnly(playback, text)) {
-            val note = "Picture subtitles from a media server can't be read yet."
-            if (text.isEmpty()) subtitleStatus = note else readingNote = note
-        }
 
         // picture subtitles come in a moment later: their timing now, their text as they play
-        val pictures = withContext(Dispatchers.IO) { runCatching { app.openPictureTracks(session.video, text) } }
+        val pictures = withContext(Dispatchers.IO) {
+            runCatching { app.openPictureTracks(session.video, text, playback) { problems += it } }
+        }
         pictures.onSuccess { list ->
             if (list.isEmpty()) return@onSuccess
             session.setTracks(text + list)
             if (text.isEmpty()) subtitleStatus = null
         }.onFailure {
             app.logError("picture subtitles ${session.video.key}", it)
-            readingNote = "Couldn't read picture subtitles"
+            if (server == null) readingNote = "Couldn't read picture subtitles" else problems += SubtitleProblem.of(it)
+        }
+        if (server != null && playback != null) {
+            val all = text + pictures.getOrNull().orEmpty()
+            val note = problems.firstOrNull()?.message(server) ?: app.pictureSubtitleNote(playback, all)
+            if (all.isEmpty()) subtitleStatus = note ?: NO_SUBTITLES
+            // with other subtitles to show, only a missing study or peek language is worth a note
+            else if (listOfNotNull(settings.targetLanguage, settings.peekLanguage).any { code -> all.none { SubtitleFiles.isLanguage(it, code) } }) {
+                readingNote = note
+            }
         }
     }
 
