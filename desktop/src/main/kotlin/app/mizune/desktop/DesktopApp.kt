@@ -253,7 +253,7 @@ class DesktopApp(
             problem(SubtitleProblem.NotMatroska)
             inside = emptyList()
         }
-        subtitleCache.load("${video.key}|${playback.version}") {
+        subtitleCache.load("${video.key}|${playback.version}|$SERVER_TRACKS") {
             val tracks = mutableListOf<SubtitleTrack>()
             var failure: Exception? = null
             var missing = false
@@ -423,7 +423,7 @@ class DesktopApp(
     /** What [item]'s subtitles are read from, which changes when they may have. */
     internal fun subtitleSources(item: Video, playback: Playback? = null): List<String> = when (item) {
         is LocalVideo -> listOf(identity(item.file)) + sidecarsFor(item.file).map(::identity)
-        is ServerVideo -> listOf(item.key, (playback ?: serverPlayback(item)).version.orEmpty())
+        is ServerVideo -> listOf(item.key, (playback ?: serverPlayback(item)).version.orEmpty(), SERVER_TRACKS)
     }
 
     private fun sidecarsFor(video: File): List<File> = video.parentFile?.listFiles().orEmpty()
@@ -434,5 +434,7 @@ class DesktopApp(
 
     companion object {
         private val BUNDLED = listOf("JMdict_english.zip")
+        /** Changes with what's read of a server video's subtitles, so what was kept before is read again. */
+        private const val SERVER_TRACKS = "embedded"
     }
 }
