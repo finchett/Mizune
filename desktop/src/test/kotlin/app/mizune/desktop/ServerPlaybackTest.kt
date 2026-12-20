@@ -1,6 +1,21 @@
 package app.mizune.desktop
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performMouseInput
+import org.jetbrains.skia.Image
+import java.awt.Color
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.imageio.ImageIO
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.mizune.desktop.mpv.MpvLib
@@ -30,6 +45,7 @@ import java.util.prefs.Preferences
 
 private const val TOKEN = "made-up-token"
 private const val TICKS = 10_000_000L
+private val THUMBNAILS = listOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.CYAN, Color.MAGENTA)
 
 /** A Jellyfin server with one show of two seasons; every episode is the same one-minute test video. */
 private class FakePlayingJellyfin : AutoCloseable {
@@ -44,6 +60,10 @@ private class FakePlayingJellyfin : AutoCloseable {
     @Volatile var pictureTrack: String? = null
     /** The test resource every episode streams. */
     @Volatile var file = "/episode.mkv"
+    /** Whether the server has made preview sheets: six thumbnails, one every ten seconds, four to a sheet. */
+    @Volatile var trickplay = false
+    /** Sheets aren't sent until this opens. */
+    @Volatile var sheetGate = CountDownLatch(0)
     private val video by lazy { javaClass.getResourceAsStream(file)!!.use { it.readBytes() } }
     private val threads = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -64,6 +84,23 @@ private class FakePlayingJellyfin : AutoCloseable {
         .put("UserData", JSONObject().put("PlaybackPositionTicks", (if (season == 1 && number == 1) position else 0.0).toLong() * TICKS))
 
     private fun items(vararg items: JSONObject) = JSONObject().put("Items", JSONArray(items.toList())).put("TotalRecordCount", items.size)
+
+    private fun sheets() = JSONObject().put("Width", 320).put("Height", 180).put("TileWidth", 2).put("TileHeight", 2)
+        .put("ThumbnailCount", 6).put("Interval", 10_000).put("Bandwidth", 1)
+
+    /** Sheet [index] of the previews, each thumbnail its own colour; the last has only its top row. */
+    private fun sheet(index: Int): ByteArray {
+        val rows = if (index == 0) 2 else 1
+        val image = BufferedImage(640, 180 * rows, BufferedImage.TYPE_INT_RGB)
+        image.createGraphics().apply {
+            for (tile in 0 until 2 * rows) {
+                color = THUMBNAILS[index * 4 + tile]
+                fillRect(tile % 2 * 320, tile / 2 * 180, 320, 180)
+            }
+            dispose()
+        }
+        return ByteArrayOutputStream().also { ImageIO.write(image, "jpg", it) }.toByteArray()
+    }
 
     private fun answer(exchange: HttpExchange) {
         val path = exchange.requestURI.path
@@ -91,7 +128,15 @@ private class FakePlayingJellyfin : AutoCloseable {
                 val season = exchange.requestURI.query.substringAfter("seasonId=s").take(1).toInt()
                 json(items(episode(season, 1), episode(season, 2)))
             }
-            path.startsWith("/Items/e") -> json(episode(path[8].digitToInt(), path[9].digitToInt()))
+            "/Trickplay/" in path -> {
+                sheetGate.await(30, TimeUnit.SECONDS)
+                send(exchange, 200, sheet(path.substringAfterLast('/').removeSuffix(".jpg").toInt()))
+            }
+            path.startsWith("/Items/e") -> {
+                val item = episode(path[8].digitToInt(), path[9].digitToInt())
+                if (trickplay) item.put("Trickplay", JSONObject().put("source", JSONObject().put("320", sheets())))
+                json(item)
+            }
             else -> send(exchange, 404, ByteArray(0))
         }
     }
@@ -193,6 +238,80 @@ class ServerPlaybackTest {
         }
     }
 
+    /** Asks for the picture at [at] seconds as the seek bar would, and gives the colour in its middle. */
+    private fun PlayerSession.colourAt(at: Double): Color {
+        val step = previews.stepOf(at, duration.value)
+        previews.request(step, duration.value, 384)
+        waitFor("the picture at $at") { previews.cached(step) != null }
+        val image = previews.cached(step)!!
+        assertEquals(320 to 180, image.width to image.height)
+        val pixel = image.toPixelMap()[160, 90]
+        fun channel(value: Float) = if (value > 0.5f) 255 else 0
+        return Color(channel(pixel.red), channel(pixel.green), channel(pixel.blue))
+    }
+
+    @Test(timeout = 60_000)
+    fun theSeekBarShowsTheServersPreviews() {
+        fake.trickplay = true
+        withSession { session ->
+            waitFor("the stream") { session.duration.value > 50 }
+            assertTrue(session.previews.source is ServerPreviewSource)
+            // nothing is asked for until the seek bar is pointed at
+            assertEquals(0, fake.count("/Trickplay/"))
+            assertEquals(Color.RED, session.colourAt(2.0))
+            assertEquals(Color.BLUE, session.colourAt(25.0))
+            assertEquals(Color.YELLOW, session.colourAt(35.0))
+            // the second sheet, which is only part full
+            assertEquals(Color.CYAN, session.colourAt(45.0))
+            assertEquals(Color.MAGENTA, session.colourAt(59.0))
+            assertEquals(listOf("/Videos/e11/Trickplay/320/0.jpg", "/Videos/e11/Trickplay/320/1.jpg"), fake.requests.map { it.path }.filter { "/Trickplay/" in it })
+            assertFalse("no mpv is opened on a server's video", session.previews.isOpen)
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun pointingAtTheSeekBarShowsAPreview() {
+        fake.trickplay = true
+        withSession { session ->
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, PlayerKeys(), {}, {}) } }
+                waitUntil(timeoutMillis = 20_000) { session.duration.value > 50 && !session.paused.value }
+                // the controls stay up while paused
+                session.pause()
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithContentDescription("Seek").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithContentDescription("Seek").performMouseInput { moveTo(center) }
+                waitUntil(timeoutMillis = 10_000) { session.previews.made > 0 }
+                waitForIdle()
+                System.getenv("MIZUNE_TEST_SHOT")?.let { path ->
+                    val shot = onAllNodes(isRoot()).onLast().captureToImage().asSkiaBitmap()
+                    File(path).writeBytes(Image.makeFromBitmap(shot).encodeToData()!!.bytes)
+                }
+            }
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun aSlowPreviewDoesNotHoldUpPlayback() {
+        fake.trickplay = true
+        fake.sheetGate = CountDownLatch(1)
+        withSession { session ->
+            waitFor("the stream") { session.duration.value > 50 }
+            session.start(play = true)
+            waitFor("playback") { !session.paused.value }
+            val asked = System.currentTimeMillis()
+            session.previews.request(0, session.duration.value, 384)
+            assertTrue(System.currentTimeMillis() - asked < 1_000)
+            waitFor("the sheet to be asked for") { fake.count("/Trickplay/") == 1 }
+            val from = session.position.value
+            waitFor("playback to go on") { session.position.value > from + 0.5 }
+            session.seekTo(30.0)
+            waitFor("a seek") { session.position.value >= 29.0 }
+            assertTrue(session.previews.isMaking)
+            fake.sheetGate.countDown()
+            waitFor("the picture") { session.previews.cached(0) != null }
+        }
+    }
+
     private fun seconds(report: JSONObject) = report.getLong("PositionTicks").toDouble() / TICKS
 
     @Test(timeout = 90_000)
@@ -205,9 +324,12 @@ class ServerPlaybackTest {
             waitFor("the server's position") { session.position.value >= 9.0 }
             assertTrue(fake.requests.any { it.path.endsWith("/stream") && it.range != null })
 
-            // no pictures are made for the seek bar from a server's video
+            // this server has made no previews, and none are made from its video
             session.previews.request(0, session.duration.value, 192)
-            assertFalse(session.previews.isOpen || session.previews.isMaking)
+            waitFor("the answer") { !session.previews.isMaking }
+            assertEquals(null, session.previews.cached(0))
+            assertFalse(session.previews.isOpen)
+            assertEquals(0, fake.count("/Trickplay/"))
 
             session.start(play = true)
             waitFor("the start report") { fake.count("/Sessions/Playing") > 0 }

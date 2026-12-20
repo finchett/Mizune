@@ -212,7 +212,8 @@ The app shows these once, on first run.
   index has to list the subtitles, which files made by mkvmerge or FFmpeg normally do.
 - Picture subtitles in separate files, such as a VobSub `.idx` and `.sub` pair, aren't read.
 - Media servers send Mizune the original file without transcoding it, so your connection has to be
-  fast enough for that file. Seek bar previews are off for these videos.
+  fast enough for that file. Seek bar previews show for them only if the server has made them (Jellyfin's
+  trickplay images or Plex's video preview thumbnails).
 - Plex asks for Plex Pass or Remote Watch Pass to play from a server away from your network.
 - Lookups only undo Japanese conjugation.
 - The browser extension reads subtitles itself only on Netflix and YouTube, and is for desktop

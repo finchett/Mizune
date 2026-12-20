@@ -183,6 +183,23 @@ key and the file's version. A set isn't cached if it's empty or a track failed t
 can give the text of tracks inside a video as well as separate files. Plex only serves separate
 files, so Mizune reads the tracks inside an MKV or MP4 video from the file itself.
 
+### Seek bar previews
+
+The pictures over the seek bar of a server video are the server's own, so the video isn't read for
+them. Nothing is fetched until the seek bar is pointed at, and a server that hasn't made any
+pictures leaves only the time there.
+
+- **Jellyfin** makes "trickplay" sheets, each a grid of thumbnails taken at a fixed
+  interval. The item's `Trickplay` field says which widths there are; Mizune takes the one nearest
+  the preview's and fetches `/Videos/{item}/Trickplay/{width}/{sheet}.jpg`.
+- **Plex** makes them when **Generate video preview thumbnails** is on, and the video's part then
+  says `indexes="sd"`. Mizune fetches `/library/parts/{part}/indexes/sd`, a BIF file with all the
+  pictures, if it's no more than 16 MB. A larger one, or one it can't read, is left and each picture
+  is asked for by its time (`/indexes/sd/{milliseconds}`). These calls follow Plex's API reference.
+
+A sheet or picture over 8 MB is left unread. What's fetched is kept in memory until the video is
+closed, and isn't written to disk.
+
 ### Reading tracks inside a video
 
 `MatroskaSubtitleExtractor.extractCued` reads an MKV file over HTTP range requests, using the
@@ -263,9 +280,8 @@ The latest listings are written to the app's cache directory, one JSON file per 
 holds what `ServerItem` carries (ids, names, numbers, watched state and where the user stopped), with
 no addresses and no tokens. Signing out of an account or removing it deletes its file.
 
-Mizune doesn't transcode, download videos for offline use or draw seek bar previews for server
-videos. Media servers aren't supported on Android or in the
-browser extension.
+Mizune doesn't transcode or download videos for offline use. Media servers aren't supported on
+Android or in the browser extension.
 
 ## Updates
 

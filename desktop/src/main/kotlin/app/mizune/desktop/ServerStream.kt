@@ -83,6 +83,9 @@ internal class ServerStream(private val app: DesktopApp, private val video: Serv
         }
     }
 
+    /** The server's own pictures for over the seek bar, once [open] has been. */
+    fun previewSource(): PreviewSource = ServerPreviewSource { opened?.let { it.server to it.playback } }
+
     fun started() = tell("report start") { server, playback -> server.reportStart(playback, startAt) }
 
     fun progress(position: Double, paused: Boolean) =

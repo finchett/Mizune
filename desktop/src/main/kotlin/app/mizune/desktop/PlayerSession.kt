@@ -48,7 +48,10 @@ class PlayerSession internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val sitting = Sitting()
     /** Pictures of the video for over the seek bar. */
-    val previews = SeekPreviews(video)
+    val previews = when (video) {
+        is LocalVideo -> SeekPreviews(video)
+        is ServerVideo -> SeekPreviews(checkNotNull(stream).previewSource())
+    }
 
     private val _opening = MutableStateFlow<Opening>(Opening.Waiting)
     val opening: StateFlow<Opening> = _opening.asStateFlow()
