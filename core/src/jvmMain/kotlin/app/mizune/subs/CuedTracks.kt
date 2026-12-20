@@ -28,7 +28,7 @@ class PictureIndex internal constructor(
     private val compression: Long?,
     private val settings: ByteArray?,
     private val blocks: List<Entry>,
-    private val lines: List<PgsLine>,
+    private val lines: List<LineSpan>,
 ) {
     /** A block's times, and where its data is. [head] is its start, there only until the lines are worked out. */
     internal class Entry(val start: Double, val end: Double, val position: Long, val length: Int, val head: ByteArray? = null)
@@ -38,11 +38,12 @@ class PictureIndex internal constructor(
         name,
         language,
         blocks.map { entry ->
-            PgsBlock(entry.start, entry.end) {
+            PictureBlock(entry.start, entry.end) {
                 MatroskaSubtitleExtractor.decodeBlock(compression, settings, read(entry.position, entry.length))
                     ?: throw IOException("Unreadable picture block")
             }
         },
+        PgsDecoder,
         onDemand = true,
         timing = lines,
     )
@@ -76,7 +77,7 @@ class PictureIndex internal constructor(
                 },
                 lines = List(lines.length()) { i ->
                     val l = lines.getJSONArray(i)
-                    PgsLine(l.getDouble(0), l.getDouble(1), l.getInt(2), l.getInt(3))
+                    LineSpan(l.getDouble(0), l.getDouble(1), l.getInt(2), l.getInt(3))
                 },
             )
         }

@@ -7,8 +7,8 @@ import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReferenceArray
 
-/** One Matroska block of a PGS track: a display set's segments, and when it shows. */
-class PgsBlock private constructor(
+/** One Matroska block of a picture track: a PGS display set's segments, say, and when it shows. */
+class PictureBlock private constructor(
     val start: Double,
     val end: Double,
     known: ByteArray?,
@@ -32,26 +32,28 @@ class PgsBlock private constructor(
 
 /**
  * An image subtitle track (Blu-ray PGS): its lines' timing is known at once, their text only by OCR.
+ * The [decoder] is the one for the kind of pictures its blocks hold.
  * An [onDemand] track's blocks are fetched from somewhere as they're needed, so only the lines near
  * the one being watched are read.
  */
 class ImageSubtitleTrack internal constructor(
     val name: String,
     val language: String?,
-    val blocks: List<PgsBlock>,
+    val blocks: List<PictureBlock>,
+    private val decoder: PictureDecoder,
     internal val onDemand: Boolean,
-    timing: List<PgsLine>?,
+    timing: List<LineSpan>?,
 ) {
-    constructor(name: String, language: String?, blocks: List<PgsBlock>) :
-        this(name, language, blocks, onDemand = false, timing = null)
+    constructor(name: String, language: String?, blocks: List<PictureBlock>) :
+        this(name, language, blocks, PgsDecoder, onDemand = false, timing = null)
 
-    internal val lines: List<PgsLine> by lazy { timing ?: PgsDecoder.lines(blocks) }
+    internal val lines: List<LineSpan> by lazy { timing ?: decoder.lines(blocks) }
 
     /** How many lines it shows, without decoding any pictures. */
     val lineCount: Int get() = lines.size
 
     /** Line [index] as a picture, ready for OCR. */
-    fun image(index: Int): SubtitleImage? = PgsDecoder.render(blocks, lines[index])
+    fun image(index: Int): SubtitleImage? = decoder.render(blocks, lines[index])
 }
 
 /**
@@ -59,6 +61,15 @@ class ImageSubtitleTrack internal constructor(
  * ([width] bytes a row). The outline most subtitles have merges into the background.
  */
 class SubtitleImage(val width: Int, val height: Int, val pixels: ByteArray)
+
+/** Pixels of white margin around each picture; OCR reads text touching the edge badly. */
+internal const val PICTURE_MARGIN = 12
+
+/** How dark a pixel of [luma] (0–255) and [alpha] is drawn: as it would look on black, inverted. */
+internal fun ink(luma: Int, alpha: Int): Byte = (255 - luma * alpha / 255).toByte()
+
+/** A BT.601 luma, which runs from 16 to 235, as 0–255. */
+internal fun fullRange(luma: Int): Int = ((luma - 16) * 255 / 219).coerceIn(0, 255)
 
 /** Reads the text in one [SubtitleImage]; set up for one language. Used from one thread. */
 interface TextRecognizer : AutoCloseable {
@@ -264,21 +275,34 @@ object ImageSubtitles {
         }
 }
 
-/** A line of a PGS track: when it shows, and the blocks that draw it (replayed from [epochStart]). */
-internal class PgsLine(val start: Double, var end: Double, val epochStart: Int, val block: Int)
+/** A line of a picture track: when it shows, and the blocks that draw it (replayed from [epochStart]). */
+internal class LineSpan(val start: Double, var end: Double, val epochStart: Int, val block: Int)
+
+/** How one kind of picture subtitle is timed and drawn. */
+internal interface PictureDecoder {
+    /** The lines a track shows, found without decoding any pictures. */
+    fun lines(blocks: List<PictureBlock>): List<LineSpan>
+
+    /** Line [line] drawn as a picture, or null if there is nothing to draw. */
+    fun render(blocks: List<PictureBlock>, line: LineSpan): SubtitleImage?
+}
+
+/** When the picture in block [index] goes, if nothing clears it first: its end, or what comes next. */
+internal fun shownUntil(blocks: List<PictureBlock>, index: Int): Double {
+    val block = blocks[index]
+    val next = blocks.getOrNull(index + 1)?.start ?: (block.start + 5)
+    return minOf(if (block.end.isNaN()) next else minOf(block.end, next), block.start + 10)
+}
 
 /**
  * Blu-ray PGS: each display set is a run of segments (composition, window, palette, object,
  * end), and objects are run-length-encoded pictures indexed into a YCbCr+alpha palette. Objects
  * and palettes last for an "epoch", so drawing a line replays the blocks since its epoch began.
  */
-internal object PgsDecoder {
+internal object PgsDecoder : PictureDecoder {
     private const val PDS = 0x14
     private const val ODS = 0x15
     private const val PCS = 0x16
-
-    /** Pixels of white margin around each picture; OCR reads text touching the edge badly. */
-    private const val MARGIN = 12
 
     private class Placement(val objectId: Int, val x: Int, val y: Int, val crop: IntArray?)
 
@@ -303,9 +327,9 @@ internal object PgsDecoder {
      * The lines a track shows, from composition timing alone. A display set that puts the same
      * pictures in the same place as the line before it (a fade, a palette change) extends that line.
      */
-    fun lines(blocks: List<PgsBlock>): List<PgsLine> {
+    override fun lines(blocks: List<PictureBlock>): List<LineSpan> {
         val state = State()
-        val lines = mutableListOf<PgsLine>()
+        val lines = mutableListOf<LineSpan>()
         var epochStart = 0
         var lastKey: String? = null
         for ((index, block) in blocks.withIndex()) {
@@ -318,13 +342,12 @@ internal object PgsDecoder {
                 continue
             }
             // on screen until the next display set replaces or clears it
-            val next = blocks.getOrNull(index + 1)?.start ?: (block.start + 5)
-            val end = minOf(if (block.end.isNaN()) next else minOf(block.end, next), block.start + 10)
+            val end = shownUntil(blocks, index)
             val key = composition.placements.joinToString(";") { "${it.objectId}@${it.x},${it.y}:${state.objectHashes[it.objectId]}" }
             if (last != null && key == lastKey && !composition.unseen && block.start - last.end < 0.25) {
                 last.end = maxOf(last.end, end)
             } else {
-                lines += PgsLine(block.start, end, epochStart, index)
+                lines += LineSpan(block.start, end, epochStart, index)
             }
             lastKey = key
         }
@@ -332,7 +355,7 @@ internal object PgsDecoder {
     }
 
     /** Line [line] drawn as a picture, by replaying its epoch's blocks. */
-    fun render(blocks: List<PgsBlock>, line: PgsLine): SubtitleImage? {
+    override fun render(blocks: List<PictureBlock>, line: LineSpan): SubtitleImage? {
         val state = State()
         var composition: Composition? = null
         for (i in line.epochStart..line.block) {
@@ -424,8 +447,8 @@ internal object PgsDecoder {
         }
         val left = rects.minOf { it[0] }
         val top = rects.minOf { it[1] }
-        val width = rects.maxOf { it[0] + it[2] } - left + MARGIN * 2
-        val height = rects.maxOf { it[1] + it[3] } - top + MARGIN * 2
+        val width = rects.maxOf { it[0] + it[2] } - left + PICTURE_MARGIN * 2
+        val height = rects.maxOf { it[1] + it[3] } - top + PICTURE_MARGIN * 2
         if (width > 8000 || height > 8000) return null
         val out = ByteArray(width * height) { 0xFF.toByte() }
         shown.forEachIndexed { i, (p, obj) ->
@@ -435,14 +458,12 @@ internal object PgsDecoder {
             for (y in 0 until rect[3]) {
                 val sy = y + cropY
                 if (sy >= obj.height) break
-                val row = (rect[1] - top + MARGIN + y) * width + (rect[0] - left + MARGIN)
+                val row = (rect[1] - top + PICTURE_MARGIN + y) * width + (rect[0] - left + PICTURE_MARGIN)
                 for (x in 0 until rect[2]) {
                     val sx = x + cropX
                     if (sx >= obj.width) break
                     val entry = palette[indices[sy * obj.width + sx].toInt() and 0xFF]
-                    val luma = ((((entry shr 8) and 0xFF) - 16) * 255 / 219).coerceIn(0, 255)
-                    val onBlack = luma * (entry and 0xFF) / 255
-                    out[row + x] = (255 - onBlack).toByte()
+                    out[row + x] = ink(fullRange((entry shr 8) and 0xFF), entry and 0xFF)
                 }
             }
         }

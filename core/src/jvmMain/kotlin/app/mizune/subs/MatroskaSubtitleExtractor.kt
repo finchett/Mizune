@@ -44,7 +44,7 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
     private var timestampScale = 1_000_000L
     private val tracks = mutableMapOf<Long, TrackInfo>()
     private val cues = mutableMapOf<Long, MutableList<Cue>>()
-    private val pgsBlocks = mutableMapOf<Long, MutableList<PgsBlock>>()
+    private val pictureBlocks = mutableMapOf<Long, MutableList<PictureBlock>>()
     private var wantImages = false
 
     /** The text subtitle tracks. */
@@ -85,7 +85,7 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
                 ImageSubtitleTrack(
                     name = track.name ?: "Track ${track.number}",
                     language = track.displayLanguage,
-                    blocks = pgsBlocks[track.number].orEmpty().sortedBy { it.start },
+                    blocks = pictureBlocks[track.number].orEmpty().sortedBy { it.start },
                 )
             }
         return text to image
@@ -243,7 +243,7 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
         val startSeconds = (at ?: (clusterTimestamp + relativeTimestamp)) * scale
         val endSeconds = if (duration != null) startSeconds + duration * scale else Double.NaN
         if (track.isImageSubtitle) {
-            pgsBlocks.getOrPut(trackNumber) { mutableListOf() }.add(PgsBlock(startSeconds, endSeconds, data))
+            pictureBlocks.getOrPut(trackNumber) { mutableListOf() }.add(PictureBlock(startSeconds, endSeconds, data))
             return
         }
         val raw = String(data, Charsets.UTF_8).replace("\r\n", "\n").replace('\r', '\n')
@@ -601,7 +601,7 @@ class MatroskaSubtitleExtractor(private val source: ByteSource) {
     private fun pictureIndex(track: TrackInfo, entries: List<PictureIndex.Entry>): PictureIndex {
         val sorted = entries.sortedBy { it.start }
         val lines = PgsDecoder.lines(
-            sorted.map { PgsBlock(it.start, it.end, it.head!!, partial = it.head.size >= PICTURE_HEAD) },
+            sorted.map { PictureBlock(it.start, it.end, it.head!!, partial = it.head.size >= PICTURE_HEAD) },
         )
         return PictureIndex(
             name = track.name ?: "Track ${track.number}",
