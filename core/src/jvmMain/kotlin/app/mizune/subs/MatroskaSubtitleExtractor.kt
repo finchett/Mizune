@@ -11,8 +11,13 @@ import java.util.zip.Inflater
  *
  * Only element headers are read while walking clusters; audio and video frames are skipped
  * by seeking, so a full episode is scanned without reading most of the file.
+ *
+ * That still reads every block's header, which over HTTP would be a request a frame, so
+ * [extractCued] reads only the blocks the file's index (Cues) lists for the tracks asked for.
  */
-class MatroskaSubtitleExtractor(private val channel: FileChannel) {
+class MatroskaSubtitleExtractor(private val source: ByteSource) {
+
+    constructor(channel: FileChannel) : this(FileSource(channel))
 
     private class TrackInfo(
         var number: Long = 0,
@@ -34,7 +39,8 @@ class MatroskaSubtitleExtractor(private val channel: FileChannel) {
             get() = languageBcp47 ?: language
     }
 
-    private val reader = Reader(channel)
+    private val reader = Reader(source)
+    private val order = mutableListOf<TrackInfo>()
     private var timestampScale = 1_000_000L
     private val tracks = mutableMapOf<Long, TrackInfo>()
     private val cues = mutableMapOf<Long, MutableList<Cue>>()
@@ -124,6 +130,7 @@ class MatroskaSubtitleExtractor(private val channel: FileChannel) {
                 val track = TrackInfo()
                 parseTrackEntry(reader.position + size, track)
                 tracks[track.number] = track
+                order += track
             } else {
                 reader.skip(size)
             }
@@ -188,7 +195,8 @@ class MatroskaSubtitleExtractor(private val channel: FileChannel) {
         }
     }
 
-    private fun readBlockGroup(end: Long, clusterTimestamp: Long) {
+    /** [at] is the block's time when the index gave it, and [cued] the duration the index gave. */
+    private fun readBlockGroup(end: Long, clusterTimestamp: Long, at: Long? = null, cued: Long? = null) {
         var blockPos = -1L
         var blockSize = 0L
         var duration: Long? = null
@@ -207,12 +215,12 @@ class MatroskaSubtitleExtractor(private val channel: FileChannel) {
         }
         if (blockPos >= 0) {
             val resume = reader.position
-            readBlock(blockPos, blockSize, clusterTimestamp, duration)
+            readBlock(blockPos, blockSize, clusterTimestamp, duration ?: cued, at)
             reader.position = resume
         }
     }
 
-    private fun readBlock(start: Long, size: Long, clusterTimestamp: Long, duration: Long?) {
+    private fun readBlock(start: Long, size: Long, clusterTimestamp: Long, duration: Long?, at: Long? = null) {
         val end = start + size
         reader.position = start
         val trackNumber = reader.readSize()
@@ -232,7 +240,7 @@ class MatroskaSubtitleExtractor(private val channel: FileChannel) {
         data = decode(track, data) ?: return
 
         val scale = timestampScale / 1_000_000_000.0
-        val startSeconds = (clusterTimestamp + relativeTimestamp) * scale
+        val startSeconds = (at ?: (clusterTimestamp + relativeTimestamp)) * scale
         val endSeconds = if (duration != null) startSeconds + duration * scale else Double.NaN
         if (track.isImageSubtitle) {
             pgsBlocks.getOrPut(trackNumber) { mutableListOf() }.add(PgsBlock(startSeconds, endSeconds, data))
@@ -246,30 +254,364 @@ class MatroskaSubtitleExtractor(private val channel: FileChannel) {
     }
 
     private fun decode(track: TrackInfo, data: ByteArray): ByteArray? =
-        when (track.compressionAlgo) {
-            null -> data
-            0L -> inflate(data)
-            3L -> (track.compressionSettings ?: ByteArray(0)) + data
-            else -> null
-        }
+        decodeBlock(track.compressionAlgo, track.compressionSettings, data)
 
-    private fun inflate(data: ByteArray): ByteArray? {
-        val inflater = Inflater()
-        return try {
-            inflater.setInput(data)
-            val out = ByteArrayOutputStream(data.size * 4)
-            val buffer = ByteArray(4096)
-            while (!inflater.finished()) {
-                val n = inflater.inflate(buffer)
-                if (n == 0 && (inflater.needsInput() || inflater.needsDictionary())) break
-                out.write(buffer, 0, n)
+    // --- Reading through the index ---
+
+    /** Where a block of a track is, as the index has it. Positions are from the segment's data. */
+    private class CuePoint(
+        val track: Long,
+        val time: Long,
+        val cluster: Long,
+        val relative: Long?,
+        val duration: Long?,
+    )
+
+    /** A block element: where it starts and ends, and its Block or SimpleBlock's content. */
+    private class Located(val start: Long, val end: Long, val content: Long, val contentSize: Long, val group: Boolean)
+
+    private var segmentStart = 0L
+    private var segmentEnd = 0L
+    private var cuesAt: Long? = null
+    private val seeks = mutableListOf<Pair<Long, Long>>()
+
+    /**
+     * The tracks in [wanted], in that order, fetching little more than the subtitle blocks: the
+     * start of the file, its index, and the blocks the index lists. A picture track's blocks are
+     * only read as far as its timing needs. Call it once on an extractor.
+     */
+    fun extractCued(wanted: List<WantedTrack>): List<CuedTrack> {
+        if (!readHeaders()) return wanted.map { CuedTrack.Unreadable }
+        val found = wanted.map { want -> order.getOrNull(want.position)?.takeIf { agrees(it, want) } }
+        val numbers = found.mapNotNull { it?.number }.toSet()
+        val points = if (numbers.isEmpty()) emptyList() else readCues(numbers)
+        val located = locate(points)
+
+        wantImages = true
+        readBlocks(located.filterKeys { tracks[it.track]?.isImageSubtitle == false })
+        val pictures = readPictureHeads(located.filterKeys { tracks[it.track]?.isImageSubtitle == true })
+
+        return found.map { track ->
+            when {
+                track == null -> CuedTrack.Unreadable
+                points.none { it.track == track.number } -> CuedTrack.Uncued
+                track.isImageSubtitle -> CuedTrack.Picture(pictureIndex(track, pictures[track.number].orEmpty()))
+                else -> CuedTrack.Text(
+                    SubtitleTrack(
+                        name = track.name ?: "Track ${track.number}",
+                        language = track.displayLanguage,
+                        cues = fillMissingEnds(cues[track.number].orEmpty()).normalized(),
+                    ),
+                )
             }
-            out.toByteArray()
-        } catch (e: Exception) {
-            null
-        } finally {
-            inflater.end()
         }
+    }
+
+    /** Whether the file's [track] can be the one the server described. */
+    private fun agrees(track: TrackInfo, want: WantedTrack): Boolean {
+        val codecs = when (want.codec.lowercase()) {
+            "srt", "subrip" -> setOf("S_TEXT/UTF8")
+            "ass", "ssa" -> setOf("S_TEXT/ASS", "S_TEXT/SSA")
+            "vtt", "webvtt" -> setOf("S_TEXT/WEBVTT")
+            "pgs", "pgssub", "hdmv_pgs_subtitle" -> setOf(PGS_CODEC)
+            else -> return false
+        }
+        if (track.type != 17L || track.codecId !in codecs) return false
+        val given = SubtitleFiles.codeForTag(want.language) ?: return true
+        val own = listOfNotNull(track.language, track.languageBcp47).mapNotNull(SubtitleFiles::codeForTag)
+        return own.isEmpty() || given in own
+    }
+
+    /** Reads up to the end of Tracks, and finds the index. False if this isn't a Matroska file. */
+    private fun readHeaders(): Boolean {
+        reader.position = 0
+        if (reader.readId() != ID_EBML) return false
+        reader.skip(reader.readSize())
+        if (reader.readId() != ID_SEGMENT) return false
+        val size = reader.readSize()
+        segmentStart = reader.position
+        segmentEnd = if (size < 0) source.size else minOf(source.size, segmentStart + size)
+        var info = false
+        while (reader.position < segmentEnd && (order.isEmpty() || cuesPosition() == null)) {
+            val start = reader.position
+            val id = reader.readId() ?: break
+            val length = reader.readSize()
+            if (id == ID_CLUSTER || length < 0) break
+            val next = reader.position + length
+            when (id) {
+                ID_SEEK_HEAD -> parseSeekHead(next)
+                ID_INFO -> parseInfo(next).also { info = true }
+                ID_TRACKS -> parseTracks(next)
+                ID_CUES -> cuesAt = start
+            }
+            reader.position = next
+        }
+        // whatever wasn't on the way is found through the SeekHead, or through a second one it names
+        val followed = mutableSetOf<Long>()
+        while (cuesPosition() == null || order.isEmpty()) {
+            val another = seeks.firstOrNull { it.first == ID_SEEK_HEAD && followed.add(it.second) } ?: break
+            element(another.second, ID_SEEK_HEAD)?.let(::parseSeekHead)
+        }
+        if (!info) seeks.firstOrNull { it.first == ID_INFO }?.let { element(it.second, ID_INFO)?.let(::parseInfo) }
+        if (order.isEmpty()) seeks.firstOrNull { it.first == ID_TRACKS }?.let { element(it.second, ID_TRACKS)?.let(::parseTracks) }
+        return order.isNotEmpty()
+    }
+
+    private fun cuesPosition(): Long? = cuesAt ?: seeks.firstOrNull { it.first == ID_CUES }?.let { segmentStart + it.second }
+
+    /** Goes to the element [id] at [position] in the segment and returns where it ends, or null if it isn't there. */
+    private fun element(position: Long, id: Long): Long? {
+        reader.position = segmentStart + position
+        if (reader.position >= source.size || reader.readId() != id) return null
+        val size = reader.readSize()
+        return if (size < 0) null else reader.position + size
+    }
+
+    private fun parseSeekHead(end: Long) {
+        while (reader.position < end) {
+            val id = reader.readId() ?: return
+            val size = reader.readSize()
+            if (id != ID_SEEK) {
+                reader.skip(size)
+                continue
+            }
+            val seekEnd = reader.position + size
+            var target = -1L
+            var position = -1L
+            while (reader.position < seekEnd) {
+                val child = reader.readId() ?: return
+                val length = reader.readSize()
+                when (child) {
+                    ID_SEEK_ID -> target = reader.readUInt(length)
+                    ID_SEEK_POSITION -> position = reader.readUInt(length)
+                    else -> reader.skip(length)
+                }
+            }
+            if (position >= 0) seeks += target to position
+        }
+    }
+
+    /** The index's entries for the tracks in [numbers]. */
+    private fun readCues(numbers: Set<Long>): List<CuePoint> {
+        val at = cuesPosition() ?: return emptyList()
+        val end = element(at - segmentStart, ID_CUES) ?: return emptyList()
+        source.prefetch(listOf(reader.position until end))
+        val points = mutableListOf<CuePoint>()
+        while (reader.position < end) {
+            val id = reader.readId() ?: break
+            val size = reader.readSize()
+            if (id != ID_CUE_POINT) {
+                reader.skip(size)
+                continue
+            }
+            val pointEnd = reader.position + size
+            var time = 0L
+            val positions = mutableListOf<LongArray>()
+            while (reader.position < pointEnd) {
+                val child = reader.readId() ?: break
+                val length = reader.readSize()
+                when (child) {
+                    ID_CUE_TIME -> time = reader.readUInt(length)
+                    ID_CUE_TRACK_POSITIONS -> positions += parseCuePosition(reader.position + length)
+                    else -> reader.skip(length)
+                }
+            }
+            for ((track, cluster, relative, duration) in positions) {
+                if (track !in numbers || cluster < 0) continue
+                points += CuePoint(track, time, cluster, relative.takeIf { it >= 0 }, duration.takeIf { it >= 0 })
+            }
+        }
+        return points
+    }
+
+    /** Track, cluster position, relative position and duration, -1 for any not given. */
+    private fun parseCuePosition(end: Long): LongArray {
+        val values = longArrayOf(-1, -1, -1, -1)
+        while (reader.position < end) {
+            val id = reader.readId() ?: break
+            val size = reader.readSize()
+            val field = when (id) {
+                ID_CUE_TRACK -> 0
+                ID_CUE_CLUSTER_POSITION -> 1
+                ID_CUE_RELATIVE_POSITION -> 2
+                ID_CUE_DURATION -> 3
+                else -> -1
+            }
+            if (field < 0) reader.skip(size) else values[field] = reader.readUInt(size)
+        }
+        return values
+    }
+
+    /**
+     * Each entry's block element. The index gives its place within the cluster's data, which starts
+     * after a size field of one to eight bytes. Rather than fetch every cluster's header for that,
+     * each of the eight places is looked at, and the header is read only if not exactly one holds a
+     * block of the right track.
+     */
+    private fun locate(points: List<CuePoint>): Map<CuePoint, Located> {
+        source.prefetch(
+            points.mapNotNull { point ->
+                val relative = point.relative ?: return@mapNotNull null
+                val from = segmentStart + point.cluster + CLUSTER_ID_LENGTH + 1 + relative
+                from until from + 7 + headLength(point)
+            },
+        )
+        val located = LinkedHashMap<CuePoint, Located>()
+        val lost = mutableListOf<CuePoint>()
+        for (point in points) {
+            val relative = point.relative
+            val block = relative?.let {
+                val base = segmentStart + point.cluster + CLUSTER_ID_LENGTH + it
+                (1..8).mapNotNull { length -> blockAt(base + length, point.track) }.singleOrNull()
+                    ?: clusterData(point.cluster)?.let { data -> blockAt(data.first + it, point.track) }
+            }
+            if (block != null) located[point] = block else lost += point
+        }
+        for ((cluster, wanted) in lost.groupBy { it.cluster }) located.putAll(walk(cluster, wanted))
+        return located
+    }
+
+    private fun headLength(point: CuePoint) = if (tracks[point.track]?.isImageSubtitle == true) PICTURE_HEAD else TEXT_GUESS
+
+    /** Where the cluster at [position] has its data, and where that ends (-1 if it doesn't say). */
+    private fun clusterData(position: Long): Pair<Long, Long>? {
+        reader.position = segmentStart + position
+        if (reader.position >= source.size || reader.readId() != ID_CLUSTER) return null
+        val size = reader.readSize()
+        return reader.position to if (size < 0) -1 else reader.position + size
+    }
+
+    /** The block element of [track] starting at [position], or null if there isn't one. */
+    private fun blockAt(position: Long, track: Long): Located? = try {
+        reader.position = position
+        val id = if (position < source.size) reader.readId() else null
+        if (id != ID_SIMPLE_BLOCK && id != ID_BLOCK_GROUP) {
+            null
+        } else {
+            val size = reader.readSize()
+            val end = reader.position + size
+            if (size !in 4..MAX_BLOCK || end > source.size) {
+                null
+            } else if (id == ID_SIMPLE_BLOCK) {
+                Located(position, end, reader.position, size, group = false).takeIf { reader.readSize() == track }
+            } else {
+                var found: Located? = null
+                // the Block is first or close to it, past only small elements
+                for (child in 0 until 4) {
+                    if (reader.position >= end) break
+                    val childId = reader.readId() ?: break
+                    val length = reader.readSize()
+                    if (childId == ID_BLOCK) {
+                        val content = reader.position
+                        if (length in 4..size && reader.readSize() == track) {
+                            found = Located(position, end, content, length, group = true)
+                        }
+                        break
+                    }
+                    if (length !in 0..8) break
+                    reader.skip(length)
+                }
+                found
+            }
+        }
+    } catch (e: IllegalStateException) {
+        null // not an element
+    }
+
+    /** Looks through one cluster's block headers for the entries the index didn't place. */
+    private fun walk(cluster: Long, wanted: List<CuePoint>): Map<CuePoint, Located> {
+        val (data, end) = clusterData(cluster) ?: return emptyMap()
+        val left = wanted.toMutableList()
+        val found = LinkedHashMap<CuePoint, Located>()
+        var timestamp = 0L
+        var position = data
+        val limit = if (end < 0) segmentEnd else minOf(end, segmentEnd)
+        while (position < limit && left.isNotEmpty()) {
+            reader.position = position
+            val id = reader.readId() ?: break
+            if (end < 0 && id in TOP_LEVEL_IDS) break
+            val size = reader.readSize()
+            if (size < 0) break
+            val next = reader.position + size
+            if (id == ID_CLUSTER_TIMESTAMP) {
+                timestamp = reader.readUInt(size)
+            } else if (id == ID_SIMPLE_BLOCK || id == ID_BLOCK_GROUP) {
+                for (track in left.map { it.track }.distinct()) {
+                    val block = blockAt(position, track) ?: continue
+                    reader.position = block.content
+                    reader.readSize()
+                    val time = timestamp + reader.readInt16()
+                    val point = left.firstOrNull { it.track == track && it.time == time } ?: continue
+                    found[point] = block
+                    left -= point
+                }
+            }
+            position = next
+        }
+        return found
+    }
+
+    private fun readBlocks(located: Map<CuePoint, Located>) {
+        source.prefetch(located.values.map { it.start until it.end })
+        for ((point, block) in located) {
+            if (block.group) {
+                reader.position = block.start
+                reader.readId()
+                reader.readSize()
+                readBlockGroup(block.end, 0, at = point.time, cued = point.duration)
+            } else {
+                readBlock(block.content, block.contentSize, 0, point.duration, at = point.time)
+            }
+        }
+    }
+
+    /** A picture block's timing, the start of its data and where all of it is. */
+    private fun readPictureHeads(located: Map<CuePoint, Located>): Map<Long, List<PictureIndex.Entry>> {
+        // (with room for the block's own header before its data)
+        source.prefetch(located.values.map { it.start until minOf(it.end, it.content + PICTURE_HEAD + BLOCK_HEADER) })
+        val entries = HashMap<Long, MutableList<PictureIndex.Entry>>()
+        val scale = timestampScale / 1_000_000_000.0
+        for ((point, block) in located) {
+            val track = tracks[point.track] ?: continue
+            reader.position = block.content
+            reader.readSize()
+            reader.readInt16()
+            val laced = (reader.readByte() shr 1) and 0x3 != 0
+            if (laced) continue
+            val data = reader.position
+            val length = (block.content + block.contentSize - data).toInt()
+            val head = decode(track, reader.readBytes(minOf(length, PICTURE_HEAD).toLong())) ?: continue
+            // the duration after the Block is fetched only when the index gave none
+            var duration = point.duration
+            if (duration == null && block.group) {
+                reader.position = block.content + block.contentSize
+                while (reader.position < block.end) {
+                    val id = reader.readId() ?: break
+                    val size = reader.readSize()
+                    if (id == ID_BLOCK_DURATION) duration = reader.readUInt(size) else reader.skip(size)
+                }
+            }
+            val start = point.time * scale
+            val end = duration?.let { start + it * scale } ?: Double.NaN
+            entries.getOrPut(point.track) { mutableListOf() }.add(PictureIndex.Entry(start, end, data, length, head))
+        }
+        return entries
+    }
+
+    private fun pictureIndex(track: TrackInfo, entries: List<PictureIndex.Entry>): PictureIndex {
+        val sorted = entries.sortedBy { it.start }
+        val lines = PgsDecoder.lines(
+            sorted.map { PgsBlock(it.start, it.end, it.head!!, partial = it.head.size >= PICTURE_HEAD) },
+        )
+        return PictureIndex(
+            name = track.name ?: "Track ${track.number}",
+            language = track.displayLanguage,
+            compression = track.compressionAlgo,
+            settings = track.compressionSettings,
+            // the starts have done their work
+            blocks = sorted.map { PictureIndex.Entry(it.start, it.end, it.position, it.length) },
+            lines = lines,
+        )
     }
 
     /** Blocks without a duration last until the next line starts (capped at 10 seconds). */
@@ -284,9 +626,9 @@ class MatroskaSubtitleExtractor(private val channel: FileChannel) {
         }
     }
 
-    /** Small buffered reader over a FileChannel with cheap seeking. */
-    private class Reader(private val channel: FileChannel) {
-        val size: Long = channel.size()
+    /** Small buffered reader over a [ByteSource] with cheap seeking. */
+    private class Reader(private val source: ByteSource) {
+        val size: Long get() = source.size
         private val buffer: ByteBuffer = ByteBuffer.allocate(8192)
         private var bufferStart = 0L
         private var bufferLength = 0
@@ -303,13 +645,7 @@ class MatroskaSubtitleExtractor(private val channel: FileChannel) {
         private fun fill() {
             buffer.clear()
             bufferStart = position
-            var read = 0
-            while (buffer.hasRemaining()) {
-                val n = channel.read(buffer, bufferStart + read)
-                if (n <= 0) break
-                read += n
-            }
-            bufferLength = read
+            bufferLength = source.read(position, buffer)
         }
 
         fun skip(n: Long) {
@@ -366,7 +702,29 @@ class MatroskaSubtitleExtractor(private val channel: FileChannel) {
         private val TEXT_CODECS = setOf("S_TEXT/UTF8", "S_TEXT/ASS", "S_TEXT/SSA", "S_TEXT/WEBVTT")
         private const val PGS_CODEC = "S_HDMV/PGS"
 
+        /** How much of a text block is fetched before its length is known; most are shorter. */
+        private const val TEXT_GUESS = 96
+        /** How much of a PGS block its timing needs: its composition, palette and the object's size. */
+        internal const val PICTURE_HEAD = 2048
+        private const val MAX_BLOCK = 8L shl 20
+        /** The most a block's track number, time and flags take. */
+        private const val BLOCK_HEADER = 11
+        private const val CLUSTER_ID_LENGTH = 4
+
+        private const val ID_EBML = 0x1A45DFA3L
         private const val ID_SEGMENT = 0x18538067L
+        private const val ID_SEEK_HEAD = 0x114D9B74L
+        private const val ID_SEEK = 0x4DBBL
+        private const val ID_SEEK_ID = 0x53ABL
+        private const val ID_SEEK_POSITION = 0x53ACL
+        private const val ID_CUES = 0x1C53BB6BL
+        private const val ID_CUE_POINT = 0xBBL
+        private const val ID_CUE_TIME = 0xB3L
+        private const val ID_CUE_TRACK_POSITIONS = 0xB7L
+        private const val ID_CUE_TRACK = 0xF7L
+        private const val ID_CUE_CLUSTER_POSITION = 0xF1L
+        private const val ID_CUE_RELATIVE_POSITION = 0xF0L
+        private const val ID_CUE_DURATION = 0xB2L
         private const val ID_INFO = 0x1549A966L
         private const val ID_TIMESTAMP_SCALE = 0x2AD7B1L
         private const val ID_TRACKS = 0x1654AE6BL
@@ -397,5 +755,33 @@ class MatroskaSubtitleExtractor(private val channel: FileChannel) {
             0x1941A469L, // Attachments
             0x114D9B74L, // SeekHead
         )
+
+        /** A block's data as it was before the track's compression; a start of it gives a start. */
+        internal fun decodeBlock(algorithm: Long?, settings: ByteArray?, data: ByteArray): ByteArray? =
+            when (algorithm) {
+                null -> data
+                0L -> inflate(data)
+                3L -> (settings ?: ByteArray(0)) + data
+                else -> null
+            }
+
+        private fun inflate(data: ByteArray): ByteArray? {
+            val inflater = Inflater()
+            return try {
+                inflater.setInput(data)
+                val out = ByteArrayOutputStream(data.size * 4)
+                val buffer = ByteArray(4096)
+                while (!inflater.finished()) {
+                    val n = inflater.inflate(buffer)
+                    if (n == 0 && (inflater.needsInput() || inflater.needsDictionary())) break
+                    out.write(buffer, 0, n)
+                }
+                out.toByteArray()
+            } catch (e: Exception) {
+                null
+            } finally {
+                inflater.end()
+            }
+        }
     }
 }

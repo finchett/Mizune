@@ -2,16 +2,50 @@ package app.mizune.subs
 
 import org.json.JSONArray
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReferenceArray
 
 /** One Matroska block of a PGS track: a display set's segments, and when it shows. */
-class PgsBlock(val start: Double, val end: Double, val data: ByteArray)
+class PgsBlock private constructor(
+    val start: Double,
+    val end: Double,
+    known: ByteArray?,
+    /** Whether [head] may be only the start of the data. */
+    internal val partial: Boolean,
+    load: () -> ByteArray,
+) {
+    constructor(start: Double, end: Double, data: ByteArray) : this(start, end, data, false, { data })
 
-/** An image subtitle track (Blu-ray PGS): its lines' timing is known at once, their text only by OCR. */
-class ImageSubtitleTrack(val name: String, val language: String?, val blocks: List<PgsBlock>) {
-    internal val lines: List<PgsLine> by lazy { PgsDecoder.lines(blocks) }
+    /** Data fetched by [load] the first time it's wanted. */
+    constructor(start: Double, end: Double, load: () -> ByteArray) : this(start, end, null, false, load)
+
+    /** A block known only by its [head], for working out timing. */
+    internal constructor(start: Double, end: Double, head: ByteArray, partial: Boolean) :
+        this(start, end, head, partial, { head })
+
+    val data: ByteArray by lazy(load)
+
+    internal val head: ByteArray by lazy { known ?: data }
+}
+
+/**
+ * An image subtitle track (Blu-ray PGS): its lines' timing is known at once, their text only by OCR.
+ * An [onDemand] track's blocks are fetched from somewhere as they're needed, so only the lines near
+ * the one being watched are read.
+ */
+class ImageSubtitleTrack internal constructor(
+    val name: String,
+    val language: String?,
+    val blocks: List<PgsBlock>,
+    internal val onDemand: Boolean,
+    timing: List<PgsLine>?,
+) {
+    constructor(name: String, language: String?, blocks: List<PgsBlock>) :
+        this(name, language, blocks, onDemand = false, timing = null)
+
+    internal val lines: List<PgsLine> by lazy { timing ?: PgsDecoder.lines(blocks) }
 
     /** How many lines it shows, without decoding any pictures. */
     val lineCount: Int get() = lines.size
@@ -59,8 +93,9 @@ class FileLineStore(private val file: File) : LineStore {
 /**
  * The text of a picture track, read a line at a time on a background thread: the lines asked for
  * with [want] first (the one on screen and a few after it), then the rest in order from there, so
- * after one viewing the whole track is read and stored. [cues] is a live view: a line's text is ""
- * until it has been read, and [onRead] is told as each one is.
+ * after one viewing the whole track is read and stored. An on-demand track stops after the lines
+ * asked for. [cues] is a live view: a line's text is "" until it has been read, and [onRead] is
+ * told as each one is.
  */
 actual class PictureLines(
     private val track: ImageSubtitleTrack,
@@ -130,10 +165,24 @@ actual class PictureLines(
         try {
             var sinceSave = 0
             while (running) {
-                val next = urgent.pollFirst() ?: nextUnread() ?: break
+                var next = urgent.pollFirst()
+                if (next == null) {
+                    if (!track.onDemand) {
+                        next = nextUnread() ?: break
+                    } else {
+                        if (isComplete) break
+                        if (sinceSave > 0) { save(); sinceSave = 0 }
+                        next = try { urgent.takeFirst() } catch (_: InterruptedException) { break }
+                    }
+                }
                 if (texts.get(next) != null) continue
-                val text = runCatching { track.image(next)?.let { ImageSubtitles.clean(recognizer.read(it), japanese) } }
-                    .getOrNull().orEmpty()
+                val text = try {
+                    track.image(next)?.let { ImageSubtitles.clean(recognizer.read(it), japanese) }.orEmpty()
+                } catch (e: IOException) {
+                    continue // its picture couldn't be fetched: tried again when next asked for
+                } catch (e: Exception) {
+                    ""
+                }
                 // closed mid-read: a recognizer that waits (Android's) was interrupted, so the
                 // line wasn't really read and mustn't be kept as empty
                 if (!running) break
@@ -235,8 +284,13 @@ internal object PgsDecoder {
 
     private class PgsObject(var width: Int = 0, var height: Int = 0, val rle: java.io.ByteArrayOutputStream = java.io.ByteArrayOutputStream())
 
-    /** What a block's composition says: [placements] empty means it clears the screen. */
-    private class Composition(val epochStart: Boolean, val paletteId: Int, val placements: List<Placement>)
+    /**
+     * What a block's composition says: [placements] empty means it clears the screen. [unseen] means
+     * only the start of the block was given, and it draws an object that isn't in that start.
+     */
+    private class Composition(val epochStart: Boolean, val paletteId: Int, val placements: List<Placement>) {
+        var unseen = false
+    }
 
     private class State {
         val palettes = HashMap<Int, IntArray>()
@@ -255,7 +309,7 @@ internal object PgsDecoder {
         var epochStart = 0
         var lastKey: String? = null
         for ((index, block) in blocks.withIndex()) {
-            val composition = apply(block.data, state, decodeObjects = false) ?: continue
+            val composition = apply(block.head, state, decodeObjects = false, partial = block.partial) ?: continue
             if (composition.epochStart) epochStart = index
             val last = lines.lastOrNull()
             if (composition.placements.isEmpty()) {
@@ -267,7 +321,7 @@ internal object PgsDecoder {
             val next = blocks.getOrNull(index + 1)?.start ?: (block.start + 5)
             val end = minOf(if (block.end.isNaN()) next else minOf(block.end, next), block.start + 10)
             val key = composition.placements.joinToString(";") { "${it.objectId}@${it.x},${it.y}:${state.objectHashes[it.objectId]}" }
-            if (last != null && key == lastKey && block.start - last.end < 0.25) {
+            if (last != null && key == lastKey && !composition.unseen && block.start - last.end < 0.25) {
                 last.end = maxOf(last.end, end)
             } else {
                 lines += PgsLine(block.start, end, epochStart, index)
@@ -290,14 +344,23 @@ internal object PgsDecoder {
     }
 
     /** Applies one block's segments to [state]; returns its composition, if it has one. */
-    private fun apply(data: ByteArray, state: State, decodeObjects: Boolean): Composition? {
+    private fun apply(data: ByteArray, state: State, decodeObjects: Boolean, partial: Boolean = false): Composition? {
         var composition: Composition? = null
+        val defined = HashSet<Int>()
         var pos = 0
         while (pos + 3 <= data.size) {
             val type = data[pos].toInt() and 0xFF
             val size = u16(data, pos + 1)
             val at = pos + 3
-            if (at + size > data.size) break
+            if (at + size > data.size) {
+                // the start of an object that was cut off: its size tells one picture from another
+                if (partial && type == ODS && at + 11 <= data.size) {
+                    val id = u16(data, at)
+                    state.objectHashes[id] = data.copyOfRange(at + 3, data.size).contentHashCode()
+                    defined += id
+                }
+                break
+            }
             when (type) {
                 PCS -> if (size >= 11) {
                     val epochStart = data[at + 7].toInt() and 0x80 != 0
@@ -330,6 +393,7 @@ internal object PgsDecoder {
                     val id = u16(data, at)
                     val first = data[at + 3].toInt() and 0x80 != 0
                     val from = if (first) at + 11 else at + 4
+                    defined += id
                     val payloadHash = data.copyOfRange(from, at + size).contentHashCode()
                     state.objectHashes[id] = if (first) payloadHash else 31 * (state.objectHashes[id] ?: 0) + payloadHash
                     if (decodeObjects) {
@@ -346,6 +410,7 @@ internal object PgsDecoder {
             }
             pos = at + size
         }
+        if (partial) composition?.let { c -> c.unseen = c.placements.any { it.objectId !in defined } }
         return composition
     }
 
