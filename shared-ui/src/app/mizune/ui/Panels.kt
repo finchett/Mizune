@@ -293,10 +293,16 @@ fun DictionaryPanel(
             // nothing while a lookup runs: it finishes in milliseconds and a spinner just flickers
             result == null -> Unit
             result.entries.isEmpty() -> Message(nothingFoundMessage)
-            else -> LazyColumn(Modifier.fillMaxSize(), state = listState ?: rememberLazyListState()) {
-                itemsIndexed(result.entries) { _, entry ->
-                    TermCard(entry, colors, entryAction)
-                    HorizontalDivider()
+            else -> {
+                val state = listState ?: rememberLazyListState()
+                Box(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), state = state) {
+                        itemsIndexed(result.entries) { _, entry ->
+                            TermCard(entry, colors, entryAction)
+                            HorizontalDivider()
+                        }
+                    }
+                    Scrollbar(state)
                 }
             }
         }
@@ -326,9 +332,12 @@ private fun Message(text: String) {
     }
 }
 
+private val TERM_PADDING = 12.dp
+
 @Composable
 private fun TermCard(entry: TermEntry, colors: GlossaryColors, action: (@Composable (TermEntry) -> Unit)?) {
-    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // room for the scrollbar, while there is one, beside the text but not the dividers
+    Column(Modifier.fillMaxWidth().padding(TERM_PADDING).padding(end = scrollbarGutter(TERM_PADDING)), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
                 if (entry.reading != entry.expression) {

@@ -366,6 +366,7 @@ class Session {
     // changed; other settings read again leave it as it was last turned on or off here
     if (!this.hello || hello.autoPause !== this.hello.autoPause) this.autoPause = hello.autoPause;
     this.hello = hello;
+    this.overlay.scrollbars(!!hello.scrollbars);
     this.applyTheme();
     this.deckRevision++;
     this.ahead.clear();

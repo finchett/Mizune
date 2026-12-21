@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.Scrollbar
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -167,13 +168,17 @@ private fun Feature(version: String) {
 @Composable
 private fun OtherNotes(version: String, notes: String) {
     val scheme = MaterialTheme.colorScheme
-    Column(
-        Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())
-            .padding(start = 32.dp, end = 32.dp, top = 26.dp, bottom = 18.dp),
-    ) {
-        Text("ALSO NEW IN $version", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, color = scheme.primary)
-        Spacer(Modifier.height(8.dp))
-        ReleaseNotesText(notes)
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(scroll)
+                .padding(start = 32.dp, end = 32.dp, top = 26.dp, bottom = 18.dp),
+        ) {
+            Text("ALSO NEW IN $version", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, color = scheme.primary)
+            Spacer(Modifier.height(8.dp))
+            ReleaseNotesText(notes)
+        }
+        Scrollbar(scroll)
     }
 }
 

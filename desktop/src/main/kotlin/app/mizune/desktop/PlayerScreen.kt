@@ -2,6 +2,7 @@
 
 package app.mizune.desktop
 
+import app.mizune.ui.Scrollbar
 import app.mizune.ui.SubtitleLookup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.derivedStateOf
@@ -367,40 +368,46 @@ internal fun PlayerScreen(
     }
 
     val lineIndex by session.lineIndex.collectAsState()
+    // the line whose word is looked up: the transcript's card shows the first line before the video
+    // gets to it, so that line is looked up then too. It's read as state, as the word keys and the
+    // loading cover hold on to it
+    val lookedUpLine by remember(session) {
+        derivedStateOf { if (settings.simpleLookup && !settings.panelHidden) lineIndex.coerceAtLeast(0) else lineIndex }
+    }
     // goes up when a word looked up in another line is put away, to look the line playing up again
     var relook by remember { mutableIntStateOf(0) }
     val linesRead by session.linesRead.collectAsState()
     // a picture line's text arrives after the line does; this changes when it does
-    val lineText = remember(primary, lineIndex, linesRead) { primary?.cues?.getOrNull(lineIndex)?.text }
+    val lineText = remember(primary, lookedUpLine, linesRead) { primary?.cues?.getOrNull(lookedUpLine)?.text }
     // with simple lookup, the next line's word looked up ahead, so the transcript has its entry
     // ready and when the video gets there it's shown at once, without waiting on the dictionary
     // If the deck arrives late, reconsider only a pick made before it arrived. A click wins.
     var awaitingDeck by remember { mutableIntStateOf(-1) }
     var ahead by remember(styles) { mutableStateOf<ActiveLookup?>(null) }
-    LaunchedEffect(lineIndex, lineText, hasDictionaries, relook, jumpingTo, styles, settings.simpleLookup) {
+    LaunchedEffect(lineIndex, lookedUpLine, lineText, hasDictionaries, relook, jumpingTo, styles, settings.simpleLookup) {
         if (jumpingTo >= 0 && lineIndex != jumpingTo) return@LaunchedEffect
-        val cue = primary?.cues?.getOrNull(lineIndex)?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
+        val cue = primary?.cues?.getOrNull(lookedUpLine)?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
         val nothing = lookup?.result?.entries?.isEmpty() == true
         val deckReady = deck != null && awaitingDeck == generation
-        if (lookup?.lineIndex != lineIndex || lookup?.text != cue.text || lookup?.result == null || nothing || deckReady) {
+        if (lookup?.lineIndex != lookedUpLine || lookup?.text != cue.text || lookup?.result == null || nothing || deckReady) {
             val mine = ++generation
             awaitingDeck = if (deck == null) mine else -1
             val text = cue.text
-            val early = ahead?.takeIf { it.lineIndex == lineIndex && it.text == text }
+            val early = ahead?.takeIf { it.lineIndex == lookedUpLine && it.text == text }
             if (early != null) {
                 lookup = early
             } else {
-                if (!deckReady) lookup = ActiveLookup(lineIndex, text, DictionaryLookup.defaultLookupPositions(text).firstOrNull() ?: 0)
-                val (found, words) = withContext(Dispatchers.IO) { automatic(lineIndex, text) }
+                if (!deckReady) lookup = ActiveLookup(lookedUpLine, text, DictionaryLookup.defaultLookupPositions(text).firstOrNull() ?: 0)
+                val (found, words) = withContext(Dispatchers.IO) { automatic(lookedUpLine, text) }
                 keep(words)
                 if (mine == generation) lookup = found
             }
         }
         if (splitLines[cue.text] == null) keep(withContext(Dispatchers.IO) { split(cue.text) })
         if (!settings.simpleLookup) return@LaunchedEffect
-        val next = primary?.cues?.getOrNull(lineIndex + 1)?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
-        if (ahead?.let { it.lineIndex == lineIndex + 1 && it.text == next.text } == true) return@LaunchedEffect
-        val (found, words) = withContext(Dispatchers.IO) { automatic(lineIndex + 1, next.text) }
+        val next = primary?.cues?.getOrNull(lookedUpLine + 1)?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
+        if (ahead?.let { it.lineIndex == lookedUpLine + 1 && it.text == next.text } == true) return@LaunchedEffect
+        val (found, words) = withContext(Dispatchers.IO) { automatic(lookedUpLine + 1, next.text) }
         keep(words)
         ahead = found
     }
@@ -415,8 +422,8 @@ internal fun PlayerScreen(
         }
         withTimeoutOrNull(LOADING_LIMIT_MS) {
             snapshotFlow {
-                val cue = primary?.cues?.getOrNull(lineIndex)?.takeIf { it.text.isNotEmpty() }
-                val looked = cue == null || lookup?.let { it.lineIndex == lineIndex && it.result != null } == true
+                val cue = primary?.cues?.getOrNull(lookedUpLine)?.takeIf { it.text.isNotEmpty() }
+                val looked = cue == null || lookup?.let { it.lineIndex == lookedUpLine && it.result != null } == true
                 pictureUp && subtitlesRead && looked
             }.first { it }
         }
@@ -557,7 +564,8 @@ internal fun PlayerScreen(
     // the word a key press last asked for, so that presses faster than their lookups still move on
     var stepped by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     fun stepWord(forward: Boolean) {
-        val line = lineIndex
+        val line = lookedUpLine
+        val playing = lineIndex
         val text = primary?.cues?.getOrNull(line)?.text?.takeIf { it.isNotEmpty() } ?: return
         val asked = generation
         scope.launch {
@@ -566,7 +574,7 @@ internal fun PlayerScreen(
             } ?: return@launch
             keep(words)
             // overtaken while the line was split: by a click, or the next line
-            if (generation != asked || session.lineIndex.value != line) return@launch
+            if (generation != asked || session.lineIndex.value != playing) return@launch
             // with the panel put away and nothing open, no word is showing to step from
             val showing = !settings.panelHidden || popupOpen
             val current = lookup?.takeIf { showing && it.lineIndex == line && it.text == text }
@@ -590,7 +598,7 @@ internal fun PlayerScreen(
         popupOpen = false
         openedByKey = false
         // a word in another line, or nothing (a pointer on punctuation): the line playing looked up again
-        if (lookup?.lineIndex != lineIndex || lookup?.result?.entries?.isEmpty() == true) relook++
+        if (lookup?.lineIndex != lookedUpLine || lookup?.result?.entries?.isEmpty() == true) relook++
         if (resumeAfterPopup) session.play()
         resumeAfterPopup = false
     }.takeIf { popupOpen }
@@ -1876,7 +1884,11 @@ private fun BoxScope.LineOverVideo(
                             ) { simple ->
                                 val shown = lastSimpleEntry.takeIf { simple }
                                 if (shown != null) {
-                                    shown(lookup, Modifier.heightIn(max = lookupHeight).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp))
+                                    val scroll = rememberScrollState()
+                                    Box(Modifier.fillMaxWidth().heightIn(max = lookupHeight)) {
+                                        shown(lookup, Modifier.verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 18.dp))
+                                        Scrollbar(scroll)
+                                    }
                                 } else {
                                     Box(Modifier.fillMaxWidth().height(lookupHeight)) {
                                         DictionaryPanel(

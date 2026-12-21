@@ -253,6 +253,7 @@ class BrowserHostTest {
                 .put("lineSize", 36)
                 .put("peekLanguage", "")
                 .put("copyLines", true)
+                .put("scrollbars", true)
                 .put("keys", JSONObject().put("Peek", org.json.JSONArray(listOf("P"))).put("FillFit", org.json.JSONArray(listOf("Shift+Z", "Escape")))))
         val reply = exchange(host, change).single()
         assertEquals("7", reply.getString("id"))
@@ -261,6 +262,7 @@ class BrowserHostTest {
         assertEquals(36.0, reply.getDouble("lineSize"), 0.0)
         assertTrue(reply.isNull("peekLanguage"))
         assertTrue(reply.getBoolean("copyLines"))
+        assertTrue(reply.getBoolean("scrollbars"))
         // Esc stays fixed, and P moved from wherever it was
         assertEquals(listOf("P"), reply.getJSONObject("keys").getJSONArray("Peek").map { it.toString() })
         assertEquals(listOf("Shift+Z"), reply.getJSONObject("keys").getJSONArray("FillFit").map { it.toString() })
@@ -272,6 +274,7 @@ class BrowserHostTest {
         assertEquals(36f, saved.subtitleSize)
         assertEquals(null, saved.peekLanguage)
         assertTrue(saved.copyLines)
+        assertTrue(saved.scrollbars)
         assertEquals(listOf("P"), saved.keyMap.keysFor(PlayerAction.Peek).map { it.name })
         // keys the extension doesn't have are left as they were
         assertEquals(listOf("Space"), saved.keyMap.keysFor(PlayerAction.PlayPause).map { it.name })

@@ -197,6 +197,23 @@ class PlayerScreenTest {
     }
 
     @Test
+    fun theFirstLinesWordIsLookedUpBeforeTheLineIsSpoken() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        fixture(srt(60.0..90.0 to "今日は勉強"), srt(60.0..90.0 to "Study")) {
+            app.settings.updateAnkiEnabled(false)
+            app.settings.updateFrequencyColours(false)
+            app.settings.updateSimpleLookup(true)
+            YomitanImporter(app.database).import("test.zip", {}) { dictionaryZip().inputStream() }
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, PlayerKeys(), {}, {}) } }
+                waitUntil(timeoutMillis = 15_000) { shows("today") }
+                assertEquals(-1, session.lineIndex.value)
+                shot("first-line-before-it-starts")
+            }
+        }
+    }
+
+    @Test
     fun transcriptClicksUseTheWholeWordOnOtherLines() {
         assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
         val first = "今日は勉強"

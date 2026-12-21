@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.Scrollbar
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -124,22 +125,26 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                 },
                 label = "onboarding",
             ) { shown ->
-                Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-                    Column(
-                        Modifier.widthIn(max = 580.dp).padding(horizontal = 32.dp, vertical = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        when (shown) {
-                            OnboardingStep.Welcome -> WelcomeStep(onStart = { go(OnboardingStep.Look) })
-                            OnboardingStep.Look -> LookStep(app)
-                            OnboardingStep.Peek -> PeekStep(app)
-                            OnboardingStep.Videos -> VideosStep(app)
-                            OnboardingStep.Dictionaries -> DictionariesStep(app)
-                            OnboardingStep.Anki -> AnkiStep(app)
-                            OnboardingStep.Browser -> BrowserStep(onOpened = { gotExtension = true })
-                            OnboardingStep.Done -> DoneStep(app)
+                val scroll = rememberScrollState()
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.Center) {
+                        Column(
+                            Modifier.widthIn(max = 580.dp).padding(horizontal = 32.dp, vertical = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            when (shown) {
+                                OnboardingStep.Welcome -> WelcomeStep(onStart = { go(OnboardingStep.Look) })
+                                OnboardingStep.Look -> LookStep(app)
+                                OnboardingStep.Peek -> PeekStep(app)
+                                OnboardingStep.Videos -> VideosStep(app)
+                                OnboardingStep.Dictionaries -> DictionariesStep(app)
+                                OnboardingStep.Anki -> AnkiStep(app)
+                                OnboardingStep.Browser -> BrowserStep(onOpened = { gotExtension = true })
+                                OnboardingStep.Done -> DoneStep(app)
+                            }
                         }
                     }
+                    Scrollbar(scroll)
                 }
             }
             if (step != OnboardingStep.Welcome) {

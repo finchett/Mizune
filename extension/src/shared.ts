@@ -102,6 +102,8 @@ export interface Hello {
   simpleLookup?: boolean;
   /** Each line goes to the clipboard as it starts, for other tools to read. */
   copyLines?: boolean;
+  /** Lists and pages that scroll show a thin scrollbar rather than hiding it. */
+  scrollbars?: boolean;
   autoPause: boolean;
   audioPadding: number;
   /** With the extension's own engine: the height of a card's picture, which goes in as it's made here. */
@@ -171,6 +173,8 @@ export interface Settings {
   /** Shorter entries, and the panel shows the lines around the one playing. */
   simpleLookup: boolean;
   copyLines: boolean;
+  /** Lists and pages that scroll show a thin scrollbar rather than hiding it. */
+  scrollbars: boolean;
   autoPause: boolean;
   audioPadding: number;
   /** The picture's height on cards, in pixels. */
@@ -212,6 +216,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pauseOnLookup: true,
   simpleLookup: false,
   copyLines: false,
+  scrollbars: false,
   autoPause: false,
   audioPadding: 0.3,
   imageHeight: 360,

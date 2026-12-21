@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.LocalScrollbars
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -306,6 +307,7 @@ fun main(args: Array<String>) {
                     LocalMovableWindow provides ownWindow.takeIf { !edgeToEdge },
                     LocalTrafficLights provides (isMac && !edgeToEdge),
                     LocalCorners provides Corners(if (edgeToEdge) 0.0 else MacTrafficLights.cornerRadius),
+                    LocalScrollbars provides DesktopScrollbars.takeIf { app.settings.scrollbars },
                 ) {
                     // keep the session of each player screen, so a closing player still shows its last frame
                     val sessions = remember { HashMap<Screen.Player, PlayerSession>() }

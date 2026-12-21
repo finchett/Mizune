@@ -1,6 +1,7 @@
 package app.mizune.desktop
 
 import app.mizune.ui.SERVER_ICONS_AT_START
+import app.mizune.ui.Scrollbar
 import app.mizune.ui.ScoreBadge
 import app.mizune.ui.scoreExplanation
 import androidx.compose.foundation.shape.CircleShape
@@ -774,6 +775,7 @@ private fun FolderContents(
                 }
             }
         }
+        Scrollbar(grid)
     }
 }
 
