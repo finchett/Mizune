@@ -957,7 +957,7 @@ private fun CardContent(
     val scheme = MaterialTheme.colorScheme
     var mouseHold by remember { mutableStateOf(false) }
     var current by remember(index) { mutableStateOf(index == lineIndex) }
-    val shown = lookup?.takeIf { it.lineIndex == index && it.text == cue.text && (index == lineIndex || open || ready) }
+    val shown = lookup?.takeIf { it.lineIndex == index && it.text == cue.text && (index == lineIndex.coerceAtLeast(0) || open || ready) }
     // a word's entry stays while the next in the line is looked up, rather than blinking out, and
     // when there's nothing there to look up, as a pointer on punctuation over the video
     var last by remember(index) { mutableStateOf<ActiveLookup?>(null) }
