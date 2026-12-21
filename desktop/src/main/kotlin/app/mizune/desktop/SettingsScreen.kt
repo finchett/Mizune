@@ -508,6 +508,14 @@ internal fun MediaServersSection(servers: MediaServers) {
                 )
             }
         }
+        if (servers.accounts.isNotEmpty()) {
+            Text(
+                "To list a server's shows among your own folders rather than in their own group, choose Mixed in from the server's icon at the top of the library.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 2.dp, top = 8.dp),
+            )
+        }
         if (servers.keptInFile) {
             Text(
                 "Your server sign-in is kept in a file in Mizune's data folder, as there's no system keyring to hold it.",

@@ -83,6 +83,8 @@ class ServerListings(private val dir: File) {
         .put("runtime", item.runtime)
         .put("position", item.position)
         .put("played", item.played)
+        .put("episodes", item.episodes)
+        .put("watchedEpisodes", item.watchedEpisodes)
         .put("imageTag", item.imageTag)
         .put("year", item.year)
         .put("providerIds", item.providerIds.takeIf { it.isNotEmpty() }?.let(::JSONObject))
@@ -104,6 +106,8 @@ class ServerListings(private val dir: File) {
             runtime = if (json.has("runtime")) json.getDouble("runtime") else null,
             position = json.getDouble("position"),
             played = json.getBoolean("played"),
+            episodes = int("episodes"),
+            watchedEpisodes = int("watchedEpisodes"),
             imageTag = string("imageTag"),
             year = int("year"),
             providerIds = json.optJSONObject("providerIds")?.let { ids -> ids.keys().asSequence().associateWith(ids::getString) }.orEmpty(),

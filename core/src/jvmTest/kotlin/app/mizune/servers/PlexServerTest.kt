@@ -115,6 +115,8 @@ class PlexServerTest {
         val show = server.children(ServerItem("1", ItemType.Folder, "Shows")).single()
         assertEquals(ItemType.Show, show.type)
         assertFalse(show.played)
+        assertEquals(2, show.episodes)
+        assertEquals(1, show.watchedEpisodes)
         assertTrue(show.hasImage)
         val season = server.children(show).single()
         assertEquals(

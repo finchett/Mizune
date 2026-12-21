@@ -109,15 +109,14 @@ class ServerLibrary(
     }
 
     /**
-     * How [show]'s episodes are numbered, as far as [canPlace] needs: its seasons, and with more
-     * than one of them each season's episodes too. Null until [loadNumbering] has listed them.
+     * How [show]'s episodes are numbered: its seasons and each season's episodes, which the library
+     * also counts and names. Null until [loadNumbering] has listed them.
      */
     override fun numbering(show: ServerCopy): List<Numbered>? {
         val children = children(show) ?: return null
         val seasons = children.filter { it.type == ItemType.Season }
         if (seasons.isEmpty()) return children.map { Numbered(it.seasonIndex, it.episodeIndex) }
         val marks = seasons.map { Numbered(it.seasonIndex, null) }
-        if (!severalSeasons(seasons)) return marks
         return marks + seasons.flatMap { season ->
             val episodes = children(ServerCopy(show.account, season)) ?: return null
             episodes.map { Numbered(season.seasonIndex, it.episodeIndex) }
@@ -130,12 +129,8 @@ class ServerLibrary(
             if (listedAt[copy.account.id to copy.item.id] != changes) loadChildren(copy)
         }
         fresh(show)
-        val seasons = children(show).orEmpty().filter { it.type == ItemType.Season }
-        if (severalSeasons(seasons)) seasons.forEach { fresh(ServerCopy(show.account, it)) }
+        children(show).orEmpty().filter { it.type == ItemType.Season }.forEach { fresh(ServerCopy(show.account, it)) }
     }
-
-    private fun severalSeasons(seasons: List<ServerItem>) =
-        seasons.mapNotNullTo(HashSet()) { it.seasonIndex?.takeIf { number -> number != 0 } }.size > 1
 
     /** Marks a video watched or unwatched on its server, in the background. */
     fun setPlayed(copy: ServerCopy, played: Boolean) {

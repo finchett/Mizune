@@ -265,11 +265,19 @@ as well. A folder gives an id the way Jellyfin or Plex reads one, such as `[tvdb
 matches two folders, or two servers' matches disagree about the year or an id.
 
 The episodes of a merged show are matched by season and episode number, and the local file is
-listed in place of the server's copy. A show stays as two cards when its files can't be placed in the
-server's seasons: most of them have no number; their names give no season and the server has no
-first season; or the server has several seasons and a number runs past the end of its season, as
-with absolute numbering. To check this Mizune lists a matching show's seasons, and their episodes
-when there's more than one, so the two cards become one once these have arrived.
+listed in place of the server's copy, under the server's title for that episode. A show stays as
+two cards when its files can't be placed in the server's seasons: most of them have no number;
+their names give no season and the server has no first season; or the server has several seasons
+and a number runs past the end of its season, as with absolute numbering. To check this Mizune lists a matching show's seasons and their episodes,
+so the two cards become one once these have arrived. The same listing gives the merged card its
+line of how many videos there are and how many are watched: the folder's own, and the episodes
+only the server has.
+
+On the library's top page, a show on a server has that line too, from the episode and watched
+counts the server sends with the show (`leafCount` and `viewedLeafCount` from Plex,
+`RecursiveItemCount` and `UserData.UnplayedItemCount` from Jellyfin). When the server doesn't
+send them the card has no line. When a server has a group of its own, the local folders are headed
+"On this Mac", "On this PC" or "On this computer", as the server's group is headed with its name.
 
 This has limits. A show named differently in the two places (in Japanese in one and in romaji in
 the other, for example) is listed twice. A file without a number in its name can't be matched, and

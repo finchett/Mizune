@@ -612,7 +612,7 @@ private fun FolderContents(
     // the library's own folder by its name too, as every folder below it is; the header says Library
     val title = place?.title ?: folder?.let { app.settings.title(it.name) }.orEmpty().ifEmpty { "Your library" }
     val sections = if (atRoot) {
-        showPages(app).home(shown.folders.map { it.dir }, shown.videos, matches, continuing.isNotEmpty())
+        showPages(app).home(shown.folders.map { it.dir }, shown.videos, matches, continuing.isNotEmpty(), toMatch)
     } else {
         pageSections(app, folder, place, shown, season, besideSeason, matches) ?: return
     }
@@ -641,7 +641,7 @@ private fun FolderContents(
     // a server's own group isn't counted with the library's folder
     val counted = sections.filterNot { it.key.startsWith("server:") }.flatMap { it.cards }
     // without a folder of its own there's nothing here to count
-    val detail = server?.let { "On ${it.name}" } ?: if (atRoot && folder == null) null else listOfNotNull(
+    val detail = server?.let { "On ${it.name}" } ?: if (atRoot) null else listOfNotNull(
         count(counted.count { it.isFolder }, "folder"),
         count(counted.count { !it.isFolder }, "video"),
     ).joinToString(" · ")
@@ -744,7 +744,10 @@ private fun FolderContents(
                             progress = 0f,
                             watched = card.copy.item.played,
                             title = card.title,
-                            subtitle = null,
+                            // a show on the home page says how many episodes it has, as a folder does
+                            subtitle = card.copy.item.takeIf { atRoot && it.type == ItemType.Show }?.let { show ->
+                                show.episodes?.let { Progress.folderDetail(it, if (app.settings.showProgress) show.watchedEpisodes ?: 0 else 0) }
+                            },
                             onClick = { onOpenPlace(card.opens) },
                             folder = true,
                             faded = !app.serverLibrary.reachable(card.copy.account),
@@ -776,8 +779,9 @@ private fun FolderContents(
 
 @Composable
 private fun LocalFolderCard(app: DesktopApp, card: Card.LocalFolder<File>, item: Folder, onOpenFolder: (File) -> Unit) {
-    // a folder that opens a server's episodes too can't count them here, so it says nothing of how many
+    // a folder that opens a server's episodes too counts them with its own, once they're listed
     val shared = card.copies.isNotEmpty()
+    val only = card.onlyOnServer.orEmpty()
     LibraryCard(
         app = app,
         thumbnailOf = item.cover?.let(::LocalVideo),
@@ -786,7 +790,11 @@ private fun LocalFolderCard(app: DesktopApp, card: Card.LocalFolder<File>, item:
         shares = item.shares.takeUnless { shared },
         watched = item.videos > 0 && item.watched >= item.videos && card.copies.all { it.item.played },
         title = card.title,
-        subtitle = if (shared) null else Progress.folderDetail(item.videos, if (app.settings.showProgress) item.watched else 0),
+        subtitle = if (shared && card.onlyOnServer == null) {
+            null
+        } else {
+            Progress.folderDetail(item.videos + only.size, if (app.settings.showProgress) item.watched + only.count { it.item.played } else 0)
+        },
         onClick = { onOpenFolder(item.dir) },
         menu = { close ->
             Choice("Mark all as watched", close, { TickIcon(it) }) { videosUnder(item.dir).forEach { app.settings.markWatched(it.absolutePath) } }

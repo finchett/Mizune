@@ -69,7 +69,7 @@ class JellyfinServer(
                     ItemType.Film -> "&recursive=true&includeItemTypes=Movie"
                     else -> ""
                 }
-                pages("/Items?parentId=$id&$user&sortBy=SortName&fields=ProviderIds$kind")
+                pages("/Items?parentId=$id&$user&sortBy=SortName&fields=ProviderIds,RecursiveItemCount$kind")
             }
         }
     }
@@ -288,6 +288,9 @@ class JellyfinServer(
         if (type == ItemType.Episode && json.string("LocationType") == "Virtual") return null
         val data = json.optJSONObject("UserData")
         val number = json.int("IndexNumber")
+        // a show's episodes, and those of them not yet watched
+        val episodes = json.int("RecursiveItemCount").takeIf { type == ItemType.Show }
+        val unplayed = data?.int("UnplayedItemCount")
         return try {
             ServerItem(
                 id = json.getString("Id"),
@@ -302,6 +305,8 @@ class JellyfinServer(
                 runtime = seconds(json, "RunTimeTicks"),
                 position = data?.let { seconds(it, "PlaybackPositionTicks") } ?: 0.0,
                 played = data?.optBoolean("Played") ?: false,
+                episodes = episodes.takeIf { unplayed != null },
+                watchedEpisodes = if (episodes != null && unplayed != null) (episodes - unplayed).coerceAtLeast(0) else null,
                 imageTag = json.optJSONObject("ImageTags")?.string("Primary"),
                 year = json.int("ProductionYear"),
                 providerIds = providerIds(json),

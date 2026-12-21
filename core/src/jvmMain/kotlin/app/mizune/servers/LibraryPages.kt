@@ -105,6 +105,8 @@ sealed interface Card<out F, out D> {
         override val key: String,
         override val title: String,
         val copies: List<ServerCopy> = emptyList(),
+        /** For a show that's on a server too, the server's episodes that no local file has; null until they're listed. */
+        val onlyOnServer: List<ServerCopy>? = null,
     ) : Card<Nothing, D>
 
     /** A video file, [number] in its folder or among its show's episodes. */
@@ -170,6 +172,8 @@ class ShowPages<F : Any, D : Any>(
     private val mixed: (accountId: String) -> Boolean,
     private val title: (folderName: String) -> String,
     private val tidy: () -> Boolean,
+    /** What the local folders are called when a server has a group of its own: "this Mac", for one. */
+    private val device: String = "this computer",
 ) {
     /** The mixed-in servers' shows that each of [shows] matches by name, before their episodes are looked at. */
     fun showCandidates(shows: List<LocalShow<D>>): Map<D, List<ServerCopy>> {
@@ -206,8 +210,8 @@ class ShowPages<F : Any, D : Any>(
         return titles.mapIndexed { i, title -> Card.LocalFile(files[i], local.key(files[i]), title, i + 1) }
     }
 
-    private fun folderCard(folder: D, copies: List<ServerCopy> = emptyList()) =
-        Card.LocalFolder(folder, local.id(folder), title(local.name(folder)), copies)
+    private fun folderCard(folder: D, copies: List<ServerCopy> = emptyList(), onlyOnServer: List<ServerCopy>? = null) =
+        Card.LocalFolder(folder, local.id(folder), title(local.name(folder)), copies, onlyOnServer)
 
     private fun serverCard(copy: ServerCopy, above: ServerPlace?): Card<F, D> {
         val name = copy.item.name
@@ -221,8 +225,15 @@ class ShowPages<F : Any, D : Any>(
     }
 
     /** The sections of the library's top: local folders and videos, with what the servers have among or after them. */
-    fun home(folders: List<D>, videos: List<F>, matches: Map<D, List<ServerCopy>>, continuing: Boolean): List<Section<F, D>> {
-        val dirs: List<Card<F, D>> = folders.map { folderCard(it, matches[it].orEmpty()) }
+    fun home(
+        folders: List<D>,
+        videos: List<F>,
+        matches: Map<D, List<ServerCopy>>,
+        continuing: Boolean,
+        shows: List<LocalShow<D>> = emptyList(),
+    ): List<Section<F, D>> {
+        val episodes = shows.associate { it.dir to it.episodes }
+        val dirs: List<Card<F, D>> = folders.map { folderCard(it, matches[it].orEmpty(), matches[it]?.let { copies -> onlyOnServer(copies, episodes[it]) }) }
         val files = fileCards(videos)
         val here = matches.filterKeys { it in folders }.values.flatten().mapTo(HashSet()) { it.account.id to it.item.id }
         val (mixedIn, grouped) = servers.accounts.partition { mixed(it.id) }
@@ -236,10 +247,12 @@ class ShowPages<F : Any, D : Any>(
         val top = if (among.isEmpty()) listOf(dirs, files) else listOf((dirs + files + among).sortedWith(byTitle))
         // labelled groups only when there are two kinds to tell apart, Continue watching among them
         val kinds = top.count { it.isNotEmpty() } + groups.size + if (continuing) 1 else 0
-        return top.filter { it.isNotEmpty() }.map { cards ->
+        // with a group of a server's beside them, the local ones are named as it is
+        val named = groups.isNotEmpty() && among.isEmpty()
+        return top.filter { it.isNotEmpty() }.mapIndexed { i, cards ->
             val (key, label) = if (cards.any { it.isFolder }) "folders" to "Folders" else "videos" to "Videos"
             // shows go without a heading; "Folders" said how they're kept, not what they are
-            Section(key, label.takeIf { kinds > 1 && key != "folders" }, cards)
+            Section(key, if (named && i == 0) "On $device" else label.takeIf { kinds > 1 && key != "folders" }, cards)
         } + groups.map { (account, cards) -> Section("server:${account.id}", "On ${account.name}", cards) }
     }
 
@@ -252,8 +265,9 @@ class ShowPages<F : Any, D : Any>(
     }
 
     /**
-     * The episodes of one season, or of a show that has only one: the local [files] as they are, and
-     * each episode the [theirs] have whose number isn't among them. A file's season is what its name
+     * The episodes of one season, or of a show that has only one: the local [files], each titled as
+     * the [theirs] title the episode of its number, and each episode the [theirs] have whose number
+     * isn't among them. A file's season is what its name
      * says, or [season].
      */
     private fun episodeCards(
@@ -267,10 +281,32 @@ class ShowPages<F : Any, D : Any>(
             Card.RemoteVideo(it, it.item.name, it.item.episodeIndex, marked = files.isNotEmpty())
         }
         if (files.isEmpty()) return only
-        if (only.isEmpty()) return files
-        val numbered = files.mapIndexed { i, card -> card.copy(number = numbers[i]?.episode ?: card.number) to numbers[i]?.episode }
+        // a file takes the title of the server's episode of its number; it still plays from the disk
+        val theirEpisodes = theirs.flatten()
+        val titled = files.mapIndexed { i, card ->
+            val number = numbers[i]
+            val named = number?.let { n ->
+                theirEpisodes.firstOrNull { copy ->
+                    val of = n.season ?: season
+                    copy.item.episodeIndex == n.episode && copy.item.name.isNotBlank() &&
+                        (of == null || copy.item.seasonIndex == null || of == copy.item.seasonIndex)
+                }
+            }
+            if (named == null) card else card.copy(title = named.item.name)
+        }
+        if (only.isEmpty()) return titled
+        val numbered = titled.mapIndexed { i, card -> card.copy(number = numbers[i]?.episode ?: card.number) to numbers[i]?.episode }
         // by episode; a file or an episode without a number comes last
         return (numbered + only.map { it to it.number }).sortedBy { it.second ?: Int.MAX_VALUE }.map { it.first }
+    }
+
+    /**
+     * The episodes of [copies], a local show's shows on servers, that none of the show's local files
+     * (of the [numbers] given) is: null until they're listed, or when the show's files aren't known.
+     */
+    private fun onlyOnServer(copies: List<ServerCopy>, numbers: List<Numbered>?): List<ServerCopy>? {
+        val here = numbers?.mapNotNull { number -> number.episode?.let { number.season to it } } ?: return null
+        return serverOnly(episodesIn(seasonsOf(copies) ?: return null) ?: return null, here)
     }
 
     /** A server's episodes inside each of [holders], a season or a show without seasons, by account; null until listed. */

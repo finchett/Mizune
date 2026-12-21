@@ -332,6 +332,8 @@ class PlexServer(
             } else {
                 (json.int("viewCount") ?: 0) > 0
             },
+            episodes = if (type == ItemType.Show) leaves else null,
+            watchedEpisodes = if (type == ItemType.Show && leaves != null) json.int("viewedLeafCount") ?: 0 else null,
             imageTag = json.string("thumb")?.let(::withoutToken),
             year = json.int("year"),
             providerIds = providerIds(json),

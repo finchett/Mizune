@@ -47,7 +47,10 @@ internal class FakeMediaServer(override val account: ServerAccount) : MediaServe
 
     /** A show with [seasons] of so many episodes each, the first [watched] of them played. */
     fun show(name: String, vararg seasons: Int, watched: Int = 0) {
-        val show = add("shows", ServerItem(name, ItemType.Show, name, imageTag = "1"))
+        val show = add(
+            "shows",
+            ServerItem(name, ItemType.Show, name, imageTag = "1", episodes = seasons.sum(), watchedEpisodes = watched.coerceAtMost(seasons.sum())),
+        )
         var before = 0
         seasons.forEachIndexed { s, count ->
             val season = add(show.id, ServerItem("$name/${s + 1}", ItemType.Season, "Season ${s + 1}", seasonIndex = s + 1, imageTag = "1"))

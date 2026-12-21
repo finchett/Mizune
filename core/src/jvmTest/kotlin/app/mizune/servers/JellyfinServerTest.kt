@@ -101,7 +101,7 @@ class JellyfinServerTest {
             assertEquals(3, fake.asked.size)
             assertTrue(fake.asked[0].query.contains("parentId=v1"))
             assertTrue(fake.asked[0].query.contains("includeItemTypes=Series"))
-            assertTrue(fake.asked[0].query.contains("fields=ProviderIds"))
+            assertTrue(fake.asked[0].query.contains("fields=ProviderIds,RecursiveItemCount"))
         }
     }
 
@@ -113,6 +113,20 @@ class JellyfinServerTest {
         val show = server.children(ServerItem("v1", ItemType.Folder, "Shows", holds = ItemType.Show)).single()
         assertEquals(2019, show.year)
         assertEquals(mapOf("tvdb" to "12", "imdb" to "tt004"), show.providerIds)
+    }
+
+    @Test
+    fun readsHowManyEpisodesAShowHasAndHowManyAreWatched() = withServer({
+        Reply("""{"Items":[
+            {"Id":"s1","Name":"Show Name","Type":"Series","RecursiveItemCount":12,"UserData":{"UnplayedItemCount":8,"Played":false}},
+            {"Id":"s2","Name":"Another Show","Type":"Series","RecursiveItemCount":12}],"TotalRecordCount":2}""")
+    }) { server, _ ->
+        val (first, second) = server.children(ServerItem("v1", ItemType.Folder, "Shows", holds = ItemType.Show))
+        assertEquals(12, first.episodes)
+        assertEquals(4, first.watchedEpisodes)
+        // without a count of those not watched, there's nothing to say
+        assertNull(second.episodes)
+        assertNull(second.watchedEpisodes)
     }
 
     @Test

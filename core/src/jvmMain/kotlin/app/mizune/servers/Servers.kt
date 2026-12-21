@@ -93,6 +93,9 @@ data class ServerItem(
     /** Where the user stopped, in seconds, as the server has it. */
     val position: Double = 0.0,
     val played: Boolean = false,
+    /** How many episodes a show has and how many of them are watched, where the server says. */
+    val episodes: Int? = null,
+    val watchedEpisodes: Int? = null,
     /** Changes when the item's picture does; null when it has no picture. */
     val imageTag: String? = null,
     val year: Int? = null,

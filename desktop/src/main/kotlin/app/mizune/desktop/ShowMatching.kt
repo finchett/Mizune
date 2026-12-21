@@ -25,6 +25,11 @@ internal fun showPages(app: DesktopApp): ShowPages<File, File> = ShowPages(
     mixed = app.settings::serverShowsMixed,
     title = { app.settings.title(it) },
     tidy = { app.settings.tidyNames },
+    device = when {
+        isMac -> "this Mac"
+        isWindows -> "this PC"
+        else -> "this computer"
+    },
 )
 
 /** The folders at the top of the library at [root]. Reads the disk, so keep it off the UI thread where possible. */

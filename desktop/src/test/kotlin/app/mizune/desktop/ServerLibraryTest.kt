@@ -91,8 +91,46 @@ class ServerLibraryTest {
             // six files here, and the server's seventh to ninth
             waitFor("Last Delivery")
             assertEquals(1, count("Return to Sender"))
-            assertEquals(1, count("Episode 6"))
-            assertEquals(0, count("No Stamp"))
+            // the files take the server's titles for their episodes
+            assertEquals(0, count("Episode 6"))
+            assertEquals(1, count("The Coast Road"))
+            assertEquals(1, count("No Stamp"))
+        }
+    }
+
+    @Test
+    fun serverShowsSayHowManyEpisodesTheyHaveAndHowManyAreWatched() {
+        fixture.signIn()
+        library {
+            waitFor("Another Show")
+            // a server's show, and the folder merged with one: its six files and the server's three others
+            waitFor("6 videos")
+            waitFor("9 videos · 3 watched")
+            waitFor("7 videos · 2 watched")
+        }
+    }
+
+    @Test
+    fun theLocalFoldersAreNamedWhenAServerHasAGroupOfItsOwn() {
+        fixture.signIn(mixed = false)
+        library {
+            waitFor("ON HOME SERVER")
+            waitFor(
+                when {
+                    isMac -> "ON THIS MAC"
+                    isWindows -> "ON THIS PC"
+                    else -> "ON THIS COMPUTER"
+                },
+            )
+        }
+    }
+
+    @Test
+    fun theLocalFoldersAreNotNamedWhenTheServerIsMixedIn() {
+        fixture.signIn()
+        library {
+            waitFor("Another Show")
+            assertEquals(0, count("ON THIS MAC") + count("ON THIS PC") + count("ON THIS COMPUTER"))
         }
     }
 
