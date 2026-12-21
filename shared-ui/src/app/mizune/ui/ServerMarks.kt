@@ -98,21 +98,30 @@ private fun PlexMark(color: Color) {
     }
 }
 
-/** Two stacked units in a small box, which marks a server in lists. */
+/** The corner radius of [ServerMark]'s box. */
+val SERVER_MARK_RADIUS = 8.dp
+
+/**
+ * A small box that marks a server in lists: the [ServiceMark] of its [kind], greyed unless
+ * [connected], or two stacked units when the kind isn't known.
+ */
 @Composable
 fun ServerMark(
     fill: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
     line: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
+    kind: ServerKind? = null,
+    connected: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     Box(
         Modifier.size(28.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(SERVER_MARK_RADIUS))
             .background(fill)
-            .border(1.dp, line, RoundedCornerShape(8.dp)),
+            .border(1.dp, line, RoundedCornerShape(SERVER_MARK_RADIUS)),
         contentAlignment = Alignment.Center,
     ) {
-        ServerGlyph(scheme.onSurfaceVariant)
+        if (kind == null) ServerGlyph(scheme.onSurfaceVariant)
+        else ServiceMark(kind, scheme.onSurfaceVariant.copy(alpha = 0.7f), connected)
     }
 }
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -102,6 +104,37 @@ interface SignInViews {
     /** Jellyfin or Plex. */
     @Composable
     fun Kinds(kind: ServerKind, onChange: (ServerKind) -> Unit)
+
+    /** A [Dialog] about one server, with the [mark] of its kind beside the title and a [subtitle] under it. */
+    @Composable
+    fun Dialog(
+        title: String,
+        mark: ServerKind?,
+        subtitle: String?,
+        onDismiss: () -> Unit,
+        actions: @Composable RowScope.() -> Unit,
+        content: @Composable ColumnScope.() -> Unit,
+    ) = Dialog(title, onDismiss, actions) {
+        if (subtitle != null) Body(subtitle)
+        content()
+    }
+
+    /** The action beside the main one, such as Cancel. */
+    @Composable
+    fun SecondaryAction(text: String, onClick: () -> Unit) = TextAction(text, Modifier.padding(end = 6.dp), onClick)
+
+    /** A [Choice] marked as a server of [kind]. */
+    @Composable
+    fun Choice(kind: ServerKind, name: String, detail: String, selected: Boolean, mono: Boolean, onClick: () -> Unit) =
+        Choice(name, detail, selected, mono, onClick)
+
+    /** The list that holds the [Choice]s, and for Jellyfin the address field too. */
+    @Composable
+    fun Choices(content: @Composable ColumnScope.() -> Unit) = Column(content = content)
+
+    /** The panel a code or a wait is shown in. */
+    @Composable
+    fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth(), content = content)
 }
 
 /** The sign-in dialog, whenever [MediaServers.signIn] asks for it. */
@@ -224,12 +257,14 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
     }
 
     val cancel: @Composable () -> Unit = {
-        views.TextAction("Cancel", Modifier.padding(end = 6.dp), servers::closeSignIn)
+        views.SecondaryAction("Cancel", servers::closeSignIn)
     }
 
     when (val now = step) {
         Step.Start -> views.Dialog(
             title = if (again == null) "Add a media server" else "Sign in to ${again.name}",
+            mark = again?.kind,
+            subtitle = null,
             onDismiss = servers::closeSignIn,
             actions = {
                 Spacer(Modifier.weight(1f))
@@ -248,33 +283,42 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                 }
             }
             if (kind == ServerKind.Jellyfin) {
-                if (found.isNotEmpty()) {
-                    FieldLabel("On this network")
-                    Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
-                        found.forEach { server ->
-                            views.Choice(server.name, server.address, selected = server == picked, mono = true) {
-                                stop()
-                                picked = server
-                                address = ""
+                val field: @Composable () -> Unit = {
+                    views.Input(
+                        address,
+                        {
+                            address = it
+                            if (it.isNotBlank()) picked = null
+                            error = null
+                        },
+                        placeholder = "https://jellyfin.example.net",
+                        password = false,
+                        modifier = Modifier,
+                        onSubmit = ::next,
+                    )
+                }
+                if (found.isEmpty()) {
+                    Lead("Enter the Jellyfin server's address.")
+                    Spacer(Modifier.height(12.dp))
+                    field()
+                } else {
+                    Lead("Choose a Jellyfin server on this network, or enter a server's address.")
+                    Spacer(Modifier.height(12.dp))
+                    views.Choices {
+                        Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            found.forEach { server ->
+                                views.Choice(ServerKind.Jellyfin, server.name, server.address, server == picked, mono = true) {
+                                    stop()
+                                    picked = server
+                                    address = ""
+                                }
                             }
                         }
+                        field()
                     }
                 }
-                FieldLabel(if (found.isEmpty()) "Enter its address" else "Or enter its address")
-                views.Input(
-                    address,
-                    {
-                        address = it
-                        if (it.isNotBlank()) picked = null
-                        error = null
-                    },
-                    placeholder = "https://jellyfin.example.net",
-                    password = false,
-                    modifier = Modifier,
-                    onSubmit = ::next,
-                )
             } else {
-                Body("Mizune opens the Plex sign-in page in your browser. Your password goes to Plex, not to Mizune.")
+                Lead("Mizune opens the Plex sign-in page in your browser. Your password goes to Plex, not to Mizune.")
             }
             Problem(error, views)
         }
@@ -288,6 +332,8 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
             }
             views.Dialog(
                 title = "Sign in to ${now.server.name}",
+                mark = ServerKind.Jellyfin,
+                subtitle = "Jellyfin at ${now.server.address.substringAfter("://")}",
                 onDismiss = servers::closeSignIn,
                 actions = {
                     if (quickConnect) views.TextAction("Use Quick Connect", Modifier) { go(Step.Quick(now.server)) }
@@ -296,11 +342,10 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                     views.MainAction("Sign in", !busy && user.isNotBlank()) { signInWithPassword(now.server) }
                 },
             ) {
-                Body("Jellyfin at ${now.server.address.substringAfter("://")}")
                 val first = remember { FocusRequester() }
                 val second = remember { FocusRequester() }
                 LaunchedEffect(Unit) { (if (user.isEmpty()) first else second).requestFocus() }
-                FieldLabel("User name")
+                FieldLabel("User name", first = true)
                 views.Input(
                     user, { user = it; error = null }, placeholder = "", password = false,
                     modifier = Modifier.focusRequester(first), onSubmit = { signInWithPassword(now.server) },
@@ -351,6 +396,8 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
             }
             views.Dialog(
                 title = "Sign in with Quick Connect",
+                mark = ServerKind.Jellyfin,
+                subtitle = "${now.server.name} at ${now.server.address.substringAfter("://")}",
                 onDismiss = servers::closeSignIn,
                 actions = {
                     views.TextAction("Use a password", Modifier) { go(Step.Password(now.server)) }
@@ -359,18 +406,25 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                     if (!waiting) views.MainAction("Get a new code", true) { attempts++ }
                 },
             ) {
-                Body("In Jellyfin on a device where you're signed in, open your profile, choose Quick Connect and enter this code.")
-                request?.takeIf { waiting }?.let {
-                    Text(
-                        it.code,
-                        fontSize = 34.sp,
-                        letterSpacing = 8.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
-                    )
+                Lead("In Jellyfin on a device where you're signed in, open your profile, choose Quick Connect and enter this code.")
+                if (waiting) {
+                    Spacer(Modifier.height(16.dp))
+                    views.Panel {
+                        Text(
+                            // the space a code takes, before it comes
+                            request?.code ?: " ",
+                            fontSize = 32.sp,
+                            lineHeight = 40.sp,
+                            fontWeight = FontWeight.Medium,
+                            // letter spacing trails the last digit too, so the same again goes before the first
+                            letterSpacing = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
+                        )
+                        Waiting("Waiting for Jellyfin", Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
+                    }
                 }
-                if (waiting) Waiting("Waiting for Jellyfin", Modifier.align(Alignment.CenterHorizontally))
                 Problem(problem, views)
             }
         }
@@ -411,22 +465,39 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
             }
             views.Dialog(
                 title = "Continue in your browser",
+                mark = ServerKind.Plex,
+                subtitle = null,
                 onDismiss = servers::closeSignIn,
                 actions = {
+                    if (waiting) views.TextAction("Open the page again", Modifier) { openPlexPage(now.pin) }
                     Spacer(Modifier.weight(1f))
                     cancel()
-                    if (waiting) views.SmallButton("Open the page again") { openPlexPage(now.pin) }
-                    else views.MainAction("Start again", true) { go(Step.Start) }
+                    if (!waiting) views.MainAction("Start again", true) { go(Step.Start) }
                 },
             ) {
-                Body(views.continueInBrowser)
-                if (waiting) Waiting("Waiting for Plex")
+                Lead(views.continueInBrowser)
+                if (waiting) {
+                    Spacer(Modifier.height(16.dp))
+                    views.Panel {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text(
+                                "Waiting for Plex",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        }
+                    }
+                }
                 Problem(problem, views)
             }
         }
 
         is Step.Choose -> views.Dialog(
             title = "Choose a Plex server",
+            mark = ServerKind.Plex,
+            subtitle = null,
             onDismiss = servers::closeSignIn,
             actions = {
                 Spacer(Modifier.weight(1f))
@@ -438,13 +509,16 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
             if (now.resources.isEmpty()) {
                 Body("This Plex account has no servers that Mizune can use.")
             } else {
-                Column(Modifier.padding(top = 12.dp).heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                    now.resources.forEach { resource ->
-                        val detail = listOfNotNull(
-                            "On this network".takeIf { resource.connections.any { it.local } },
-                            "Shared with you".takeIf { !resource.owned },
-                        ).joinToString(" · ")
-                        views.Choice(resource.name, detail, selected = resource === chosen, mono = false) { chosen = resource }
+                Spacer(Modifier.height(16.dp))
+                views.Choices {
+                    Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        now.resources.forEach { resource ->
+                            val detail = listOfNotNull(
+                                "On this network".takeIf { resource.connections.any { it.local } },
+                                "Shared with you".takeIf { !resource.owned },
+                            ).joinToString(" · ")
+                            views.Choice(ServerKind.Plex, resource.name, detail, resource === chosen, mono = false) { chosen = resource }
+                        }
                     }
                 }
                 Text(
@@ -498,12 +572,21 @@ fun Body(text: String) = Text(
     modifier = Modifier.padding(top = 8.dp),
 )
 
+/** A step's opening paragraph, set further from the title than [Body]. What follows it sets its own space. */
 @Composable
-private fun FieldLabel(text: String) = Text(
+private fun Lead(text: String) = Text(
+    text,
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.padding(top = 14.dp),
+)
+
+@Composable
+private fun FieldLabel(text: String, first: Boolean = false) = Text(
     text,
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
-    modifier = Modifier.padding(top = 12.dp, bottom = 5.dp),
+    modifier = Modifier.padding(top = if (first) 16.dp else 12.dp, bottom = 5.dp),
 )
 
 @Composable
@@ -521,11 +604,11 @@ private fun Problem(text: String?, views: SignInViews) {
 @Composable
 private fun Waiting(text: String, modifier: Modifier = Modifier) {
     Row(
-        modifier.padding(top = 14.dp),
+        modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

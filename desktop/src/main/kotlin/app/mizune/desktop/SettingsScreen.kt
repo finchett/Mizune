@@ -469,37 +469,43 @@ internal fun MediaServersSection(servers: MediaServers) {
     var removing by remember { mutableStateOf<ServerAccount?>(null) }
     Section("Media servers") {
         Card {
-            servers.accounts.forEach { account ->
+            if (servers.accounts.isEmpty()) {
+                SettingRow("No media servers", "Jellyfin is added by its address, and Plex with your Plex account.")
+            }
+            servers.accounts.forEachIndexed { i, account ->
+                if (i > 0) RowDivider()
                 val status = servers.status(account)
+                val fine = status == null || status == ServerStatus.Ok
                 Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ServerMark(MaterialTheme.colorScheme.control, MaterialTheme.colorScheme.controlLine)
+                    ServerMark(MaterialTheme.colorScheme.control, MaterialTheme.colorScheme.controlLine, account.kind, connected = fine)
                     Box(Modifier.weight(1f)) {
                         SettingRow(
                             account.name,
                             detail = serverDetail(account, status),
-                            detailColor = if (status == null || status == ServerStatus.Ok) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.warningInk
-                            },
+                            detailColor = if (fine) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.warningInk,
                         ) {
                             if (status == ServerStatus.SignedOut) {
-                                TextAction("Sign in…", { servers.openSignIn(account) }, style = MaterialTheme.typography.bodySmall)
+                                SmallButton("Sign in…") { servers.openSignIn(account) }
                             } else {
-                                TextAction(
-                                    "Sign out",
-                                    { scope.launch(Dispatchers.IO) { servers.signOut(account) } },
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
+                                SmallButton("Sign out") { scope.launch(Dispatchers.IO) { servers.signOut(account) } }
                             }
                             SmallButton("Remove…") { removing = account }
                         }
                     }
                 }
-                RowDivider()
             }
-            SettingRow("Add a server", "Jellyfin by its address, or Plex with your Plex account") {
-                SmallButton("Add…") { servers.openSignIn() }
+            // the footer strip that adds one, as Dictionaries has
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            ) {
+                TextAction(
+                    "+ Add a server…",
+                    onClick = { servers.openSignIn() },
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
         if (servers.keptInFile) {
@@ -512,7 +518,7 @@ internal fun MediaServersSection(servers: MediaServers) {
         }
     }
     removing?.let { account ->
-        RemoveServerDialog(account, onDismiss = { removing = null }) {
+        RemoveServerDialog(account, serverDetail(account, servers.status(account)), onDismiss = { removing = null }) {
             removing = null
             scope.launch(Dispatchers.IO) { servers.remove(account) }
         }
@@ -1745,6 +1751,9 @@ internal fun TextInput(
     modifier: Modifier = Modifier,
     password: Boolean = false,
     onSubmit: (() -> Unit)? = null,
+    /** A fixed height, with the text centred in it, rather than the text's own. */
+    height: Dp = Dp.Unspecified,
+    radius: Dp = 8.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodySmall.copy(color = scheme.onSurface)
@@ -1763,10 +1772,12 @@ internal fun TextInput(
         decorationBox = { field ->
             Box(
                 Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(height)
+                    .clip(RoundedCornerShape(radius))
                     .background(scheme.control)
-                    .border(1.dp, scheme.controlLine, RoundedCornerShape(8.dp))
+                    .border(1.dp, scheme.controlLine, RoundedCornerShape(radius))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
                 if (value.isEmpty()) Text(placeholder, style = style, color = scheme.onSurfaceVariant.copy(alpha = 0.6f))
                 field()

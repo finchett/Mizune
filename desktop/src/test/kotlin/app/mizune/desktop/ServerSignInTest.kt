@@ -101,8 +101,8 @@ class ServerSignInTest {
 
     @Test
     fun jellyfinByPasswordThenSignOutSignInAndRemove() = test {
-        click("Add…")
-        await("On this network")
+        click("+ Add a server…")
+        await("Choose a Jellyfin server on this network")
         shoot("jellyfin-start")
         click("Continue")
         await("Sign in to Home server")
@@ -142,12 +142,14 @@ class ServerSignInTest {
         click("Remove")
         waitUntil(timeoutMillis = 10_000) { servers.accounts.isEmpty() }
         assertNull(secrets.read(account.id))
+        await("No media servers")
+        shoot("card-empty")
     }
 
     @Test
     fun jellyfinAddressThatIsNotOneThenQuickConnect() = test {
-        click("Add…")
-        await("On this network")
+        click("+ Add a server…")
+        await("Choose a Jellyfin server on this network")
         type(0, plex.url)
         click("Continue")
         await("isn't a Jellyfin server")
@@ -168,8 +170,8 @@ class ServerSignInTest {
 
     @Test
     fun cancellingQuickConnectStopsAsking() = test {
-        click("Add…")
-        await("On this network")
+        click("+ Add a server…")
+        await("Choose a Jellyfin server on this network")
         click("Continue")
         await("Use Quick Connect")
         click("Use Quick Connect")
@@ -186,7 +188,7 @@ class ServerSignInTest {
 
     @Test
     fun plexThroughTheBrowser() = test {
-        click("Add…")
+        click("+ Add a server…")
         click("Plex")
         await("Your password goes to Plex, not to Mizune.")
         shoot("plex-start")
