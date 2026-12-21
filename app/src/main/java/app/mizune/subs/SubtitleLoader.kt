@@ -1,7 +1,9 @@
 package app.mizune.subs
 
 import android.content.Context
+import app.mizune.Prefs
 import app.mizune.library.LibraryFile
+import app.mizune.servers.ServerSubtitles
 import java.io.File
 import java.io.FileInputStream
 
@@ -58,6 +60,17 @@ class SubtitleLoader(private val context: Context) {
                 store = cache.lineStore("${identity(video)}|mlkit|${track.name}|${track.lineCount}"),
             )
         }
+    }
+
+    /** The subtitles of media servers' videos, with their picture lines read by ML Kit. */
+    fun serverSubtitles(prefs: Prefs, logError: (String, Throwable) -> Unit) = ServerSubtitles(
+        cache, { listOfNotNull(prefs.targetLanguage, prefs.peekLanguage) }, logError,
+    ) { track, identity ->
+        ImageSubtitles.open(
+            track,
+            newRecognizer = ::MlKitRecognizer,
+            store = cache.lineStore("$identity|mlkit|${track.name}|${track.lineCount}"),
+        )
     }
 
     private fun sidecarsFor(videoName: String, siblings: List<LibraryFile>) =

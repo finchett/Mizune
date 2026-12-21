@@ -6,6 +6,10 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 
@@ -34,6 +38,35 @@ class ThumbnailStore(context: Context) {
             Snapshot.withMutableSnapshot { versions[videoUri] = System.currentTimeMillis() }
         }
     }
+
+    /**
+     * A media server's picture for an item, asked for with [fetch] once and kept under [key] like a
+     * frame, no wider than [width]; null where it has none, or another call is on its way to
+     * keeping it, which then changes [versions].
+     */
+    suspend fun artwork(key: String, width: Int, fetch: () -> ByteArray?): Bitmap? = withContext(Dispatchers.IO) {
+        load(key)?.let { return@withContext it }
+        if (!asking.add(key)) return@withContext null
+        try {
+            slots.withPermit {
+                val bytes = fetch() ?: return@withPermit null
+                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withPermit null
+                val bitmap = if (decoded.width > width) {
+                    Bitmap.createScaledBitmap(decoded, width, (decoded.height.toLong() * width / decoded.width).toInt().coerceAtLeast(1), true)
+                } else {
+                    decoded
+                }
+                save(key, bitmap)
+                bitmap
+            }
+        } finally {
+            asking.remove(key)
+        }
+    }
+
+    /** Pictures being asked for, and how many may be at once: a slow server shouldn't hold up the rest. */
+    private val asking: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val slots = Semaphore(3)
 
     /** Cached bitmap if there is one; call [load] off the main thread otherwise. */
     fun cached(videoUri: String): Bitmap? = cache.get(videoUri)

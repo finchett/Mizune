@@ -13,20 +13,37 @@ import app.mizune.library.Sitting
 import app.mizune.library.Titles
 import app.mizune.Prefs
 import app.mizune.media.AudioTrack
+import app.mizune.servers.ServerStream
 import app.mizune.subs.SubtitleTrack
+import app.mizune.ui.ProgressReports
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import `is`.xyz.mpv.MPVLib
 
-/** Playback state and line-by-line navigation for one video. */
+/**
+ * Playback state and line-by-line navigation for one video. [videoUri] is what its progress and
+ * choices are kept under: the file's address, or for a video on a media server (with its [stream])
+ * its key.
+ */
 class PlayerSession(
     private val context: Context,
     private val prefs: Prefs,
     val videoUri: String,
     val videoName: String,
+    private val stream: ServerStream? = null,
 ) : MpvView.Listener {
+    /** What mpv and the card cutters read: the video's address, or for a server's video its address on the app's proxy. */
+    @Volatile var source: String = videoUri
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val reports = stream?.let(::ProgressReports)
+
     /** The video's name as the library shows it, for Anki cards and the notification. */
     val title: String
         get() = if (prefs.tidyNames) Titles.clean(videoName) else videoName.substringBeforeLast('.')
@@ -137,6 +154,13 @@ class PlayerSession(
     /** Stops reading picture tracks. For when the player goes, not just its view (which comes back on rotation). */
     fun release() {
         _tracks.value.forEach { it.pictures?.close() }
+        scope.cancel()
+        if (stream != null) {
+            // a quick look leaves the server's place as it was, too
+            val looked = _duration.value <= 0 || RecentVideos.skimmed(sitting.seconds, _duration.value)
+            if (started) stream.stopped(if (looked) stream.startAt else _position.value)
+            stream.release()
+        }
     }
 
     /** Loads a video's tracks, restoring the user's earlier choices for this video if any. */
@@ -202,8 +226,15 @@ class PlayerSession(
 
     /** Called once the player can be seen: plays the video, unless [play] is false (the gesture guide holds it). */
     fun start(play: Boolean) {
+        val first = !started
         started = true
+        if (first) reports?.start(scope, { _position.value }, { _duration.value }, { _paused.value })
         if (play) play()
+    }
+
+    /** Where a media server's video starts, once the server has been asked. */
+    fun startAt(seconds: Double) {
+        _position.value = seconds
     }
 
     fun togglePause() {
@@ -224,6 +255,7 @@ class PlayerSession(
         view?.seek(seconds)
         _position.value = seconds
         updateLine(seconds)
+        if (started) reports?.now()
     }
 
     /** Jump to a line and play it (it will stop at its end when auto-pause is on). */
@@ -264,9 +296,12 @@ class PlayerSession(
 
     fun savePosition() {
         if (!started) return
+        // a stream that hasn't come in yet has no place to keep
+        if (stream != null && _duration.value <= 0) return
         // a quick look leaves the video as it was
         if (RecentVideos.skimmed(sitting.seconds, _duration.value)) return
         prefs.savePosition(videoUri, _position.value, _duration.value)
+        if (RecentVideos.finished(_position.value, _duration.value)) stream?.finished()
     }
 
     private fun updateLine(videoTime: Double) {
@@ -338,6 +373,7 @@ class PlayerSession(
 
     override fun onPause(paused: Boolean) {
         _paused.value = paused
+        if (started) reports?.now()
         mainHandler.post {
             if (paused) savePosition() else requestFocus()
         }

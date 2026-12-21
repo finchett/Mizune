@@ -39,8 +39,10 @@
   once it has checked the remaining lines. Mizune keeps completed counts and the last
   successful word list locally. Videos on screen are scored
   first, then the rest of the open folder, each showing an empty badge until its figure is
-  ready. On desktop, Mizune then goes on through the rest of the media folder and the servers
-  while the library is open, with a small ring beside the settings button while it works. The badge's colour compares the figure with your target, which starts at 90%:
+  ready. Mizune then goes on through the rest of the media folder and the servers while the
+  library is open, with a small ring beside the settings button while it works. On Android it
+  goes through the servers only on a connection that isn't metered.
+  The badge's colour compares the figure with your target, which starts at 90%:
   green within 3 points, blue above that, grey up to 13 points below, and darker grey
   further below. Point at the badge on desktop, or tap it on Android, to see what it counts.
   On desktop, choose **Refresh** beside **Decks to check** to read the list again.
@@ -152,7 +154,7 @@ Other note types are matched by their field names.
 
 ## Media servers
 
-The desktop app plays from Jellyfin (10.10 or later) and Plex. The clients are in `core`'s
+Both apps play from Jellyfin (10.10 or later) and Plex. The clients are in `core`'s
 `servers` package, behind the `MediaServer` interface: checking the connection, listing libraries
 and their contents, asking how to play a video, fetching subtitle text and artwork, reporting
 progress and marking videos watched. `JellyfinServer` and `PlexServer` implement it.
@@ -239,7 +241,7 @@ The server is told when playback starts, about every ten seconds while playing, 
 seek, and when it stops. A video watched to the end is marked watched. A quick look reports the
 position it started from when it stops. Reports are sent one at a time in the background. A failed
 one is logged and not sent again. A video resumes from the later of the position kept on this
-computer and the server's, so rewinding in another app doesn't move it back here.
+device and the server's, so rewinding in another app doesn't move it back here.
 
 ### Keys and sign-ins
 
@@ -250,9 +252,11 @@ again.
 
 Accounts are kept in the app's preferences without their tokens. `ServerSecrets` puts the tokens in
 the macOS Keychain, the Windows Credential Manager or the Secret Service, and falls back on Linux to
-an owner-only file in the data folder. Tests use tokens held in memory and a stand-in keyring, so
-they don't touch the real stores unless asked to
-([development.md](development.md#tests)).
+an owner-only file in the data folder. On Android, `EncryptedSecrets` keeps them in the app's
+private preferences, encrypted with AES-GCM under a key held in the Android Keystore. That key
+never leaves the phone, so after a restore to another phone Mizune asks you to sign in to the
+server again. Tests use tokens held in memory and a stand-in keyring, so they don't touch the real
+stores unless asked to ([development.md](development.md#tests)).
 
 ### The library
 

@@ -71,12 +71,13 @@ Subtitles can be files next to the video or tracks inside it: SRT, ASS and WebVT
 subtitles (PGS, VobSub and DVB) inside MKV videos, which are read with OCR (Tesseract on a
 computer, Google's ML Kit on Android).
 
-On desktop, Mizune can also play from a [Jellyfin](https://jellyfin.org/) or
+Mizune can also play from a [Jellyfin](https://jellyfin.org/) or
 [Plex](https://www.plex.tv/) server, with the same lookups and Anki cards, using the server's
-subtitles. Add a server under Settings › General › Media servers. Its shows are kept in a group of
-their own unless you mix them in with the ones in your folder, which you choose from the server's
-icon at the top left of the library. The icon also shows when the server can't be reached
-or has signed Mizune out, and its menu lets you try again or sign in.
+subtitles. Add a server under Settings › General › Media servers (Settings › Media servers on
+Android). Its shows are kept in a group of their own unless you mix them in with the ones in your
+folder, which you choose from the server's icon at the top left of the library. The icon also
+shows when the server can't be reached or has signed Mizune out, and its menu lets you try again
+or sign in.
 
 ### And the rest
 

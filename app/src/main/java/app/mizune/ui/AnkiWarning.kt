@@ -63,7 +63,7 @@ internal fun AnkiStatus(enabled: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalAnkiWarning provides warning, content = content)
 }
 
-private val Amber = Color(0xFFE6A035)
+internal val Amber = Color(0xFFE6A035)
 
 @Composable
 internal fun SettingsCog(color: Color, diameter: Dp) {

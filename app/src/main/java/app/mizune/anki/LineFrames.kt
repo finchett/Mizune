@@ -162,6 +162,8 @@ object LineFrames {
     /** mpv gets a descriptor for content:// videos, opened here, rather than the player's content access. */
     private fun <T> openVideo(context: Context, video: String, block: (String) -> T): T {
         val uri = Uri.parse(video)
+        // a media server's video is read through the proxy, whose whole address mpv needs
+        if (uri.scheme == "http") return block(video)
         if (uri.scheme != "content") return block(uri.path ?: video)
         val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: error("can't open $video")
         return descriptor.use { block("fd://${it.fd}") }
