@@ -212,10 +212,10 @@ private fun deviceCardRadius(): Dp {
     val density = LocalDensity.current
     return remember(view, density) {
         // Android 12 and later say what their corners are; before that, use the fallback
-        val corner = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
+        val radiusPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius
         } else null
-        val radius = corner?.radius?.takeIf { it > 0 }?.let { with(density) { it.toDp() } }
+        val radius = radiusPx?.takeIf { it > 0 }?.let { with(density) { it.toDp() } }
         // some phones report a much smaller radius than they actually look, so keep a floor
         radius?.coerceAtLeast(MIN_CARD_RADIUS) ?: FALLBACK_CARD_RADIUS
     }
@@ -1406,7 +1406,7 @@ private fun VideoArea(
         if (preview != null) {
             val previewWidth = 160.dp
             val side = with(LocalDensity.current) { SEEK_SIDE.toPx() }
-            val x = side + (scrubTarget!! / session.duration.value.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f) * (widthPx - 2 * side)
+            val x = side + (scrubTarget!! / duration.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f) * (widthPx - 2 * side)
             Image(
                 bitmap = preview.asImageBitmap(),
                 contentDescription = null,
