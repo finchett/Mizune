@@ -151,6 +151,19 @@ import androidx.core.view.WindowInsetsControllerCompat
 import app.mizune.library.LibraryFile
 import app.mizune.library.formatTime
 import app.mizune.App
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import app.mizune.PlayerVideo
+import app.mizune.following
+import app.mizune.nextInFolder
+import app.mizune.title
+import app.mizune.player.ServerPreviewSource
+import app.mizune.servers.Opening
+import app.mizune.servers.SubtitleProblem
+import kotlinx.coroutines.CancellationException
 import app.mizune.dictionary.BundledDictionaries
 import app.mizune.dictionary.LookupResult
 import app.mizune.dictionary.TermEntry
@@ -329,17 +342,45 @@ private const val SCRUB_MAX_SPEED = 10.0
 @Composable
 fun PlayerScreen(
     app: App,
-    video: LibraryFile,
-    siblings: List<LibraryFile>,
-    nextEpisodeName: String?,
-    onNextEpisode: (() -> Unit)?,
+    video: PlayerVideo,
     onBack: () -> Unit,
+    onNextEpisode: (PlayerVideo) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // a media server's video has to be asked for first
+    val stream = remember(video) { (video as? PlayerVideo.Server)?.let { app.serverStream(it.copy, it.fromStart) } }
     val session = remember(video) {
-        PlayerSession(context.applicationContext, app.prefs, video.uri.toString(), video.name.ifEmpty { "video" })
+        PlayerSession(context.applicationContext, app.prefs, video.key, video.name.ifEmpty { "video" }, stream)
     }
+    var opening by remember(video) {
+        mutableStateOf<Opening>(if (video is PlayerVideo.Local) Opening.Ready(video.key) else Opening.Waiting)
+    }
+    LaunchedEffect(stream) {
+        if (stream == null) return@LaunchedEffect
+        try {
+            val opened = withContext(Dispatchers.IO) { stream.open() }
+            if (opened is Opening.Ready) {
+                session.source = opened.source
+                session.startAt(stream.startAt)
+            }
+            opening = opened
+        } catch (e: CancellationException) {
+            // left before the server answered
+            stream.release()
+            throw e
+        }
+    }
+    // what follows it, which may take asking the servers
+    val next by produceState<PlayerVideo?>(null, video) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val followed = app.following(context.applicationContext, video)
+                if (followed.folder) (video as? PlayerVideo.Local)?.let(::nextInFolder) else followed.next
+            }.onFailure { app.logError("next episode ${video.key}", it) }.getOrNull()
+        }
+    }
+    val previews = remember(stream) { stream?.let { ServerPreviewSource { it.connection } } }
 
     // pause when the app is backgrounded and when headphones disconnect, but keep playing when
     // the phone is locked (the screen is already off when we're stopped by that)
@@ -419,27 +460,59 @@ fun PlayerScreen(
     var subtitleStatus by remember { mutableStateOf<String?>("Reading subtitles…") }
     // the text tracks, read or not; picture tracks come in later
     var subtitlesRead by remember { mutableStateOf(false) }
-    LaunchedEffect(video) {
+    LaunchedEffect(video, opening) {
+        val opened = opening
+        if (opened is Opening.Waiting) return@LaunchedEffect
+        if (opened is Opening.Failed) {
+            subtitleStatus = null
+            subtitlesRead = true
+            return@LaunchedEffect
+        }
+        // why some of a media server's tracks are missing, and the video's own as the server said how to play it
+        val problems = mutableListOf<SubtitleProblem>()
+        val remote = stream?.connection
+        val server = (video as? PlayerVideo.Server)?.copy?.account?.name.orEmpty()
         // the languages chosen in settings; a track picked for this video still wins
         fun useTracks(list: List<SubtitleTrack>) {
             val primary = SubtitleFiles.pickPrimary(list, app.prefs.targetLanguage)
             session.setTracks(list, primary, SubtitleFiles.pickSecondary(list, primary, app.prefs.peekLanguage))
-            subtitleStatus = if (primary == null) "No text subtitles found for this video" else null
-        }
-        val text = withContext(Dispatchers.IO) { runCatching { app.subtitleLoader.load(video, siblings, listOfNotNull(app.prefs.targetLanguage, app.prefs.peekLanguage)) } }
-            .getOrElse {
-                subtitleStatus = "Couldn't read subtitles: ${it.message}"
-                subtitlesRead = true
-                return@LaunchedEffect
+            subtitleStatus = if (primary == null) {
+                problems.firstOrNull()?.message(server)
+                    ?: remote?.let { (_, playback) -> app.serverSubtitles.pictureNote(playback, list) }
+                    ?: "No text subtitles found for this video"
+            } else {
+                null
             }
+        }
+        val languages = listOfNotNull(app.prefs.targetLanguage, app.prefs.peekLanguage)
+        val text = withContext(Dispatchers.IO) {
+            runCatching {
+                when {
+                    video is PlayerVideo.Local -> app.subtitleLoader.load(video.file, video.siblings, languages)
+                    remote != null -> app.serverSubtitles.load(video.key, remote.first, remote.second) { problems += it }
+                    else -> emptyList()
+                }
+            }
+        }.getOrElse {
+            subtitleStatus = "Couldn't read subtitles: ${it.message}"
+            subtitlesRead = true
+            return@LaunchedEffect
+        }
         useTracks(text)
         subtitlesRead = true
 
         // picture subtitles come in a moment later: their timing now, their text as they play
-        val languages = listOfNotNull(app.prefs.targetLanguage, app.prefs.peekLanguage)
-        withContext(Dispatchers.IO) { runCatching { app.subtitleLoader.openPictureTracks(video, text, languages) } }
-            .onSuccess { if (it.isNotEmpty()) useTracks(text + it) }
-            .onFailure { app.logError("picture subtitles ${video.uri}", it) }
+        withContext(Dispatchers.IO) {
+            runCatching {
+                when {
+                    video is PlayerVideo.Local -> app.subtitleLoader.openPictureTracks(video.file, text, languages)
+                    remote != null -> app.serverSubtitles.openPictures(video.key, text, remote.second) { problems += it }
+                    else -> emptyList()
+                }
+            }
+        }
+            .onSuccess { if (it.isNotEmpty() || problems.isNotEmpty()) useTracks(text + it) }
+            .onFailure { app.logError("picture subtitles ${video.key}", it) }
     }
     // the picture tracks' readers go with the player (not its view, which rotation recreates)
     DisposableEffect(session) { onDispose { session.release() } }
@@ -551,6 +624,12 @@ fun PlayerScreen(
     val pictureUp by session.pictureUp.collectAsState()
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(session) {
+        // the server's answer comes first, which may take longer than the cover's limit
+        val opened = snapshotFlow { opening }.first { it !is Opening.Waiting }
+        if (opened is Opening.Failed) {
+            loading = false
+            return@LaunchedEffect
+        }
         withTimeoutOrNull(LOADING_LIMIT_MS) {
             snapshotFlow {
                 val cue = primary?.cues?.getOrNull(lineIndex)?.takeIf { it.text.isNotEmpty() }
@@ -645,13 +724,31 @@ fun PlayerScreen(
             val gestureBottom = with(LocalDensity.current) { WindowInsets.mandatorySystemGestures.getBottom(this).toDp() }
             val bottomClear = if (landscape) (gestureBottom - gap).coerceAtLeast(0.dp) else 0.dp
             val videoArea = @Composable { modifier: Modifier ->
+              val opened = opening
+              if (opened !is Opening.Ready) {
+                // asking the server, or it wouldn't play the video
+                Box(modifier.background(Color.Black)) {
+                    if (opened is Opening.Failed) {
+                        Text(
+                            opened.message,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.align(Alignment.Center).padding(horizontal = 56.dp),
+                        )
+                        VideoButton(onBack, Modifier.align(Alignment.TopStart)) { CloseIcon(Color.White, diameter = 13.dp) }
+                    }
+                }
+              } else
                 VideoArea(
                     session = session,
                     loading = loading,
-                    startPosition = app.prefs.position(session.videoUri),
+                    source = opened.source,
+                    startPosition = if (stream != null) stream.startAt else app.prefs.position(session.videoUri),
+                    previews = previews,
                     audioLanguages = SubtitleFiles.mpvLanguages(app.prefs.targetLanguage),
-                    nextEpisodeName = nextEpisodeName,
-                    onNextEpisode = onNextEpisode,
+                    nextEpisodeName = next?.let { if (it is PlayerVideo.Local) app.title(it.name) else it.name },
+                    onNextEpisode = next?.let { n -> { onNextEpisode(n) } },
                     onBack = onBack,
                     dismiss = closePopup?.let { close ->
                         {
@@ -876,7 +973,9 @@ private const val LOADING_LIMIT_MS = 4000L
 private fun VideoArea(
     session: PlayerSession,
     loading: Boolean,
+    source: String,
     startPosition: Double,
+    previews: ServerPreviewSource?,
     audioLanguages: String,
     nextEpisodeName: String?,
     onNextEpisode: (() -> Unit)?,
@@ -1036,7 +1135,7 @@ private fun VideoArea(
                     // paused for the first load, until the screen starts it; rotating plays on as before
                     view.initialize(startPosition, session.fill.value, audioLanguages, paused = !session.started)
                     session.attach(view)
-                    view.playFile(session.videoUri)
+                    view.playFile(source)
                     mpvView = view
                 }
             },
@@ -1271,6 +1370,25 @@ private fun VideoArea(
                 color = Color.White,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.videoPill(),
+            )
+        }
+
+        // a media server's own picture of where the scrub is
+        val preview = scrubPreview(previews, scrubTarget)
+        if (preview != null) {
+            val previewWidth = 160.dp
+            val side = with(LocalDensity.current) { SEEK_SIDE.toPx() }
+            val x = side + (scrubTarget!! / session.duration.value.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f) * (widthPx - 2 * side)
+            Image(
+                bitmap = preview.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.align(Alignment.BottomStart)
+                    .offset { IntOffset((x - previewWidth.toPx() / 2).coerceIn(side, widthPx - side - previewWidth.toPx()).toInt(), 0) }
+                    .padding(bottom = 48.dp + bottomClear)
+                    .width(previewWidth)
+                    .clip(RoundedCornerShape(8.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(8.dp)),
             )
         }
 
@@ -1825,5 +1943,26 @@ private fun minedWord(session: PlayerSession, lookup: ActiveLookup, entry: TermE
 
 private fun addCard(app: App, session: PlayerSession, word: MinedWord) {
     val audioTrack = runCatching { MPVLib.getPropertyString("aid")?.toIntOrNull() }.getOrNull()
-    app.anki.add(word, PhoneCardMedia(app, app.prefs, session.videoUri, audioTrack, app.anki.mediaDir))
+    app.anki.add(word, PhoneCardMedia(app, app.prefs, session.source, audioTrack, app.anki.mediaDir))
 }
+
+/**
+ * The server's picture of [target] seconds in, asked for as the scrub passes each couple of
+ * seconds; the last one stays up until the next comes. Null without previews or a picture.
+ */
+@Composable
+private fun scrubPreview(previews: ServerPreviewSource?, target: Double?): Bitmap? {
+    var picture by remember(previews) { mutableStateOf<Bitmap?>(null) }
+    val step = target?.let { (it / PREVIEW_STEP).toInt() }
+    LaunchedEffect(previews, step) {
+        if (previews == null || step == null) {
+            picture = null
+            return@LaunchedEffect
+        }
+        picture = withContext(Dispatchers.IO) { runCatching { previews.picture(step * PREVIEW_STEP, 320) }.getOrNull() } ?: picture
+    }
+    return if (target == null) null else picture
+}
+
+/** Seconds of the video that share one preview picture while scrubbing. */
+private const val PREVIEW_STEP = 2.0

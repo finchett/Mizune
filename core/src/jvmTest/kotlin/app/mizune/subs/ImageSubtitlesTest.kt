@@ -34,14 +34,14 @@ class ImageSubtitlesTest {
 
     /** A block showing a 2×1 object (one white opaque pixel, one transparent) at (100, 900). */
     private fun show(at: Double, epoch: Boolean = true, alpha: Int = 255, rle: ByteArray = byteArrayOf(1, 0, 0x01, 0, 0)) =
-        PgsBlock(at, Double.NaN, segments(
+        PictureBlock(at, Double.NaN, segments(
             0x16 to pcs(objects = 1, epoch = epoch),
             0x14 to byteArrayOf(0, 0, 1, 235.toByte(), 128.toByte(), 128.toByte(), alpha.toByte()),
             0x15 to ods(width = 2, height = 1, rle = rle),
             0x80 to byteArrayOf(),
         ))
 
-    private fun clear(at: Double) = PgsBlock(at, Double.NaN, segments(0x16 to pcs(objects = 0), 0x80 to byteArrayOf()))
+    private fun clear(at: Double) = PictureBlock(at, Double.NaN, segments(0x16 to pcs(objects = 0), 0x80 to byteArrayOf()))
 
     @Test
     fun picturesAreReadOnlyInLanguagesWithAModel() {

@@ -28,6 +28,20 @@ class EmbeddedSubtitleCache(private val dir: File) {
         return tracks
     }
 
+    /** Picture tracks' timing and places, worked out once per file version. None at all isn't kept. */
+    fun pictures(identity: String, read: () -> List<PictureIndex>): List<PictureIndex> {
+        val cacheFile = File(dir, cacheKey("$TRACKS_VERSION|$identity") + ".pictures.json")
+        if (cacheFile.exists()) {
+            runCatching {
+                val array = JSONArray(cacheFile.readText())
+                return List(array.length()) { PictureIndex.fromJson(array.getJSONObject(it)) }
+            }
+        }
+        val tracks = read()
+        if (tracks.isNotEmpty()) cacheFile.writeText(JSONArray(tracks.map { it.toJson() }).toString())
+        return tracks
+    }
+
     /** Where the text read from a picture track is kept; [identity] must name the file version and the track. */
     fun lineStore(identity: String): LineStore = FileLineStore(File(dir, cacheKey(identity) + ".lines.json"))
 

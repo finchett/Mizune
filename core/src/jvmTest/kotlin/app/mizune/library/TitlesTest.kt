@@ -95,4 +95,18 @@ class TitlesTest {
             Titles.episodes(listOf("Paper Lanterns [1080p].mkv", "Moss Garden [1080p].mkv")),
         )
     }
+
+    @Test
+    fun episodeNumbersAreReadWhereANameHasOne() {
+        fun numbers(vararg names: String) = Titles.episodeNumbers(names.toList()).map { it?.let { n -> n.season to n.episode } }
+        assertEquals(
+            listOf(null to 1, null to 2, null),
+            numbers("[Group] Show Name - 01 (1080p) [ABCD1234].mkv", "[Group] Show Name - 02 (1080p).mkv", "Making of.mkv"),
+        )
+        assertEquals(listOf(2 to 1, 2 to 2), numbers("Show.Name.S02E01.1080p.mkv", "Show.Name.S02E02.1080p.mkv"))
+        assertEquals(listOf(null to 7), numbers("Show Name - 07.mkv"))
+        assertEquals(listOf(null to 3), numbers("Show Name 第3話.mkv"))
+        assertEquals(listOf(null, null), numbers("Lesson 1.mkv", "Lesson 2.mkv"))
+        assertEquals(listOf(null), numbers("Lighthouse 2049.mkv"))
+    }
 }

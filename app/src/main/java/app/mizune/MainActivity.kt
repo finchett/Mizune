@@ -5,7 +5,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.MotionEvent
 import app.mizune.library.LibraryFile
-import app.mizune.library.NaturalOrder
 import app.mizune.triggers.ShoulderTriggers
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -23,9 +22,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.mizune.ui.AnkiStatus
+import app.mizune.ui.CheckServers
 import app.mizune.ui.LibraryScreen
 import app.mizune.ui.Onboarding
 import app.mizune.ui.PlayerScreen
+import app.mizune.ui.ServerSignInDialog
 import app.mizune.ui.SettingsScreen
 import app.mizune.update.AppUpdateState
 import kotlinx.coroutines.android.awaitFrame
@@ -34,8 +35,9 @@ import java.io.File
 sealed interface Screen {
     data object Welcome : Screen
     data object Library : Screen
-    data object Settings : Screen
-    data class Player(val video: LibraryFile, val siblings: List<LibraryFile>) : Screen
+    /** [servers]: opened at the media servers, from a server icon's menu. */
+    data class Settings(val servers: Boolean = false) : Screen
+    data class Player(val video: PlayerVideo) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -62,6 +64,8 @@ class MainActivity : ComponentActivity() {
                     screen = next
                     pendingScreen = null
                 }
+                if (screen != Screen.Welcome) CheckServers(app.servers)
+                ServerSignInDialog(app.servers)
                 AnkiStatus(enabled = screen != Screen.Welcome && app.prefs.ankiEnabled) {
                 AnimatedContent(
                     targetState = screen,
@@ -84,19 +88,17 @@ class MainActivity : ComponentActivity() {
                     })
                     Screen.Library -> LibraryScreen(
                         app = app,
-                        onOpenVideo = { video, siblings -> screen = Screen.Player(video, siblings) },
-                        onOpenSettings = { screen = Screen.Settings },
+                        onOpenVideo = { video -> screen = Screen.Player(video) },
+                        onOpenSettings = { screen = Screen.Settings() },
+                        onOpenServerSettings = { screen = Screen.Settings(servers = true) },
                     )
-                    Screen.Settings -> SettingsScreen(app = app, onBack = { screen = Screen.Library })
+                    is Screen.Settings -> SettingsScreen(app = app, onBack = { screen = Screen.Library }, showServers = s.servers)
                     is Screen.Player -> {
-                        val next = nextEpisode(s.video, s.siblings)
                         PlayerScreen(
                             app = app,
                             video = s.video,
-                            siblings = s.siblings,
-                            nextEpisodeName = next?.name,
                             onBack = { screen = Screen.Library },
-                            onNextEpisode = next?.let { { switchTo(Screen.Player(it, s.siblings)) } },
+                            onNextEpisode = { switchTo(Screen.Player(it)) },
                         )
                     }
                 }
@@ -163,7 +165,7 @@ class MainActivity : ComponentActivity() {
             "file" -> uri.path?.let { LibraryFile.of(File(it)) }
             else -> null
         } ?: return
-        switchTo(Screen.Player(video, siblingsOf(uri)))
+        switchTo(Screen.Player(PlayerVideo.Local(video, siblingsOf(uri))))
     }
 
     /** Sidecar subtitles need the folder listing, which only file:// paths allow here. */
@@ -180,11 +182,5 @@ class MainActivity : ComponentActivity() {
         } else {
             screen = target
         }
-    }
-
-    private fun nextEpisode(video: LibraryFile, siblings: List<LibraryFile>): LibraryFile? {
-        val videos = siblings.filter { it.isVideo }.sortedWith(compareBy(NaturalOrder) { it.name })
-        val index = videos.indexOfFirst { it.uri == video.uri }
-        return if (index >= 0) videos.getOrNull(index + 1) else null
     }
 }

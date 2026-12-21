@@ -14,7 +14,7 @@ class VideoClipsTest {
     @Test fun audioClipIsOpus() {
         assumeTrue(video != null)
         val out = File(dir, "clip.ogg")
-        assertTrue(VideoClips.audioClip(video!!, 60.0, 62.5, null, out))
+        assertTrue(VideoClips.audioClip(video!!.path, 60.0, 62.5, null, out))
         // an Ogg page starts every Ogg file; the Opus header follows in the first page
         val head = out.readBytes().take(64).toByteArray().toString(Charsets.ISO_8859_1)
         assertTrue(head, head.startsWith("OggS") && "OpusHead" in head)
@@ -24,7 +24,7 @@ class VideoClipsTest {
     @Test fun screenshotIsSmallAvif() {
         assumeTrue(video != null)
         val out = File(dir, "frame.avif")
-        assertTrue(VideoClips.screenshot(video!!, 61.0, 360, out))
+        assertTrue(VideoClips.screenshot(video!!.path, 61.0, 360, out))
         val head = out.readBytes().take(32).toByteArray().toString(Charsets.ISO_8859_1)
         assertTrue(head, "ftypavif" in head)
         assertTrue("${out.length()} bytes", out.length() in 1_000..60_000)
@@ -33,7 +33,7 @@ class VideoClipsTest {
     @Test fun animationIsAnimatedAvif() {
         assumeTrue(video != null)
         val out = File(dir, "line.avif")
-        assertTrue(VideoClips.animation(video!!, 60.0, 62.0, 360, out))
+        assertTrue(VideoClips.animation(video!!.path, 60.0, 62.0, 360, out))
         // "avis" is the brand of an AVIF image sequence, which plays; "avif" alone is a still
         val head = out.readBytes().take(32).toByteArray().toString(Charsets.ISO_8859_1)
         assertTrue(head, "ftypavis" in head)

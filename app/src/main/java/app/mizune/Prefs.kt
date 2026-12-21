@@ -11,16 +11,70 @@ import app.mizune.anki.CardFormats
 import app.mizune.anki.CardTarget
 import app.mizune.anki.MizuneNoteType
 import app.mizune.library.RecentVideos
+import app.mizune.servers.KeptProgress
+import app.mizune.servers.ServerAccount
+import app.mizune.servers.ServerStore
+import org.json.JSONArray
 import org.json.JSONObject
 
-class Prefs(context: Context) {
+class Prefs(context: Context) : ServerStore, KeptProgress {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val positions = context.getSharedPreferences("positions", Context.MODE_PRIVATE)
     private val perVideo = context.getSharedPreferences("per_video", Context.MODE_PRIVATE)
 
+    // --- Media servers; their tokens are apart, in ServerSecrets ---
+
+    private val accounts = mutableStateOf(readServerAccounts())
+    override val serverAccounts: List<ServerAccount> get() = accounts.value
+
+    override fun updateServerAccounts(accounts: List<ServerAccount>) {
+        prefs.edit { putString("server_accounts", JSONArray(accounts.map { it.toJson() }).toString()) }
+        this.accounts.value = accounts
+    }
+
+    private fun readServerAccounts(): List<ServerAccount> {
+        val kept = runCatching { JSONArray(prefs.getString("server_accounts", "[]")) }.getOrElse { JSONArray() }
+        return (0 until kept.length()).mapNotNull { runCatching { ServerAccount.fromJson(kept.getJSONObject(it)) }.getOrNull() }
+    }
+
+    /** What media servers know this install by; its own, so as not to share the usage counts' id. */
+    override val serverDeviceId: String by lazy {
+        prefs.getString("server_device_id", null)
+            ?: java.util.UUID.randomUUID().toString().also { id -> prefs.edit { putString("server_device_id", id) } }
+    }
+
+    private val mixedServers = mutableStateOf(prefs.getString("mixed_servers", "").orEmpty().split(',').filter { it.isNotEmpty() }.toSet())
+
+    /** Whether an account's shows are mixed in with local ones; they're in a group of their own unless set to be. */
+    override fun serverShowsMixed(accountId: String): Boolean = accountId in mixedServers.value
+
+    override fun setServerShowsMixed(accountId: String, mixed: Boolean) {
+        mixedServers.value = if (mixed) mixedServers.value + accountId else mixedServers.value - accountId
+        prefs.edit { putString("mixed_servers", mixedServers.value.joinToString(",")) }
+    }
+
+    /**
+     * Takes a server's video out of Continue watching until it's played here again: its server has a
+     * list of its own, which would otherwise put it straight back.
+     */
+    fun hideFromRow(key: String) {
+        perVideo.edit { putBoolean("hidden:$key", true) }
+        forgetRecent(key)
+    }
+
+    override fun hiddenFromRow(key: String): Boolean = perVideo.getBoolean("hidden:$key", false)
+
     var libraryTreeUri: String?
         get() = prefs.getString("library_tree_uri", null)
         set(value) = prefs.edit { putString("library_tree_uri", value) }
+
+    /** Stops listing the media folder. The files, and how far each was watched, are left as they are. */
+    fun removeLibraryRoot() {
+        // having had a folder is what says the welcome has run, for those who never finished it
+        onboarded = onboarded
+        libraryTreeUri = null
+        libraryPath = null
+    }
 
     /** Whether the welcome has run; anyone who'd picked a library before it existed has seen enough. */
     var onboarded: Boolean
@@ -311,10 +365,10 @@ class Prefs(context: Context) {
     fun setTrackChoice(uri: String, role: String, name: String) =
         perVideo.edit { putString("$role:$uri", name) }
 
-    fun position(uri: String): Double = positions.getFloat(uri, 0f).toDouble()
+    override fun position(path: String): Double = positions.getFloat(path, 0f).toDouble()
 
     /** Length of a video, once it has been opened at least once (0 if unknown). */
-    fun duration(uri: String): Double = perVideo.getFloat("duration:$uri", 0f).toDouble()
+    override fun duration(path: String): Double = perVideo.getFloat("duration:$path", 0f).toDouble()
 
     fun savePosition(uri: String, seconds: Double, duration: Double) {
         if (duration > 0) perVideo.edit { putFloat("duration:$uri", duration.toFloat()) }
@@ -323,6 +377,7 @@ class Prefs(context: Context) {
             if (RecentVideos.finished(seconds, duration)) remove(uri) else putFloat(uri, seconds.toFloat())
         }
         if (RecentVideos.finished(seconds, duration)) perVideo.edit { putBoolean("watched:$uri", true) }
+        perVideo.edit { remove("hidden:$uri") }
         markPlayed(uri)
     }
 
@@ -337,7 +392,7 @@ class Prefs(context: Context) {
     }
 
     /** The videos played last, newest first, for Continue watching at the top of the library (RecentVideos). */
-    val recent: List<String>
+    override val recent: List<String>
         get() = prefs.getString("recent", "").orEmpty().split('\n').filter { it.isNotEmpty() }
 
     /** Forgets where [uri] was left and that it was watched: it plays from the start and leaves Continue watching. */

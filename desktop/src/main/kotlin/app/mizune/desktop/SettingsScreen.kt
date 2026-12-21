@@ -1,8 +1,13 @@
 package app.mizune.desktop
 
+import app.mizune.servers.ServerStatus
+import app.mizune.servers.ServerAccount
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.mizune.ui.Scrollbar
 import app.mizune.ui.FrequencyIcon
 import app.mizune.ui.FrequencyPalette
+import app.mizune.ui.MediaServers
 import app.mizune.ui.comprehensionTargets
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -111,6 +116,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import app.mizune.ui.SectionLabel
+import app.mizune.ui.ServerMark
+import app.mizune.ui.serverDetail
+import app.mizune.ui.warningInk
 
 /** The panes of the settings screen, in the order they appear in its sidebar. */
 enum class SettingsPane(val label: String) {
@@ -382,6 +390,7 @@ private fun NavItem(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun GeneralPane(app: DesktopApp) {
     val settings = app.settings
+    var removingFolder by remember { mutableStateOf(false) }
     Section("Library") {
         Card {
             SettingRow(
@@ -392,9 +401,17 @@ private fun GeneralPane(app: DesktopApp) {
                 SmallButton(if (settings.libraryRoot == null) "Choose…" else "Change…") {
                     chooseFolder(settings.libraryRoot?.let(::File))?.let { settings.updateLibraryRoot(it.path) }
                 }
+                if (settings.libraryRoot != null) SmallButton("Remove…") { removingFolder = true }
             }
         }
     }
+    if (removingFolder) {
+        RemoveFolderDialog(onDismiss = { removingFolder = false }) {
+            removingFolder = false
+            settings.removeLibraryRoot()
+        }
+    }
+    MediaServersSection(app.servers)
     Section("Languages") {
         Card {
             SettingRow("Studying") {
@@ -450,6 +467,77 @@ private fun GeneralPane(app: DesktopApp) {
     }
 }
 
+/** The media servers signed in to, and the way to add one. */
+@Composable
+internal fun MediaServersSection(servers: MediaServers) {
+    val scope = rememberCoroutineScope()
+    var removing by remember { mutableStateOf<ServerAccount?>(null) }
+    Section("Media servers") {
+        Card {
+            if (servers.accounts.isEmpty()) {
+                SettingRow("No media servers", "Jellyfin is added by its address, and Plex with your Plex account.")
+            }
+            servers.accounts.forEachIndexed { i, account ->
+                if (i > 0) RowDivider()
+                val status = servers.status(account)
+                val fine = status == null || status == ServerStatus.Ok
+                Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ServerMark(MaterialTheme.colorScheme.control, MaterialTheme.colorScheme.controlLine, account.kind, connected = fine)
+                    Box(Modifier.weight(1f)) {
+                        SettingRow(
+                            account.name,
+                            detail = serverDetail(account, status),
+                            detailColor = if (fine) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.warningInk,
+                        ) {
+                            if (status == ServerStatus.SignedOut) {
+                                SmallButton("Sign in…") { servers.openSignIn(account) }
+                            } else {
+                                SmallButton("Sign out") { scope.launch(Dispatchers.IO) { servers.signOut(account) } }
+                            }
+                            SmallButton("Remove…") { removing = account }
+                        }
+                    }
+                }
+            }
+            // the footer strip that adds one, as Dictionaries has
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            ) {
+                TextAction(
+                    "+ Add a server…",
+                    onClick = { servers.openSignIn() },
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (servers.accounts.isNotEmpty()) {
+            Text(
+                "To list a server's shows among your own folders rather than in their own group, choose Mixed in from the server's icon at the top of the library.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 2.dp, top = 8.dp),
+            )
+        }
+        if (servers.keptInFile) {
+            Text(
+                "Your server sign-in is kept in a file in Mizune's data folder, as there's no system keyring to hold it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 2.dp, top = 8.dp),
+            )
+        }
+    }
+    removing?.let { account ->
+        RemoveServerDialog(account, serverDetail(account, servers.status(account)), onDismiss = { removing = null }) {
+            removing = null
+            scope.launch(Dispatchers.IO) { servers.remove(account) }
+        }
+    }
+}
+
 /** Lets the browser extension start Mizune, and says which browsers know about it. */
 @Composable
 private fun BrowserExtensionRow(settings: Settings) {
@@ -483,7 +571,7 @@ fun peekLanguageNote(code: String): String {
     val name = SubtitleFiles.language(code)?.name ?: code
     val files = "Mizune doesn't translate or download subtitles, so $name ones need to be in the video or in a file beside it."
     if (ImageSubtitles.model(code) != null) return files
-    return "$files Picture subtitles (PGS) can only be read in English and Japanese for now."
+    return "$files Picture subtitles can only be read in English and Japanese for now."
 }
 
 /** What the usage counts are, wherever they can be turned off. */
@@ -1530,6 +1618,7 @@ private fun SettingRow(
     detailKey: String? = null,
     /** A second, quieter line under [detail]. */
     note: String? = null,
+    detailColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     control: @Composable () -> Unit = {},
 ) {
     Row(
@@ -1541,7 +1630,7 @@ private fun SettingRow(
             Text(title, style = MaterialTheme.typography.bodyMedium)
             if (detail != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                    val muted = detailColor
                     val before = detailKey?.let { detail.substringBefore(" $it ") }
                     if (before != null) {
                         Text("$before ", style = MaterialTheme.typography.bodySmall, color = muted)
@@ -1669,7 +1758,18 @@ internal fun Select(text: String, options: List<String>, onSelect: (Int) -> Unit
 
 /** A one-line text box in the style of [Select]; [onChange] runs on every edit. */
 @Composable
-private fun TextInput(value: String, onChange: (String) -> Unit, width: Dp = 220.dp, placeholder: String = "") {
+internal fun TextInput(
+    value: String,
+    onChange: (String) -> Unit,
+    width: Dp = 220.dp,
+    placeholder: String = "",
+    modifier: Modifier = Modifier,
+    password: Boolean = false,
+    onSubmit: (() -> Unit)? = null,
+    /** A fixed height, with the text centred in it, rather than the text's own. */
+    height: Dp = Dp.Unspecified,
+    radius: Dp = 8.dp,
+) {
     val scheme = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodySmall.copy(color = scheme.onSurface)
     BasicTextField(
@@ -1678,14 +1778,21 @@ private fun TextInput(value: String, onChange: (String) -> Unit, width: Dp = 220
         singleLine = true,
         textStyle = style,
         cursorBrush = SolidColor(scheme.primary),
-        modifier = Modifier.width(width),
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        modifier = modifier.width(width).onPreviewKeyEvent {
+            val enter = onSubmit != null && (it.key == Key.Enter || it.key == Key.NumPadEnter)
+            if (enter && it.type == KeyEventType.KeyDown) onSubmit?.invoke()
+            enter
+        },
         decorationBox = { field ->
             Box(
                 Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(height)
+                    .clip(RoundedCornerShape(radius))
                     .background(scheme.control)
-                    .border(1.dp, scheme.controlLine, RoundedCornerShape(8.dp))
+                    .border(1.dp, scheme.controlLine, RoundedCornerShape(radius))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
                 if (value.isEmpty()) Text(placeholder, style = style, color = scheme.onSurfaceVariant.copy(alpha = 0.6f))
                 field()

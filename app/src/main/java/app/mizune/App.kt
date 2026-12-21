@@ -1,6 +1,10 @@
 package app.mizune
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import app.mizune.anki.AnkiDroid
 import app.mizune.dictionary.AndroidSql
 import app.mizune.dictionary.BundledDictionaries
@@ -8,12 +12,22 @@ import app.mizune.dictionary.CatalogDictionaries
 import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.mining.MiningStore
+import app.mizune.servers.ServerCopy
+import app.mizune.servers.ServerKeys
+import app.mizune.servers.ServerStream
+import app.mizune.servers.ServerSubtitles
+import app.mizune.servers.StreamProxy
+import app.mizune.servers.startPosition
 import app.mizune.stats.UsageStats
 import app.mizune.subs.SubtitleLoader
 import app.mizune.ui.AnkiCards
+import app.mizune.ui.BackgroundScoring
 import app.mizune.ui.Appearance
+import app.mizune.ui.MediaServers
+import app.mizune.ui.ServerLibrary
 import app.mizune.ui.ThumbnailStore
 import app.mizune.update.AppUpdater
+import java.util.concurrent.Executors
 
 class App : Application() {
     lateinit var prefs: Prefs
@@ -34,6 +48,49 @@ class App : Application() {
         private set
     lateinit var updater: AppUpdater
         private set
+    lateinit var servers: MediaServers
+        private set
+    lateinit var serverLibrary: ServerLibrary
+        private set
+    lateinit var serverSubtitles: ServerSubtitles
+        private set
+    /** Counts known words through the whole library while it's open. */
+    internal val backgroundScoring by lazy { BackgroundScoring(this) }
+    /** The server page the library has open, if one. */
+    var libraryPlace: app.mizune.servers.ServerPlace? = null
+    fun serverKey(copy: ServerCopy) = ServerKeys.of(copy.account, copy.item.id)
+    private val proxy = lazy { StreamProxy() }
+    /** Where the player and the card cutter read a media server's videos from. */
+    val streams: StreamProxy get() = proxy.value
+    /** What media servers are told about playback, one at a time and in order. */
+    private val reports = Executors.newSingleThreadExecutor { Thread(it, "server-reports").apply { isDaemon = true } }
+
+    /** Runs [work], which tells a media server something, after what was told before it. */
+    fun tellServer(what: String, work: () -> Unit) {
+        reports.execute { runCatching(work).onFailure { logError(what, it) } }
+    }
+
+    /** One showing of a media server's video. */
+    fun serverStream(copy: ServerCopy, fromStart: Boolean = false) = ServerStream(
+        copy,
+        connect = { servers.server(copy.account) },
+        proxy = { streams },
+        from = {
+            if (fromStart) 0.0 else startPosition(prefs.position(ServerKeys.of(copy.account, copy.item.id)), it.position, it.played)
+        },
+        report = ::tellServer,
+        changed = serverLibrary::changed,
+        cutting = { anki.isBusy },
+        logError = ::logError,
+    )
+
+    /** The name servers list this sign-in under: the device's own, or its model. */
+    private fun deviceName(): String =
+        Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
+
+    private fun openInBrowser(url: String) {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 
     /** Appends a non-fatal error to files/errors.log (the system log isn't always available). */
     fun logError(context: String, error: Throwable) {
@@ -77,6 +134,11 @@ class App : Application() {
             logError = ::logError,
         )
         updater = AppUpdater(this).apply { start() }
+        servers = MediaServers(
+            prefs, keystoreSecrets(this), BuildConfig.VERSION_NAME, ::deviceName, ::openInBrowser, logError = ::logError,
+        )
+        serverLibrary = ServerLibrary(servers, java.io.File(cacheDir, "servers"), ::logError)
+        serverSubtitles = subtitleLoader.serverSubtitles(prefs, ::logError)
         sendUsageStats()
         Thread {
             dictionaryDatabase.deleteIncomplete()

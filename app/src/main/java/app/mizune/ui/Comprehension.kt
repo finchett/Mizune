@@ -14,6 +14,10 @@ import androidx.compose.runtime.setValue
 import app.mizune.App
 import app.mizune.anki.AnkiDroid
 import app.mizune.dictionary.BundledDictionaries
+import app.mizune.servers.ServerCopy
+import app.mizune.servers.playable
+import app.mizune.dictionary.CatalogDictionaries
+import androidx.lifecycle.repeatOnLifecycle
 import app.mizune.dictionary.Comprehension
 import app.mizune.dictionary.LineWords
 import app.mizune.library.LibraryFile
@@ -90,6 +94,8 @@ internal fun rememberEpisodeScore(
     siblings: List<LibraryFile>,
     track: SubtitleTrack? = null,
     order: Int = 0,
+    /** For a video on a media server, whose [video] then only has its key as its address. */
+    server: ServerCopy? = null,
     visible: () -> Boolean = { true },
 ): AndroidScore? {
     if (known == null || track?.pictures != null) return null
@@ -98,57 +104,12 @@ internal fun rememberEpisodeScore(
     val target = app.prefs.targetLanguage
     val peek = app.prefs.peekLanguage
     val saved = app.prefs.trackChoice(video.uri.toString(), "primary")
-    val result = remember(video, siblings, track, target, peek, saved) {
+    val result = remember(video, siblings, track, target, peek, saved, server) {
         mutableStateOf<Counted?>(null)
     }
     LaunchedEffect(result) {
         try {
-            withContext(Dispatchers.IO) {
-                val sources = if (track == null) listOf(video) + siblings.filter {
-                    SubtitleFiles.isSidecarFor(video.name, it.name)
-                } else track.cues.map { it.text }
-                val key = JSONArray().put(1).put(JSONArray(sources.map { it.toString() }))
-                    .put(JSONArray(listOf(track?.name, track?.language, saved, target, peek)))
-                    .put(JSONArray(app.dictionaryDatabase.dictionaries().map { it.toString() })).toString()
-                val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
-                val file = File(app.cacheDir, "comprehension/" + android.util.Base64.encodeToString(
-                    digest, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
-                ))
-                val cache = AtomicFile(file)
-                val cached = runCatching {
-                    val words = JSONObject(cache.readFully().decodeToString())
-                    Comprehension(words.keys().asSequence().associateWith { words.getInt(it).also { n -> require(n > 0) } })
-                }.getOrNull()
-                if (cached != null) {
-                    result.value = Counted(cached)
-                    return@withContext
-                }
-                val selected = track ?: readers.take({ scoringRank(visible(), true, order) }) {
-                    val tracks = app.subtitleLoader.load(video, siblings, listOfNotNull(target, peek))
-                    if (saved == "") null else tracks.firstOrNull { it.name == saved }
-                        ?: SubtitleFiles.pickPrimary(tracks, target)
-                }
-                if (selected == null || !SubtitleFiles.isJapanese(selected)) {
-                    result.value = Counted(null)
-                    return@withContext
-                }
-                val full = analyseTrack(
-                    app, selected.cues.map { it.text }, { scoringRank(visible(), it, order) },
-                ) { result.value = Counted(it) }
-                result.value = Counted(full)
-                cacheWrites.withLock {
-                    runCatching {
-                        val output = cache.startWrite()
-                        try {
-                            output.write(JSONObject(full.counts).toString().encodeToByteArray())
-                            cache.finishWrite(output)
-                        } catch (error: Exception) {
-                            cache.failWrite(output)
-                            throw error
-                        }
-                    }
-                }
-            }
+            countVideo(app, video, siblings, track, server, order, visible) { result.value = it }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -179,4 +140,189 @@ private suspend fun analyseTrack(
         dictionary.take({ rank(false) }) { count(batch) }.counts.forEach { (word, count) -> counts[word] = (counts[word] ?: 0) + count }
     }
     return Comprehension(counts)
+}
+
+/**
+ * Counts the words of [video], or of [track] of it, keeping the count for next time. [publish] is
+ * given an estimate and then the full count. [counting] is called if it wasn't kept already.
+ */
+private suspend fun countVideo(
+    app: App,
+    video: LibraryFile,
+    siblings: List<LibraryFile>,
+    track: SubtitleTrack?,
+    server: ServerCopy?,
+    order: Int,
+    visible: () -> Boolean,
+    counting: () -> Unit = {},
+    publish: (Counted) -> Unit,
+) = withContext(Dispatchers.IO) {
+    val target = app.prefs.targetLanguage
+    val peek = app.prefs.peekLanguage
+    val saved = app.prefs.trackChoice(video.uri.toString(), "primary")
+        // a media server's video is asked how to play it, which says what its subtitles are read from
+    val remote = server?.takeIf { track == null }?.let { copy ->
+        val connected = app.servers.server(copy.account)
+        connected?.let { it to readers.take({ scoringRank(visible(), true, order) }) { it.playback(copy.item.id) } }
+    }
+    if (server != null && track == null && remote == null) {
+        publish(Counted(null))
+        return@withContext
+    }
+    val sources = if (remote != null) app.serverSubtitles.sources(video.uri.toString(), remote.second)
+    else if (track == null) (listOf(video) + siblings.filter { SubtitleFiles.isSidecarFor(video.name, it.name) }).map { it.toString() }
+    else track.cues.map { it.text }
+    val key = JSONArray().put(1).put(JSONArray(sources))
+        .put(JSONArray(listOf(track?.name, track?.language, saved, target, peek)))
+        .put(JSONArray(app.dictionaryDatabase.dictionaries().map { it.toString() })).toString()
+    val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+    val file = File(app.cacheDir, "comprehension/" + android.util.Base64.encodeToString(
+        digest, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+    ))
+    val cache = AtomicFile(file)
+    val cached = runCatching {
+        val words = JSONObject(cache.readFully().decodeToString())
+        Comprehension(words.keys().asSequence().associateWith { words.getInt(it).also { n -> require(n > 0) } })
+    }.getOrNull()
+    if (cached != null) {
+        publish(Counted(cached))
+        return@withContext
+    }
+    counting()
+    val selected = track ?: readers.take({ scoringRank(visible(), true, order) }) {
+        val tracks = if (remote != null) {
+            app.serverSubtitles.load(video.uri.toString(), remote.first, remote.second) {}
+        } else {
+            app.subtitleLoader.load(video, siblings, listOfNotNull(target, peek))
+        }
+        if (saved == "") null else tracks.firstOrNull { it.name == saved }
+            ?: SubtitleFiles.pickPrimary(tracks, target)
+    }
+    if (selected == null || !SubtitleFiles.isJapanese(selected)) {
+        publish(Counted(null))
+        return@withContext
+    }
+    val full = analyseTrack(
+        app, selected.cues.map { it.text }, { scoringRank(visible(), it, order) },
+    ) { publish(Counted(it)) }
+    publish(Counted(full))
+    cacheWrites.withLock {
+        runCatching {
+            val output = cache.startWrite()
+            try {
+                output.write(JSONObject(full.counts).toString().encodeToByteArray())
+                cache.finishWrite(output)
+            } catch (error: Exception) {
+                cache.failWrite(output)
+                throw error
+            }
+        }
+    }
+}
+
+/**
+ * Counts the words of the whole library while it's open, so a card's figure is ready by the time
+ * it's looked at. It waits its turn behind the cards on screen. [busy] while there's work to do.
+ * Media servers are only asked about on a connection that isn't metered.
+ */
+internal class BackgroundScoring(private val app: App) {
+    var busy by mutableStateOf(false)
+        private set
+
+    /** How much of the library has been looked at in this run, from 0 to 1. */
+    var progress by mutableStateOf(0f)
+        private set
+
+    /** What has been looked at since the app started, so it isn't looked at again. */
+    private val done = HashSet<String>()
+
+    private class Item(val video: LibraryFile, val siblings: List<LibraryFile>, val server: ServerCopy?)
+
+    /** Goes through every video in the media folder [root] and on the servers. Cancel to stop. */
+    suspend fun run(dictionaries: Any, root: LibraryFile?) {
+        try {
+            progress = 0f
+            // listed before any is counted, so that progress is out of the whole library
+            val items = items(root)
+            items.forEachIndexed { i, item ->
+                count(item, dictionaries)
+                progress = (i + 1f) / items.size
+            }
+        } finally {
+            busy = false
+        }
+    }
+
+    private suspend fun items(root: LibraryFile?): List<Item> {
+        val items = mutableListOf<Item>()
+        if (root != null) withContext(Dispatchers.IO) { walk(root, 4, items) }
+        val metered = app.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != false
+        if (metered) return items
+        for (account in app.serverLibrary.accounts) {
+            withContext(Dispatchers.IO) {
+                if (app.serverLibrary.home(account) == null) app.serverLibrary.loadHome(account)
+            }
+            for (item in app.serverLibrary.home(account)?.items.orEmpty()) visit(ServerCopy(account, item), items, 4)
+        }
+        return items
+    }
+
+    private suspend fun walk(folder: LibraryFile, depth: Int, items: MutableList<Item>) {
+        currentCoroutineContext().ensureActive()
+        val files = LibraryFile.list(app, folder)
+        files.filter { it.isVideo }.sortedBy { it.name }.forEach { items += Item(it, files, null) }
+        if (depth > 0) files.filter { it.isDirectory }.sortedBy { it.name }.forEach { walk(it, depth - 1, items) }
+    }
+
+    private suspend fun visit(copy: ServerCopy, items: MutableList<Item>, depth: Int) {
+        currentCoroutineContext().ensureActive()
+        if (!app.serverLibrary.reachable(copy.account)) return
+        if (copy.item.playable) {
+            val key = app.serverKey(copy)
+            items += Item(LibraryFile(android.net.Uri.parse(key), copy.item.name, false), emptyList(), copy)
+            return
+        }
+        if (depth == 0) return
+        val children = withContext(Dispatchers.IO) {
+            if (app.serverLibrary.children(copy) == null) app.serverLibrary.loadChildren(copy)
+            app.serverLibrary.children(copy)
+        }
+        for (child in children.orEmpty()) visit(ServerCopy(copy.account, child), items, depth - 1)
+    }
+
+    private suspend fun count(item: Item, dictionaries: Any) {
+        currentCoroutineContext().ensureActive()
+        val prefs = app.prefs
+        val key = item.video.uri.toString()
+        val look = listOf(key, prefs.targetLanguage, prefs.peekLanguage, prefs.trackChoice(key, "primary"), dictionaries).joinToString("|")
+        if (look in done) return
+        try {
+            // behind every card, on screen or off it
+            countVideo(app, item.video, item.siblings, null, item.server, Int.MAX_VALUE, { false }, counting = { busy = true }) {}
+            done += look
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            app.logError("background word count", e)
+        }
+    }
+}
+
+/** Runs [BackgroundScoring] while the library is in front, starting again when what it counts may have changed. */
+@Composable
+internal fun ScoreInBackground(app: App, known: Set<String>?, root: LibraryFile?) {
+    val setup by BundledDictionaries.status.collectAsState()
+    if (known == null || setup != null) return
+    val installs by CatalogDictionaries.installs.collectAsState()
+    val dictionaries = installs.count { it.value == CatalogDictionaries.Install.Done }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(
+        dictionaries, root, app.prefs.targetLanguage, app.prefs.peekLanguage,
+        app.serverLibrary.accounts.filter { app.serverLibrary.reachable(it) }.map { it.id },
+    ) {
+        // not while the app is in the background
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            app.backgroundScoring.run(dictionaries, root)
+        }
+    }
 }

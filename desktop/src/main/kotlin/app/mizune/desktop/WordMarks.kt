@@ -152,7 +152,7 @@ private fun HintBubble(text: String) {
 
 /** [text] over [content] as soon as the pointer rests on it, timed and drawn as the word marks' hint is. */
 @Composable
-internal fun QuickHint(text: String, content: @Composable () -> Unit) {
+internal fun QuickHint(text: String, below: Boolean = false, content: @Composable () -> Unit) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     val shown = remember { MutableTransitionState(false) }
@@ -161,20 +161,20 @@ internal fun QuickHint(text: String, content: @Composable () -> Unit) {
         shown.targetState = hovered
     }
     val density = LocalDensity.current
-    val above = remember(density) {
+    val position = remember(density, below) {
         val gap = with(density) { 6.dp.roundToPx() }
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
                 IntOffset(
                     (anchorBounds.center.x - popupContentSize.width / 2)
                         .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
-                    anchorBounds.top - gap - popupContentSize.height,
+                    if (below) anchorBounds.bottom + gap else anchorBounds.top - gap - popupContentSize.height,
                 )
         }
     }
     Box(Modifier.hoverable(hover)) {
         content()
-        if (shown.currentState || shown.targetState) Popup(popupPositionProvider = above) {
+        if (shown.currentState || shown.targetState) Popup(popupPositionProvider = position) {
             AnimatedVisibility(shown, enter = fadeIn(tween(MARK_FADE_MS)), exit = fadeOut(tween(MARK_FADE_MS))) { HintBubble(text) }
         }
     }

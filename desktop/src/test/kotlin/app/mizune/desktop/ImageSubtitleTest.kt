@@ -73,7 +73,7 @@ class ImageSubtitleTest {
         val app = DesktopApp(File(dir, "data").apply { mkdirs() }, File(dir, "cache"), Settings(node).apply { updatePlayerTutorialSeen(true) })
         app.settings.updatePeekLanguage("en")
         val player = MpvPlayer().apply { property("mute", "yes") }
-        val session = PlayerSession(app.settings, player, link)
+        val session = PlayerSession(app.settings, player, LocalVideo(link))
         val keys = PlayerKeys()
         try {
             runDesktopComposeUiTest(width = 1440, height = 860) {

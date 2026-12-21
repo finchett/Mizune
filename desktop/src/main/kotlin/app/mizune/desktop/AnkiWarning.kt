@@ -25,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import app.mizune.anki.AnkiConnect
 import app.mizune.browser.ExtensionEngine.AnkiStart
 import app.mizune.ui.Cog
+import app.mizune.ui.warningInk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,15 +108,18 @@ private val Amber = Color(0xFFE6A035)
 internal fun SettingsCog(color: Color) {
     Box {
         Cog(color)
-        if (LocalAnkiWarning.current != null) {
-            Box(Modifier.align(Alignment.TopEnd).offset(3.dp, (-3).dp).size(6.dp).background(Amber, CircleShape))
-        }
+        if (LocalAnkiWarning.current != null) WarningDot(Modifier.align(Alignment.TopEnd))
     }
 }
 
+/** The amber dot at the corner of a header icon when something behind it isn't working. */
+@Composable
+internal fun WarningDot(modifier: Modifier = Modifier) =
+    Box(modifier.offset(3.dp, (-3).dp).size(6.dp).background(Amber, CircleShape))
+
 @Composable
 internal fun AnkiBanner(warning: AnkiWarning, onSettings: (() -> Unit)? = null) {
-    val ink = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color(0xFF875000) else Color(0xFFFFCA75)
+    val ink = MaterialTheme.colorScheme.warningInk
     val link = if (onSettings == null) Modifier else Modifier.clickable(onClick = onSettings).pointerHoverIcon(PointerIcon.Hand)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Amber.copy(alpha = 0.12f))

@@ -91,6 +91,9 @@ class AnkiCards(
     private val pending = mutableStateMapOf<Any, Pair<String, String>>()
     fun isPending(word: MinedWord) = word.key in pending.values
 
+    /** Whether any card is still being made or removed. */
+    val isBusy: Boolean get() = pending.isNotEmpty()
+
     fun isAdded(word: MinedWord) = word.key in notes
 
     /** Adds a card of [word]; [anyway] even if Anki has it already. */

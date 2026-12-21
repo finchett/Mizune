@@ -127,7 +127,7 @@ fun peekLanguageNote(code: String): String {
     val name = SubtitleFiles.language(code)?.name ?: code
     val files = "Mizune doesn't translate or download subtitles, so $name ones need to be in the video or in a file beside it."
     if (ImageSubtitles.model(code) != null) return files
-    return "$files Picture subtitles (PGS) can only be read in English and Japanese for now."
+    return "$files Picture subtitles can only be read in English and Japanese for now."
 }
 
 /**

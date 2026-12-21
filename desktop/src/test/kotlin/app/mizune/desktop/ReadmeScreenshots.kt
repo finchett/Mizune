@@ -125,7 +125,7 @@ class ReadmeScreenshots {
         val player = MpvPlayer()
         // no sound out, rather than muted, which the player's volume control would undo
         player.property("ao", "null")
-        val session = PlayerSession(app.settings, player, video)
+        val session = PlayerSession(app.settings, player, LocalVideo(video))
         val keys = PlayerKeys()
         try {
             runDesktopComposeUiTest(width = (width * scale).toInt(), height = (height * scale).toInt()) {

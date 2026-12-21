@@ -13,7 +13,6 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
-import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.Semaphore
@@ -22,16 +21,27 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/** Where [SeekPreviews] gets its pictures. Everything but [isOpen] is called on its worker. */
+internal interface PreviewSource {
+    /** The picture from [seconds] into the video, about [width] pixels wide, or null if there is none. */
+    fun picture(seconds: Double, width: Int): ImageBitmap?
+
+    /** Lets go of what needn't be kept while no pictures are asked for. */
+    fun release() {}
+
+    /** Whether something is held that [release] would let go. */
+    val isOpen: Boolean get() = false
+}
+
 /**
- * Pictures of [video] for over the seek bar, made as they're wanted: a second, headless mpv opens
- * the file on the first one asked for, seeks to the keyframe nearest each point and draws that
- * frame small with mpv's software renderer, off the player's own threads. Points are taken in
- * steps ([stepOf]); only the latest one asked for is made, and the last [KEEP] are kept. It
- * closes again once none has been asked for in a while, so nothing runs while the seek bar isn't
- * pointed at.
+ * Pictures of a video for over the seek bar, got from [source] as they're wanted, off the player's
+ * own threads. Points are taken in steps ([stepOf]); only the latest one asked for is got, and the
+ * last [KEEP] are kept. The source is let go once none has been asked for in a while.
  */
-class SeekPreviews(private val video: File) {
-    private val lib = MpvLib.INSTANCE
+class SeekPreviews internal constructor(internal val source: PreviewSource) {
+    /** Pictures made from the file itself (see [MpvPreviewSource]). */
+    constructor(video: LocalVideo) : this(MpvPreviewSource(video))
+
     private val worker = Executors.newSingleThreadScheduledExecutor {
         Thread(it, "seek-previews").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
     }
@@ -49,8 +59,11 @@ class SeekPreviews(private val video: File) {
     var made by mutableLongStateOf(0L)
         private set
 
-    /** Whether its mpv is open: from the first picture asked for until a while after the last. */
-    val isOpen: Boolean get() = handle != null
+    /**
+     * Whether its source holds something open: a local file's mpv, from the first picture asked
+     * for until a while after the last.
+     */
+    val isOpen: Boolean get() = source.isOpen
 
     /** Whether a picture asked for is still being made. */
     val isMaking: Boolean get() = synchronized(this) { making }
@@ -77,7 +90,7 @@ class SeekPreviews(private val video: File) {
         runCatching { worker.execute(::makeWanted) }
     }
 
-    /** Stops making pictures and lets mpv go. */
+    /** Stops making pictures and lets the source go. */
     fun close() {
         if (closed) return
         closed = true
@@ -89,13 +102,6 @@ class SeekPreviews(private val video: File) {
 
     // --- on the worker ------------------------------------------------------------------------
 
-    @Volatile private var handle: Pointer? = null
-    private var renderContext: Pointer? = null
-    private var aspect = 16.0 / 9.0
-    private val wake = Semaphore(0)
-    // kept referenced so JNA doesn't free the callback while mpv holds it
-    private val updateCallback = MpvLib.UpdateCallback { wake.release() }
-
     private fun makeWanted() {
         closing?.cancel(false)
         while (!closed) {
@@ -103,7 +109,7 @@ class SeekPreviews(private val video: File) {
                 wanted.also { wanted = null } ?: run { making = false; null }
             } ?: break
             if (cached(next.step) != null) continue
-            val image = runCatching { make(next) }.onFailure {
+            val image = runCatching { source.picture(next.seconds, next.width) }.onFailure {
                 System.err.println("seek preview: ${it.message}")
                 shut()
             }.getOrNull() ?: continue
@@ -113,15 +119,48 @@ class SeekPreviews(private val video: File) {
         if (!closed) closing = worker.schedule(::shut, IDLE_SECONDS, TimeUnit.SECONDS)
     }
 
-    private fun make(wanted: Wanted): ImageBitmap? {
+    private fun shut() {
+        closing = null
+        source.release()
+    }
+
+    private companion object {
+        /** Pictures kept: about a seek bar's width of them at 192 points. */
+        const val KEEP = 48
+        /** A video is taken in about this many steps, none shorter than [MIN_STEP] seconds. */
+        const val STEPS = 600.0
+        const val MIN_STEP = 2.0
+        /** How long the source is held with no picture asked for. */
+        const val IDLE_SECONDS = 20L
+    }
+}
+
+/**
+ * Pictures of a file on this computer: a second, headless mpv opens it on the first one asked for,
+ * seeks to the keyframe nearest each point and draws that frame small with mpv's software renderer.
+ * [release] closes it, and the next picture opens it again. It takes a [LocalVideo] alone, since
+ * opening a media server's stream would read the video a second time.
+ */
+internal class MpvPreviewSource(private val video: LocalVideo) : PreviewSource {
+    private val lib = MpvLib.INSTANCE
+    @Volatile private var handle: Pointer? = null
+    private var renderContext: Pointer? = null
+    private var aspect = 16.0 / 9.0
+    private val wake = Semaphore(0)
+    // kept referenced so JNA doesn't free the callback while mpv holds it
+    private val updateCallback = MpvLib.UpdateCallback { wake.release() }
+
+    override val isOpen: Boolean get() = handle != null
+
+    override fun picture(seconds: Double, width: Int): ImageBitmap? {
         val handle = handle ?: open() ?: return null
-        val width = wanted.width.coerceIn(16, 1024)
-        val height = (width / aspect).roundToInt().coerceAtLeast(2)
+        val drawnWidth = width.coerceIn(16, 1024)
+        val height = (drawnWidth / aspect).roundToInt().coerceAtLeast(2)
         wake.drainPermits()
-        if (lib.mpv_command(handle, arrayOf("seek", wanted.seconds.toString(), "absolute+keyframes", null)) < 0) return null
-        var drawn: Any? = awaitRestart(handle, width, height) ?: return null
+        if (lib.mpv_command(handle, arrayOf("seek", seconds.toString(), "absolute+keyframes", null)) < 0) return null
+        var drawn: Any? = awaitRestart(handle, drawnWidth, height) ?: return null
         // the frame from there may come just after mpv says it's there
-        if (drawn === NOTHING_DRAWN) drawn = awaitFrame(width, height)
+        if (drawn === NOTHING_DRAWN) drawn = awaitFrame(drawnWidth, height)
         return drawn as? ImageBitmap
     }
 
@@ -150,9 +189,9 @@ class SeekPreviews(private val video: File) {
         }
         this.handle = handle
         renderContext = out[0]!!.also { lib.mpv_render_context_set_update_callback(it, updateCallback, null) }
-        lib.mpv_command(handle, arrayOf("loadfile", video.path, null))
+        lib.mpv_command(handle, arrayOf("loadfile", video.key, null))
         if (awaitRestart(handle, 16, 16, OPEN_TIMEOUT_MS) == null) {
-            shut()
+            release()
             return null
         }
         val width = property(handle, "dwidth")?.toDoubleOrNull() ?: 0.0
@@ -226,9 +265,7 @@ class SeekPreviews(private val video: File) {
         return try { value.getString(0, MpvLib.UTF_8) } finally { lib.mpv_free(value) }
     }
 
-    /** Lets mpv go; the next picture asked for opens it again. */
-    private fun shut() {
-        closing = null
+    override fun release() {
         renderContext?.let {
             lib.mpv_render_context_set_update_callback(it, null, null)
             lib.mpv_render_context_free(it)
@@ -250,13 +287,6 @@ class SeekPreviews(private val video: File) {
     }
 
     private companion object {
-        /** Pictures kept: about a seek bar's width of them at 192 points. */
-        const val KEEP = 48
-        /** A video is taken in about this many steps, none shorter than [MIN_STEP] seconds. */
-        const val STEPS = 600.0
-        const val MIN_STEP = 2.0
-        /** How long mpv stays open with no picture asked for. */
-        const val IDLE_SECONDS = 20L
         const val OPEN_TIMEOUT_MS = 8_000L
         const val SEEK_TIMEOUT_MS = 3_000L
         const val FRAME_TIMEOUT_MS = 1_000L

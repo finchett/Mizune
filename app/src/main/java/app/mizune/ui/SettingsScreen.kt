@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -69,10 +70,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(app: App, onBack: () -> Unit) {
+fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ankiSection = remember { BringIntoViewRequester() }
+    val serverSection = remember { BringIntoViewRequester() }
+    // come to from a server icon's menu
+    LaunchedEffect(Unit) {
+        if (showServers) {
+            withFrameNanos { }
+            serverSection.bringIntoView()
+        }
+    }
     var dictionaries by remember { mutableStateOf<List<DictionaryInfo>>(emptyList()) }
     var frequencyIds by remember { mutableStateOf<Set<Long>?>(null) }
     var importing by remember { mutableStateOf<String?>(null) }
@@ -178,12 +187,23 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                             folderName = libraryFolderName(context, uri.toString())
                         }
                     }
+                    var removingFolder by remember { mutableStateOf(false) }
                     SettingRow(
                         title = "Media folder",
                         description = folderName ?: "No folder chosen",
                     ) {
-                        OutlinedButton(onClick = { pickFolder.launch(null) }) {
-                            Text(if (folderName == null) "Choose…" else "Change…")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { pickFolder.launch(null) }) {
+                                Text(if (folderName == null) "Choose…" else "Change…")
+                            }
+                            if (folderName != null) OutlinedButton(onClick = { removingFolder = true }) { Text("Remove…") }
+                        }
+                    }
+                    if (removingFolder) {
+                        RemoveFolderDialog(onDismiss = { removingFolder = false }) {
+                            removingFolder = false
+                            app.prefs.removeLibraryRoot()
+                            folderName = null
                         }
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -199,6 +219,8 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                         initial = app.prefs.tidyNames,
                     ) { app.prefs.tidyNames = it }
                 }
+
+                MediaServersSection(app.servers, Modifier.bringIntoViewRequester(serverSection))
 
                 SettingsSection("Watching") {
                     SettingSwitchRow(

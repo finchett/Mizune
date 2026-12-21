@@ -151,7 +151,7 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                 Footer(
                     onBack = { go(OnboardingStep.entries[step.ordinal - 1]) },
                     next = when (step) {
-                        OnboardingStep.Videos -> if (app.settings.libraryRoot == null) "Skip for now" else "Continue"
+                        OnboardingStep.Videos -> if (app.settings.libraryRoot == null && app.servers.accounts.isEmpty()) "Skip for now" else "Continue"
                         OnboardingStep.Anki -> "Continue"
                         OnboardingStep.Browser -> if (gotExtension) "Continue" else "Maybe later"
                         OnboardingStep.Done -> "Start watching"
@@ -295,6 +295,11 @@ private fun ColumnScope.VideosStep(app: DesktopApp) {
                 Text("Change…", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
             }
         }
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Watching from Plex or Jellyfin?", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        TextAction("Add a server instead", { app.servers.openSignIn() }, style = MaterialTheme.typography.bodySmall)
     }
 }
 

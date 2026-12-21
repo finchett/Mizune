@@ -21,7 +21,7 @@ class SeekPreviewsTest {
         assumeTrue("no libmpv here", runCatching { MpvLib.INSTANCE }.isSuccess)
         val video = Files.createTempFile("testsrc", ".mkv").toFile().apply { deleteOnExit() }
         javaClass.getResourceAsStream("/testsrc.mkv")!!.use { input -> video.outputStream().use { input.copyTo(it) } }
-        val previews = SeekPreviews(video)
+        val previews = SeekPreviews(LocalVideo(video))
         try {
             val step = previews.stepOf(1.0, 2.0)
             val image = previews.await(step, 2.0, 192)
@@ -40,7 +40,7 @@ class SeekPreviewsTest {
     fun timesAVideo() {
         val video = System.getenv("MIZUNE_TEST_VIDEO")?.let(::File)
         assumeTrue("set MIZUNE_TEST_VIDEO", video?.isFile == true)
-        val previews = SeekPreviews(video!!)
+        val previews = SeekPreviews(LocalVideo(video!!))
         try {
             val duration = durationOf(video)
             val times = (0 until 20).map { i ->

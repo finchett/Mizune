@@ -39,7 +39,10 @@
   once it has checked the remaining lines. Mizune keeps completed counts and the last
   successful word list locally. Videos on screen are scored
   first, then the rest of the open folder, each showing an empty badge until its figure is
-  ready. The badge's colour compares the figure with your target, which starts at 90%:
+  ready. Mizune then goes on through the rest of the media folder and the servers while the
+  library is open, with a small ring beside the settings button while it works. On Android it
+  goes through the servers only on a connection that isn't metered.
+  The badge's colour compares the figure with your target, which starts at 90%:
   green within 3 points, blue above that, grey up to 13 points below, and darker grey
   further below. Point at the badge on desktop, or tap it on Android, to see what it counts.
   On desktop, choose **Refresh** beside **Decks to check** to read the list again.
@@ -129,20 +132,173 @@ Other note types are matched by their field names.
   windows-1256, Shift_JIS, GBK, Big5, windows-1251 and others) is recognised. The file's language
   tag and the languages in settings narrow the guess, and the reading that gives that script's
   commonest letters wins.
-- Picture subtitles (Blu-ray PGS) are read with
+- Picture subtitles (Blu-ray PGS, DVD VobSub and broadcast DVB) inside an MKV file are decoded
+  in the app and read with
   [Tesseract](https://github.com/tesseract-ocr/tesseract) on the desktop, with English and
   Japanese models bundled, and with Google's
   [ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2) on Android, whose
   bundled Japanese model reads English too. Only tracks in the study or peek language that no
   text track covers are read. Their timing comes from the file, so they can be used a second
-  after the video opens. Each line's text is read a few lines ahead of playback and the rest in
-  the background, at about 50 ms a line on an M-series Mac and 20–50 ms on a recent Android
-  phone. The text is kept, so a second viewing needs no OCR.
+  after the video opens. Each line's text is read a few lines ahead of playback and, for a file
+  on this computer or phone, the rest in the background, at about 50 ms a line on an M-series Mac
+  and 20–50 ms on a recent Android phone. The text is kept, so a second viewing needs no OCR.
+  - The DVB decoder follows ETSI EN 300 743. It reads bitmap objects, not the character-coded or
+    progressively coded kinds.
+  - A VobSub track's colours come from the palette in the track's header. VobSub kept as separate
+    `.idx` and `.sub` files isn't read.
 - Tracks, audio included, are picked by the languages in settings. A track chosen for one video
   (the cog in the player) overrides that for that video. A track's language tag is checked
   against its text: each line counts towards a language by its script, so a Japanese track
   tagged `eng` is still found, an English track with Japanese song lyrics stays English, and a
   track tagged `und` is judged by its text alone.
+
+## Media servers
+
+Both apps play from Jellyfin (10.10 or later) and Plex. The clients are in `core`'s
+`servers` package, behind the `MediaServer` interface: checking the connection, listing libraries
+and their contents, asking how to play a video, fetching subtitle text and artwork, reporting
+progress and marking videos watched. `JellyfinServer` and `PlexServer` implement it.
+`JellyfinSignIn` signs in with a password or Quick Connect, and `JellyfinDiscovery` finds servers
+on the local network. `PlexSignIn` has the user approve a PIN on plex.tv in the browser, then keeps
+the token of the server they choose along with its local, remote and relayed addresses. The calls
+for Plex progress and watched state follow python-plexapi.
+
+A local address can belong to a different machine on another network, so both clients send the
+token only to an address that has named the account's server, asked without the token: Jellyfin's
+`/System/Info/Public` or Plex's `/identity`.
+
+### Playback
+
+mpv and the card cutter never connect to a media server themselves. `StreamProxy`, a small HTTP
+server that listens only on 127.0.0.1, fetches the file for them and adds the authentication
+headers. This way neither needs TLS support of its own, so the LGPL builds of mpv and FFmpeg stay
+as they are, and the token stays out of mpv and its logs. Each registered video has a random
+128-bit path, which another program can't guess, and the proxy only sends the headers to the
+server's own origin if it's redirected. Certificates are checked by Java, so a certificate it
+doesn't trust is refused.
+
+`ServerStream` opens a server video. It asks the server for the playback info, registers the file's
+address with the proxy, requests the first byte so that a refusal can be shown in the server's
+words, and only then gives the local address to mpv. The server always sends the original file.
+
+Mizune fetches text subtitle tracks from the server and caches the parsed tracks by the video's
+key and the file's version. A set isn't cached if it's empty or a track failed to load. Jellyfin
+can give the text of tracks inside a video as well as separate files. Plex only serves separate
+files, so Mizune reads the tracks inside an MKV or MP4 video from the file itself.
+
+### Seek bar previews
+
+The pictures over the seek bar of a server video are the server's own, so the video isn't read for
+them. Nothing is fetched until the seek bar is pointed at, and a server that hasn't made any
+pictures leaves only the time there.
+
+- **Jellyfin** makes "trickplay" sheets, each a grid of thumbnails taken at a fixed
+  interval. The item's `Trickplay` field says which widths there are; Mizune takes the one nearest
+  the preview's and fetches `/Videos/{item}/Trickplay/{width}/{sheet}.jpg`.
+- **Plex** makes them when **Generate video preview thumbnails** is on, and the video's part then
+  says `indexes="sd"`. Mizune fetches `/library/parts/{part}/indexes/sd`, a BIF file with all the
+  pictures, if it's no more than 16 MB. A larger one, or one it can't read, is left and each picture
+  is asked for by its time (`/indexes/sd/{milliseconds}`). These calls follow Plex's API reference.
+
+A sheet or picture over 8 MB is left unread. What's fetched is kept in memory until the video is
+closed, and isn't written to disk.
+
+### Reading tracks inside a video
+
+`MatroskaSubtitleExtractor.extractCued` reads an MKV file over HTTP range requests, using the
+file's index (the Cues, usually at the end), which lists where each subtitle block is. It fetches
+the start of the file for the list of tracks, then the index, then the blocks. A track is matched with
+the server's by its position in the file, and its codec and language have to agree. For a
+24-minute episode with two text tracks this is well under 100 KB.
+
+Plex doesn't serve the text tracks inside a video, so they're always read this way. Jellyfin does,
+but it has to read the whole file to extract them, so Mizune reads them from an MKV file itself and
+asks Jellyfin only for the tracks it couldn't read.
+
+`Mp4SubtitleExtractor` reads an MP4, M4V or QuickTime file the same way, for Plex. It finds the
+movie header from the sizes of the boxes before it, wherever in the file the header is, and then
+fetches the lines that the header's sample tables point to. A track is matched by its position,
+codec and language too. A fragmented MP4 keeps its tables in pieces throughout the file, so it
+takes a request for each fragment.
+
+`HttpRangeSource` makes the requests. Parts that are close together are asked for at once, four
+requests run at a time, and it stops after 64 MB or 50,000 requests. An answer that isn't the part
+asked for is hung up on without being read, so a server that ignores ranges never sends Mizune the
+whole video. A track that the index doesn't list is left unread, because finding its blocks would
+mean reading the whole file.
+
+Picture tracks are read the same way, for both Plex and Jellyfin. The timing of a PGS or DVB
+track needs only the first 2 KB of each block, and a VobSub track's needs only each block's time
+and duration. A line's picture is fetched when the line is about to be shown, so unlike a
+local file's, the rest of the track isn't read in the background, and lines not yet reached are
+blank in the transcript. The timing and the text already read are kept, so those lines need
+nothing from the server next time.
+
+The known-word percentage counts a server video's text tracks, including ones read this way. As
+with local files, picture subtitles aren't counted.
+
+The server is told when playback starts, about every ten seconds while playing, after a pause or a
+seek, and when it stops. A video watched to the end is marked watched. A quick look reports the
+position it started from when it stops. Reports are sent one at a time in the background. A failed
+one is logged and not sent again. A video resumes from the later of the position kept on this
+device and the server's, so rewinding in another app doesn't move it back here.
+
+### Keys and sign-ins
+
+Per-video state, such as the position and the chosen tracks, is stored under a key made by
+`ServerKeys` from the server's own id and the item's id, for example
+`jellyfin:<server id>/<item id>`. It survives a change of the server's address and signing in
+again.
+
+Accounts are kept in the app's preferences without their tokens. `ServerSecrets` puts the tokens in
+the macOS Keychain, the Windows Credential Manager or the Secret Service, and falls back on Linux to
+an owner-only file in the data folder. On Android, `EncryptedSecrets` keeps them in the app's
+private preferences, encrypted with AES-GCM under a key held in the Android Keystore. That key
+never leaves the phone, so after a restore to another phone Mizune asks you to sign in to the
+server again. Tests use tokens held in memory and a stand-in keyring, so they don't touch the real
+stores unless asked to ([development.md](development.md#tests)).
+
+### The library
+
+A server's shows and films are in a group of their own unless the server is set to be mixed in,
+when they're listed with the local folders and videos. A top-level folder of the media folder is
+merged with a server's show when their titles are the same after ignoring case, character width,
+release tags and a year in brackets at the end. Where both give a year, or an id from TVDB, TMDB or IMDb, these have to agree
+as well. A folder gives an id the way Jellyfin or Plex reads one, such as `[tvdbid-12345]` or
+`{tvdb-12345}`. Nothing is merged when there's doubt: two shows on a server match the folder, a show
+matches two folders, or two servers' matches disagree about the year or an id.
+
+The episodes of a merged show are matched by season and episode number, and the local file is
+listed in place of the server's copy, under the server's title for that episode. A show stays as
+two cards when its files can't be placed in the server's seasons: most of them have no number;
+their names give no season and the server has no first season; or the server has several seasons
+and a number runs past the end of its season, as with absolute numbering. To check this Mizune lists a matching show's seasons and their episodes,
+so the two cards become one once these have arrived. The same listing gives the merged card its
+line of how many videos there are and how many are watched: the folder's own, and the episodes
+only the server has.
+
+On the library's top page, a show on a server has that line too, from the episode and watched
+counts the server sends with the show (`leafCount` and `viewedLeafCount` from Plex,
+`RecursiveItemCount` and `UserData.UnplayedItemCount` from Jellyfin). When the server doesn't
+send them the card has no line. When a server has a group of its own, the local folders are headed
+"On this Mac", "On this PC" or "On this computer", as the server's group is headed with its name.
+
+This has limits. A show named differently in the two places (in Japanese in one and in romaji in
+the other, for example) is listed twice. A file without a number in its name can't be matched, and
+films are never matched with local files. Two servers' copies of a show are only combined when
+there's a local folder for it. Playing the local file doesn't tell the server anything.
+
+The top of the library is listed again when the window regains focus, a show's or folder's page
+when it's opened, and both after something is watched. If a server stops being reachable, the cards
+already listed stay in place, faded.
+
+The latest listings are written to the app's cache directory, one JSON file per account in
+`servers/`, so that the cards are there at the next start while the server can't be reached. A file
+holds what `ServerItem` carries (ids, names, numbers, watched state and where the user stopped), with
+no addresses and no tokens. Signing out of an account or removing it deletes its file.
+
+Mizune doesn't transcode or download videos for offline use. Media servers aren't supported on
+Android or in the browser extension.
 
 ## Updates
 

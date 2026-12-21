@@ -75,8 +75,30 @@ MIZUNE_TEST_MP4_SRT=episode.srt \  # ffmpeg -i episode.mp4 -map 0:s:0 episode.sr
 ./gradlew :core:jvmTest
 ```
 
+The media server tests run with the others, against stand-in servers on this computer, so they
+need no Jellyfin or Plex server. To run only them:
+
+```sh
+./gradlew :core:jvmTest --tests 'app.mizune.servers.*'
+./gradlew :desktop:test --tests '*Server*'
+```
+
+The stores for media server sign-ins are tried against the system's real keychain or keyring only
+when asked, under a throwaway name:
+
+```sh
+MIZUNE_TEST_KEYCHAIN=1 ./gradlew :desktop:test --tests '*ServerSecretsTest'
+```
+
 The README's screenshots come from `ReadmeScreenshots`, which renders the real screens at twice
 the size. Its header says what it needs.
+
+`ServerScreenshots` does the same for the library with a media server, using an in-memory server
+and made-up shows. Give it a folder to write to, as a full path:
+
+```sh
+MIZUNE_TEST_SERVER_SHOTS="$PWD/shots" ./gradlew :desktop:test --tests '*ServerScreenshots'
+```
 
 On-device Android tests are in `app/src/androidTest` and are run by hand, as described there.
 
@@ -94,12 +116,13 @@ adb shell run-as app.mizune cat files/last_crash.txt
 ```
 core/       Kotlin Multiplatform, shared by every platform. commonMain also builds for
             JavaScript, for the browser extension; jvmMain is what only the apps use
-  subs/        SRT/ASS parsers, Matroska and MP4 extractors, embedded-track cache, PGS decoding
+  subs/        SRT/ASS parsers, Matroska and MP4 extractors, embedded-track cache, picture-subtitle decoding
                and line-by-line OCR (the engine is each platform's)
   media/       audio tracks as mpv lists them
   dictionary/  Yomitan importer, SQLite store (behind Sql), deinflector, lookup, catalogue
   mining/      card model and store for Anki export
   library/     natural sort, video names
+  servers/     Jellyfin and Plex clients, sign-in, and the loopback stream proxy
   update/      the signed update feed
 shared-ui/  Compose shared by both apps: dictionary panel, glossary renderer, themes
 app/        Android
