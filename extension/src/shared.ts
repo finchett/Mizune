@@ -202,7 +202,7 @@ export const DEFAULT_SETTINGS: Settings = {
   anki: true,
   vocabulary: {
     frequency: true, thresholds: [2000, 10000, 30000], colours: [null, null, null, null],
-    highlight: false, decks: null, matureOnly: true,
+    highlight: true, decks: null, matureOnly: true,
   },
   ankiUrl: 'http://127.0.0.1:8765',
   deck: MIZUNE_DECK,

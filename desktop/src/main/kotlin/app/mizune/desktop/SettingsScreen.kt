@@ -870,7 +870,7 @@ private fun PlaybackPane(app: DesktopApp) {
 }
 
 @Composable
-private fun SubtitleDeckRow(settings: Settings) {
+internal fun SubtitleDeckRow(settings: Settings, inset: Dp = NESTED_INSET) {
     val url = settings.ankiUrl
     var refresh by remember { mutableIntStateOf(0) }
     var decks by remember(url, refresh) { mutableStateOf<Result<List<String>>?>(null) }
@@ -883,7 +883,7 @@ private fun SubtitleDeckRow(settings: Settings) {
         settings.decksToCheck.isEmpty() -> "Choose at least one deck to check subtitle words."
         else -> "Mizune includes subdecks. New cards still go to the deck set in Anki settings."
     }
-    Box(Modifier.padding(start = NESTED_INSET)) {
+    Box(Modifier.padding(start = inset)) {
         SettingRow("Decks to check", detail) {
             if (decks?.isFailure == true || settings.showComprehension) {
                 SmallButton(if (decks?.isFailure == true) "Retry" else "Refresh") {
@@ -925,6 +925,10 @@ private fun SubtitleDeckPicker(settings: Settings, available: List<String>) {
                 text = { Text("Follow card deck") },
                 leadingIcon = { Checkbox(checked = follow, onCheckedChange = null) },
                 onClick = { settings.updateSubtitleDecks(null); open = false },
+            )
+            if (available.isNotEmpty()) DropdownMenuItem(
+                text = { Text("Select all decks") },
+                onClick = { settings.updateSubtitleDecks(available.toSet()) },
             )
             RowDivider()
             for (deck in (available + checked).distinct()) {
@@ -1735,7 +1739,7 @@ private fun SettingRow(
 }
 
 @Composable
-private fun ToggleRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun ToggleRow(title: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Box(Modifier.clickable { onChange(!checked) }) {
         SettingRow(title, detail) { Toggle(checked, onChange) }
     }

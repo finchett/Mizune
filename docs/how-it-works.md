@@ -23,9 +23,10 @@
   choose simple lookup or the full dictionary separately for the panel and the fullscreen popup.
   Tap the icons beside the word to see the frequency rank and matching deck names.
   With Anki enabled, choose **Decks to check** under **Word highlighting**.
-- On desktop and in the browser extension, turn on **Highlight words with Anki** in
-  Settings › Playback to choose which decks to check. Mizune includes subdecks and follows
-  the deck for new cards until you choose your own list. Changing the list leaves the destination for new cards alone.
+- **Highlight words with Anki** is on by default when Anki is enabled. Choose which decks to check
+  during setup or in Settings › Playback on desktop and in the browser extension. Mizune includes subdecks and follows
+  the deck for new cards until you choose your own list. **Select all decks** selects every deck currently available.
+  Changing the list leaves the destination for new cards alone.
 - **Mature cards only** is on by default. Mizune dims a word to 60% opacity when a card
   in a selected deck has a review interval of at least 21 days. Turn the setting off to
   dim every word in the selected decks.

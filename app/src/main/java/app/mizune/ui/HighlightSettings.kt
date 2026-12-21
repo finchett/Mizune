@@ -70,6 +70,12 @@ internal fun HighlightSettings(app: App, ankiEnabled: Boolean, frequencySetup: @
     }
     if (!ankiEnabled) return
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+    AnkiHighlightSettings(app)
+}
+
+@Composable
+internal fun AnkiHighlightSettings(app: App, onboarding: Boolean = false) {
+    val prefs = app.prefs
     var dim by remember { mutableStateOf(prefs.highlightWithAnki) }
     SettingRow("Highlight words with Anki", "Dim known words and favour new words in automatic lookup.") {
         Switch(dim, { dim = it; prefs.highlightWithAnki = it })
@@ -78,7 +84,7 @@ internal fun HighlightSettings(app: App, ankiEnabled: Boolean, frequencySetup: @
     SettingRow("Show known word percentage", "Score Japanese text subtitles against your selected Anki decks.") {
         Switch(showScores, { showScores = it; prefs.showComprehension = it })
     }
-    if (showScores) {
+    if (showScores && !onboarding) {
         var target by remember { mutableIntStateOf(prefs.comprehensionTarget) }
         ChoiceRow("Known word target", "$target%", comprehensionTargets.map { "$it%" },
             "Badge colours show how each video compares with this target.") {
@@ -88,6 +94,7 @@ internal fun HighlightSettings(app: App, ankiEnabled: Boolean, frequencySetup: @
     }
     if (dim || showScores) SettingSwitchRow("Mature cards only", "Count words with a review interval of at least 21 days.",
         prefs.matureOnly) { prefs.matureOnly = it }
+    if (onboarding && !dim && !showScores) return
     var decks by remember { mutableStateOf(prefs.checkedDecks) }
     var choosing by remember { mutableStateOf(false) }
     SettingRow("Decks to check", decks?.joinToString() ?: "Follow the deck for new cards.") {
@@ -135,6 +142,9 @@ private fun DeckDialog(app: App, decks: Set<String>?, dismiss: () -> Unit, save:
         Column {
             TextButton({ save(null) }) { Text("Follow the deck for new cards") }
             val names = choices
+            if (!names.isNullOrEmpty()) {
+                TextButton({ selection = names.toSet() }) { Text("Select all decks") }
+            }
             when {
                 names == null -> Text("Reading decks…")
                 names.isEmpty() -> Text(AnkiDroid.unavailable(app) ?: "Check the AnkiDroid connection in Settings.")

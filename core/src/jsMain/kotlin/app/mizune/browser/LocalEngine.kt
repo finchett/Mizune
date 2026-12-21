@@ -74,7 +74,7 @@ class LocalEngine(db: dynamic) {
         private val options = settings.obj("vocabulary") ?: JsonObject(emptyMap())
         override val decks get() = options.array("decks")?.mapNotNull { it.text() }?.toSet()
             ?: setOf(settings.string("deck").ifEmpty { MizuneNoteType.DECK })
-        override val highlight get() = options["highlight"].boolean() == true
+        override val highlight get() = options["highlight"].boolean() != false
         override val matureOnly get() = options["matureOnly"].boolean() != false
         override val deckKey get() = listOf(settings["ankiUrl"], settings["cardFormats"], decks, highlight, matureOnly)
         override fun wordField(type: String, fields: List<String>): String? {

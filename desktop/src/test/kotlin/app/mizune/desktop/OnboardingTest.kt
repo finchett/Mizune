@@ -53,6 +53,7 @@ class OnboardingTest {
             OnboardingStep.Videos to "Where do your videos live?",
             OnboardingStep.Dictionaries to "Your dictionaries",
             OnboardingStep.Anki to "Make flashcards with Anki",
+            OnboardingStep.Words to "Word highlighting",
             OnboardingStep.Browser to "Mizune in your browser",
             OnboardingStep.Done to "You're all set!",
         )
@@ -107,6 +108,28 @@ class OnboardingTest {
         } finally {
             Preferences.userRoot().node(node).removeNode()
             dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun highlightingUsesTheChosenDecksWithoutMovingNewCards() {
+        ankiStep(listOf("Mizune"), listOf("Mizune", "Study")) { settings, _ ->
+            onNodeWithText("Continue").performClick()
+            waitFor { onAllNodesWithText("Follow card deck").fetchSemanticsNodes().isNotEmpty() }
+            shoot("words-connected")
+            onNodeWithText("Follow card deck").performClick()
+            mainClock.advanceTimeBy(500)
+            onNodeWithText("Select all decks").performClick()
+            assertEquals(setOf("Mizune", "Study"), settings.decksToCheck)
+            assertEquals("Mizune", settings.ankiDeck)
+            onNodeWithText("Mizune").performClick()
+            assertEquals(setOf("Study"), settings.decksToCheck)
+            settings.reloadShared()
+            assertTrue(settings.highlightWithAnki)
+            assertEquals(setOf("Study"), settings.decksToCheck)
+            settings.updateHighlightWithAnki(false)
+            settings.reloadShared()
+            assertTrue(!settings.highlightWithAnki)
         }
     }
 

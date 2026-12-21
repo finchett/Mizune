@@ -205,6 +205,10 @@ class SettingsPreviewTest {
                 settle(300)
                 assertEquals(null, settings.frequencyPalette.overrides.first())
 
+                assertTrue(settings.highlightWithAnki)
+                settle { has("Follow card deck") }
+                onNodeWithText("Highlight words with Anki").performClick()
+                settle(300)
                 assertFalse(has("Decks to check"))
                 onNodeWithText("Highlight words with Anki").performClick()
                 settle { has("Follow card deck") }

@@ -101,7 +101,7 @@ import kotlin.random.Random
 
 /**
  * The first launch, as on the desktop: a hello, then the few things worth choosing before the first
- * video (a look, the peek language, the video folder, Anki), then a thank-you. Everything here can
+ * video (a look, the peek language, the video folder, Anki and word highlighting), then a thank-you. Everything here can
  * be changed later in Settings, so every step can be skipped.
  */
 @Composable
@@ -142,6 +142,7 @@ fun Onboarding(app: App, onFinish: () -> Unit) {
                                 OnboardingStep.Peek -> PeekStep(app)
                                 OnboardingStep.Videos -> VideosStep(app) { folderChosen = true }
                                 OnboardingStep.Anki -> AnkiStep(app)
+                                OnboardingStep.Words -> WordsStep(app)
                                 OnboardingStep.Done -> DoneStep(app)
                             }
                         }
@@ -165,7 +166,7 @@ fun Onboarding(app: App, onFinish: () -> Unit) {
     }
 }
 
-enum class OnboardingStep { Welcome, Look, Peek, Videos, Anki, Done }
+enum class OnboardingStep { Welcome, Look, Peek, Videos, Anki, Words, Done }
 
 // ---- the steps ----
 
@@ -188,7 +189,7 @@ private fun ColumnScope.WelcomeStep(onStart: () -> Unit) {
 
 @Composable
 private fun ColumnScope.LookStep(app: App) {
-    Eyebrow("Step 1 of 4")
+    Eyebrow("Step 1 of 5")
     Headline("Pick a look")
     Spacer(Modifier.height(10.dp))
     Body("Your eyes, your call. Auto follows your phone's light and dark mode.")
@@ -211,7 +212,7 @@ private fun ColumnScope.PeekStep(app: App) {
     val prefs = app.prefs
     var peek by remember { mutableStateOf(prefs.peekLanguage) }
     fun choose(code: String?) { peek = code; prefs.peekLanguage = code }
-    Eyebrow("Step 2 of 4")
+    Eyebrow("Step 2 of 5")
     Headline("Peek in your language")
     Spacer(Modifier.height(10.dp))
     Body(
@@ -260,7 +261,7 @@ private fun ColumnScope.VideosStep(app: App, onChosen: () -> Unit) {
             onChosen()
         }
     }
-    Eyebrow("Step 3 of 4")
+    Eyebrow("Step 3 of 5")
     Headline("Where do your videos live?")
     Spacer(Modifier.height(10.dp))
     Body(
@@ -343,7 +344,7 @@ private fun ColumnScope.AnkiStep(app: App) {
         prefs.fillCardFormat(name, names)
     }
     val scheme = MaterialTheme.colorScheme
-    Eyebrow("Step 4 of 4 · Optional")
+    Eyebrow("Step 4 of 5 · Optional")
     Headline("Make flashcards with Anki")
     Spacer(Modifier.height(10.dp))
     Body(
@@ -438,6 +439,30 @@ private fun ColumnScope.AnkiStep(app: App) {
         TextButton(onClick = { context.getAnkiDroid() }) {
             Text("Get AnkiDroid ↗", style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+@Composable
+private fun ColumnScope.WordsStep(app: App) {
+    val prefs = app.prefs
+    val scheme = MaterialTheme.colorScheme
+    Eyebrow("Step 5 of 5")
+    Headline("Word highlighting")
+    Spacer(Modifier.height(10.dp))
+    Body("Choose which words stand out in Japanese subtitles and which words Mizune looks up first.")
+    Spacer(Modifier.height(22.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant)) {
+        SettingSwitchRow("Colour words by frequency",
+            "Less common words appear in blue and rare words in purple. Automatic lookup favours common words.",
+            prefs.frequencyColours) { prefs.frequencyColours = it }
+        if (prefs.ankiEnabled) {
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+            AnkiHighlightSettings(app, onboarding = true)
+        }
+    }
+    if (prefs.ankiEnabled) {
+        Spacer(Modifier.height(14.dp))
+        Body("Mizune includes subdecks. New cards still go to the deck set in Anki settings.")
     }
 }
 
