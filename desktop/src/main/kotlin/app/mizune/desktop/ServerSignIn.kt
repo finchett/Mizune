@@ -109,6 +109,24 @@ internal fun RemoveServerDialog(account: ServerAccount, onDismiss: () -> Unit, o
     }
 }
 
+@Composable
+internal fun RemoveFolderDialog(onDismiss: () -> Unit, onRemove: () -> Unit) {
+    ServerDialog(
+        title = "Remove your media folder?",
+        onDismiss = onDismiss,
+        actions = {
+            Spacer(Modifier.weight(1f))
+            TextAction("Cancel", onClick = onDismiss, modifier = Modifier.padding(end = 6.dp))
+            MainAction("Remove", onClick = onRemove)
+        },
+    ) {
+        Body(
+            "Mizune stops listing the videos in this folder. Nothing is deleted from your computer, " +
+                "and if you choose the folder again, your progress is still there.",
+        )
+    }
+}
+
 /** A dialog like [DuplicateCardDialog]; a click outside leaves it, as the browser may be in front. */
 @Composable
 private fun ServerDialog(

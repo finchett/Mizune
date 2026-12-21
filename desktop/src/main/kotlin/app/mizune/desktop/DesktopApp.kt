@@ -55,6 +55,9 @@ class DesktopApp(
     val lookup = DictionaryLookup(database)
     internal var dictionaryChanges by mutableStateOf(0)
     internal val comprehensionCache = ComprehensionCache(File(cacheDir, "comprehension"))
+    internal val backgroundScoring by lazy { BackgroundScoring(this) }
+    /** Whether each card's marks were last drawn above a progress line, by video. */
+    internal val lineUnderMarks = HashMap<String, Boolean>()
     private val subtitleCache = EmbeddedSubtitleCache(File(cacheDir, "subtitles"))
     private val serverSubtitles by lazy {
         ServerSubtitles(subtitleCache, { listOfNotNull(settings.targetLanguage, settings.peekLanguage) }, ::logError, ::ocr)

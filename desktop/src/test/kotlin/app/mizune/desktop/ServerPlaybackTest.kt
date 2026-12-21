@@ -438,7 +438,8 @@ class ServerPlaybackTest {
         assertEquals(2, fake.count("/Subtitles/"))
         assertEquals(listOf(episode.key, "v1", "embedded-mp4"), app.subtitleSources(episode))
         assertEquals(2, fake.count("/Subtitles/"))
-        assertEquals(0, fake.count("/stream"))
+        // one look in the file, which has no subtitle tracks, before the server is asked
+        assertEquals(1, fake.count("/stream"))
     }
 
     /** `pictures.mkv`, from `mkvmerge.mkv`'s sources (see core's CuedSubtitlesTest): video, English SRT, Japanese PGS. */
@@ -492,7 +493,8 @@ class ServerPlaybackTest {
         app.servers.check()
         setContent { rememberComprehension(app, setOf("今日"), episode) }
         waitUntil(timeoutMillis = 20_000) { fake.count("/Subtitles/") == 2 }
-        assertEquals(0, fake.count("/stream"))
+        // one look in the file, which has no subtitle tracks, before the server is asked
+        assertEquals(1, fake.count("/stream"))
     }
 
     @Test

@@ -1,7 +1,17 @@
 package app.mizune.desktop
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -61,15 +71,23 @@ class ServerSignInTest {
         Preferences.userRoot().node(node).removeNode()
     }
 
-    private fun test(block: ComposeUiTest.() -> Unit) = runDesktopComposeUiTest(width = 900, height = 640) {
-        setContent {
-            DesktopTheme(AppTheme.Jade) {
-                MediaServersSection(servers)
-                ServerSignInDialog(servers)
+    /** Pictures are taken at twice the size, to look over. */
+    private val scale = if (shots != null) 2f else 1f
+
+    private fun test(block: ComposeUiTest.() -> Unit) =
+        runDesktopComposeUiTest(width = (900 * scale).toInt(), height = (640 * scale).toInt()) {
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(scale)) {
+                    DesktopTheme(AppTheme.Jade) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp)) {
+                            MediaServersSection(servers)
+                        }
+                        ServerSignInDialog(servers)
+                    }
+                }
             }
+            block()
         }
-        block()
-    }
 
     private fun ComposeUiTest.has(text: String) = onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     private fun ComposeUiTest.await(text: String) = waitUntil(text, timeoutMillis = 10_000) { has(text) }
@@ -205,8 +223,43 @@ class ServerSignInTest {
         assertEquals("token-for-machine-2", secrets.read(account.id))
     }
 
+    /** The card with a server of each kind, one fine and one not, for the pictures. */
     @Test
-    fun checksWhenShownAndWhenTheWindowRegainsFocus() = runDesktopComposeUiTest {
+    fun cardWithEachKind() {
+        val home = ServerAccount("one", ServerKind.Jellyfin, "Home server", "server-1", listOf("http://192.0.2.1:8096"), "user-1", "aki")
+        val living = ServerAccount("two", ServerKind.Plex, "Living room", "machine-1", listOf("http://192.0.2.2:32400"), "7", "aki")
+        val answers = mapOf(home.id to FakeMediaServer(home), living.id to FakeMediaServer(living))
+        val both = MediaServers(settings, secrets, APP_VERSION, { "Test computer" }, openPage = {}, discover = { emptyList() }) { of, _, _ ->
+            answers.getValue(of.id)
+        }
+        both.add(home, "t")
+        both.add(living, "t")
+        runDesktopComposeUiTest(width = (900 * scale).toInt(), height = (640 * scale).toInt()) {
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(scale)) {
+                    DesktopTheme(AppTheme.Jade) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp)) {
+                            MediaServersSection(both)
+                        }
+                    }
+                }
+            }
+            both.check()
+            await("Living room")
+            shoot("card-both")
+            answers.getValue(living.id).status = ServerStatus.Unreachable
+            both.check()
+            waitForIdle()
+            shoot("card-unreachable")
+            answers.getValue(living.id).status = ServerStatus.SignedOut
+            both.check()
+            waitForIdle()
+            shoot("card-signed-out")
+        }
+    }
+
+    @Test
+    fun checksWhenShownAndWhenTheWindowRegainsFocus() =runDesktopComposeUiTest {
         servers.add(ServerAccount("one", ServerKind.Jellyfin, "Home server", "server-1", listOf(jellyfin.url), "user-1", "aki"), "t")
         var focused by androidx.compose.runtime.mutableStateOf(false)
         fun checks() = jellyfin.requests.count { it == "GET /Users/Me" }

@@ -6,6 +6,12 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.mizune.desktop.mpv.MpvLib
 import app.mizune.desktop.mpv.MpvPlayer
 import app.mizune.servers.ItemType
+import app.mizune.servers.MediaServer
+import app.mizune.servers.Playback
+import app.mizune.servers.RemoteSubtitle
+import app.mizune.servers.ServerSubtitles
+import app.mizune.servers.SubtitleText
+import app.mizune.subs.EmbeddedSubtitleCache
 import app.mizune.servers.MemoryServerSecrets
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerItem
@@ -216,6 +222,49 @@ class ServerEmbeddedTest {
             }
             lines.close()
         }
+    }
+
+    /** A server that gives the text of its tracks, as Jellyfin does, is only asked where the file won't do. */
+    @Test
+    fun textInsideAnMkvIsReadThroughTheIndexBeforeTheServerIsAsked() {
+        val asked = mutableListOf<Int>()
+        val server = object : MediaServer by FakeMediaServer(account) {
+            override val givesEmbeddedText = true
+            override fun subtitleText(playback: Playback, track: RemoteSubtitle): SubtitleText {
+                asked += track.index
+                return SubtitleText("Given.eng.srt", "1\n00:00:00,000 --> 00:00:01,000\nFrom the server\n")
+            }
+        }
+        val subtitles = ServerSubtitles(EmbeddedSubtitleCache(File(dir, "tracks")), { listOf("en") }, { _, _ -> }) { _, _ ->
+            error("no pictures here")
+        }
+        fun load(file: String, language: String, external: Boolean = false): List<String> {
+            fake.file = file
+            fake.requests.clear()
+            asked.clear()
+            val track = RemoteSubtitle(1, language, null, "subrip", external, picture = false, default = false)
+            val playback = Playback(
+                "7", "${fake.url}/library/parts/1/2/file.mkv", mapOf("X-Plex-Token" to TOKEN), "mkv", 30.0,
+                listOf(track), "7", null, version = "$file $external",
+            )
+            val problems = mutableListOf<SubtitleProblem>()
+            val tracks = subtitles.load(file, server, playback) { problems += it }
+            assertEquals(emptyList<SubtitleProblem>(), problems)
+            return tracks.map { it.cues.first().text }
+        }
+
+        assertEquals(listOf("Study today"), load("/pictures.mkv", "eng"))
+        assertEquals(emptyList<Int>(), asked)
+        // the index doesn't list the track
+        assertEquals(listOf("From the server"), load("/uncued.mkv", "jpn"))
+        assertEquals(listOf(1), asked)
+        // the file answers with an error
+        fake.ranges = "error"
+        assertEquals(listOf("From the server"), load("/episode.mkv", "eng"))
+        fake.ranges = "part"
+        // a file beside the video isn't in it
+        assertEquals(listOf("From the server"), load("/pictures.mkv", "eng", external = true))
+        assertTrue(fake.reads.isEmpty())
     }
 
     private fun message(problem: SubtitleProblem) = problem.message("Living room")

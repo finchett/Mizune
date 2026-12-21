@@ -238,7 +238,8 @@ class ShowPages<F : Any, D : Any>(
         val kinds = top.count { it.isNotEmpty() } + groups.size + if (continuing) 1 else 0
         return top.filter { it.isNotEmpty() }.map { cards ->
             val (key, label) = if (cards.any { it.isFolder }) "folders" to "Folders" else "videos" to "Videos"
-            Section(key, label.takeIf { kinds > 1 }, cards)
+            // shows go without a heading; "Folders" said how they're kept, not what they are
+            Section(key, label.takeIf { kinds > 1 && key != "folders" }, cards)
         } + groups.map { (account, cards) -> Section("server:${account.id}", "On ${account.name}", cards) }
     }
 

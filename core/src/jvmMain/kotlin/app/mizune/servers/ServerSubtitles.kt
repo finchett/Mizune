@@ -77,8 +77,9 @@ class ServerSubtitles(
     private class NotKeptPictures(val tracks: List<PictureIndex>) : Exception()
 
     /**
-     * The text tracks of the video kept under [key]: those [server] gives, and where it won't give
-     * the ones inside the video, those read out of it. [problem] is told why any are missing.
+     * The text tracks of the video kept under [key]. Those inside an MKV video are read out of it
+     * through its index, which saves a server that gives their text from reading the whole file to
+     * extract them. The rest are what [server] gives. [problem] is told why any are missing.
      */
     fun load(key: String, server: MediaServer, playback: Playback, problem: (SubtitleProblem) -> Unit): List<SubtitleTrack> = try {
         val text = playback.subtitles.filterNot(RemoteSubtitle::picture)
@@ -88,6 +89,8 @@ class ServerSubtitles(
             problem(SubtitleProblem.NotReadableContainer)
             inside = emptyList()
         }
+        // tracks the server would give, but which are cheaper to read out of the video
+        val cheaper = if (server.givesEmbeddedText && playback.isMatroska) text.filterNot(RemoteSubtitle::external) else emptyList()
         cache.load("$key|${playback.version}|$SERVER_TRACKS") {
             val tracks = mutableListOf<SubtitleTrack>()
             var failure: Exception? = null
@@ -102,32 +105,37 @@ class ServerSubtitles(
                 tracks += if (tracks.none { it.name == track.name }) track
                 else SubtitleTrack("$index ${track.name}", track.language, track.cues)
             }
-            for (remote in text - inside.toSet()) {
-                try {
-                    val given = server.subtitleText(playback, remote) ?: continue
-                    add(remote.index, SubtitleFiles.parseSidecar(given.fileName, given.text) ?: continue)
-                } catch (e: Exception) {
-                    failed(e)
-                }
-            }
-            if (inside.isNotEmpty()) {
+            val read = mutableMapOf<RemoteSubtitle, SubtitleTrack>()
+            val fromFile = inside + cheaper
+            if (fromFile.isNotEmpty()) {
                 try {
                     val file = playback.ranges()
-                    val wanted = inside.map { playback.wanted(it) }
-                    val read = if (playback.isMp4) Mp4SubtitleExtractor(file).extractWanted(wanted)
+                    val wanted = fromFile.map { playback.wanted(it) }
+                    val found = if (playback.isMp4) Mp4SubtitleExtractor(file).extractWanted(wanted)
                     else MatroskaSubtitleExtractor(file).extractCued(wanted)
-                    for ((remote, found) in inside.zip(read)) {
-                        if (found is CuedTrack.Text) {
-                            add(remote.index, found.track)
-                        } else {
+                    for ((remote, result) in fromFile.zip(found)) {
+                        if (result is CuedTrack.Text && (remote in inside || result.track.cues.isNotEmpty())) {
+                            read[remote] = result.track
+                        } else if (remote in inside) {
                             missing = true
-                            problem(if (found == CuedTrack.Uncued) SubtitleProblem.Uncued else SubtitleProblem.Unreadable)
+                            problem(if (result == CuedTrack.Uncued) SubtitleProblem.Uncued else SubtitleProblem.Unreadable)
                         }
                     }
                 } catch (e: Exception) {
+                    // the server can still give the text of the others, so only its own failure is told
+                    if (inside.isEmpty()) logError("media server subtitles $key", e) else failed(e)
+                }
+            }
+            for (remote in text - inside.toSet()) {
+                try {
+                    val track = read[remote] ?: server.subtitleText(playback, remote)
+                        ?.let { SubtitleFiles.parseSidecar(it.fileName, it.text) }
+                    add(remote.index, track ?: continue)
+                } catch (e: Exception) {
                     failed(e)
                 }
             }
+            for (remote in inside) read[remote]?.let { add(remote.index, it) }
             if (tracks.isEmpty()) failure?.let { throw it }
             // nothing at all isn't kept either, so subtitles added on the server are found next time
             if (tracks.isEmpty() || failure != null || missing) throw NotKept(tracks)

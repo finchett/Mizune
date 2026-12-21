@@ -342,6 +342,13 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         if (value == null) prefs.remove("library_root") else prefs.put("library_root", value)
     }
 
+    /** Stops listing the media folder. The files, and how far each was watched, are left as they are. */
+    fun removeLibraryRoot() {
+        // having had a folder is what says the welcome has run, for those who never finished it
+        prefs.putBoolean("onboarded", onboarded)
+        updateLibraryRoot(null)
+    }
+
     /** Whether the welcome has run; anyone who'd picked a library before it existed has seen enough. */
     var onboarded by mutableStateOf(prefs.getBoolean("onboarded", libraryRoot != null))
         private set

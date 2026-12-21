@@ -385,6 +385,7 @@ private fun NavItem(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun GeneralPane(app: DesktopApp) {
     val settings = app.settings
+    var removingFolder by remember { mutableStateOf(false) }
     Section("Library") {
         Card {
             SettingRow(
@@ -395,7 +396,14 @@ private fun GeneralPane(app: DesktopApp) {
                 SmallButton(if (settings.libraryRoot == null) "Choose…" else "Change…") {
                     chooseFolder(settings.libraryRoot?.let(::File))?.let { settings.updateLibraryRoot(it.path) }
                 }
+                if (settings.libraryRoot != null) SmallButton("Remove…") { removingFolder = true }
             }
+        }
+    }
+    if (removingFolder) {
+        RemoveFolderDialog(onDismiss = { removingFolder = false }) {
+            removingFolder = false
+            settings.removeLibraryRoot()
         }
     }
     MediaServersSection(app.servers)

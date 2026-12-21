@@ -3,8 +3,10 @@ package app.mizune.desktop
 import app.mizune.ui.SERVER_ICONS_AT_START
 import app.mizune.ui.ScoreBadge
 import app.mizune.ui.scoreExplanation
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -48,6 +50,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -440,7 +443,37 @@ internal fun LibraryHeader(
         if (!SERVER_ICONS_AT_START) {
             ServerIcons(app, color, hover, onOpenServerSettings, Modifier, Modifier.padding(end = 4.dp))
         }
+        AnimatedVisibility(app.backgroundScoring.busy, enter = fadeIn(), exit = fadeOut()) {
+            QuickHint("Working out known words in your videos", below = true) {
+                ScoringRing(app.backgroundScoring.progress, onPicture)
+            }
+        }
         IconAction(onClick = onOpenSettings, color = color, hoverColor = hover) { SettingsCog(it) }
+    }
+}
+
+/**
+ * How far the background word count has got. Over the large picture it's white on a dark disc, so
+ * it shows whatever the picture is.
+ */
+@Composable
+internal fun ScoringRing(progress: Float, onPicture: Boolean) {
+    // never quite empty, so there is something to see from the start
+    val shown by animateFloatAsState(progress.coerceIn(0.04f, 1f), tween(400), label = "scoring")
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier.padding(horizontal = 2.dp).size(22.dp)
+            .background(if (onPicture) Color.Black.copy(alpha = 0.55f) else Color.Transparent, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(
+            progress = { shown },
+            modifier = Modifier.size(14.dp),
+            color = if (onPicture) Color.White else scheme.primary,
+            trackColor = if (onPicture) Color.White.copy(alpha = 0.3f) else scheme.onSurfaceVariant.copy(alpha = 0.3f),
+            strokeWidth = 2.dp,
+            gapSize = 0.dp,
+        )
     }
 }
 
@@ -463,22 +496,28 @@ internal fun LibraryBody(
     // a server that signs Mizune out takes its pages with it
     val gone = place != null && place.copies.none { it.account in app.serverLibrary.accounts }
     LaunchedEffect(gone) { if (gone) onOpenPlace(null) }
-    if (current == null && place == null && !fromServers) {
+    if (current == null && place == null && !fromServers && app.serverLibrary.accounts.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Your library", style = MaterialTheme.typography.headlineMedium)
-                Text("Pick the folder that holds your videos.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Choose the folder that holds your videos, or add a Plex or Jellyfin server.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(6.dp))
-                Button(
-                    onClick = {
-                        chooseFolder(null)?.let {
-                            app.settings.updateLibraryRoot(it.path)
-                            onOpenFolder(it)
-                        }
-                    },
-                    shape = RoundedCornerShape(8.dp),
-                    elevation = null,
-                ) { Text("Choose folder", style = MaterialTheme.typography.labelLarge) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = {
+                            chooseFolder(null)?.let {
+                                app.settings.updateLibraryRoot(it.path)
+                                onOpenFolder(it)
+                            }
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        elevation = null,
+                    ) { Text("Choose folder", style = MaterialTheme.typography.labelLarge) }
+                    SmallButton("Add a server…") { app.servers.openSignIn() }
+                }
             }
         }
     } else {
@@ -601,7 +640,8 @@ private fun FolderContents(
     val listed = sections.flatMap { it.cards }
     // a server's own group isn't counted with the library's folder
     val counted = sections.filterNot { it.key.startsWith("server:") }.flatMap { it.cards }
-    val detail = server?.let { "On ${it.name}" } ?: listOfNotNull(
+    // without a folder of its own there's nothing here to count
+    val detail = server?.let { "On ${it.name}" } ?: if (atRoot && folder == null) null else listOfNotNull(
         count(counted.count { it.isFolder }, "folder"),
         count(counted.count { !it.isFolder }, "video"),
     ).joinToString(" · ")
@@ -663,6 +703,10 @@ private fun FolderContents(
                     menu = { close -> VideoMenu(app, item.video, close, onOpenVideo, onGoToFolder = onOpenFolder) },
                     faded = item.faded,
                 )
+            }
+            // where the top of the library has no heading, its height still sets the list apart
+            if (atRoot && sections.firstOrNull()?.label == null && (row.isNotEmpty() || picture != null)) {
+                item(key = "gap", span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(24.dp)) }
             }
             for (section in sections) {
                 section.label?.let { label ->
@@ -968,21 +1012,29 @@ internal fun LibraryCard(
                 // a thin line along the foot of the frame: how far in, nothing more
                 progress > 0f -> if (settings.videoProgress) ProgressLine(progress, Modifier.align(Alignment.BottomStart))
             }
-            if (source != null) {
-                // as far from the foot as from the side, or clear of the progress line
+            if (source != null || scoreMark != null) {
+                // as far from the foot as from the side, moving up to stay clear of the progress line
+                val line = shares == null && progress > 0f && settings.showProgress && settings.videoProgress
+                val key = thumbnailOf?.key
+                // where they were last drawn, so a change made while watching is still seen to move
+                val lift = remember(key) { Animatable(if (app.lineUnderMarks[key] ?: line) 1f else 0f) }
+                LaunchedEffect(key, line) {
+                    if (key != null) app.lineUnderMarks[key] = line
+                    lift.animateTo(if (line) 1f else 0f, tween(280))
+                }
                 val inset = 8.dp
-                val line = if (settings.showProgress && settings.videoProgress && progress > 0f) 11.dp else 0.dp
-                Box(
-                    Modifier.align(Alignment.BottomEnd).padding(end = inset, bottom = inset + line)
-                        .background(scheme.background.copy(alpha = 0.82f), RoundedCornerShape(6.dp)).padding(3.dp),
-                ) { ServiceMark(source, scheme.onSurface) }
-            }
-            if (scoreMark != null) {
-                // The progress track is 4.dp high and starts 7.dp above the edge.
-                val progressTrackTop = 7.dp + 4.dp
-                val inset = 8.dp
-                Box(Modifier.align(Alignment.BottomEnd).padding(end = inset, bottom = progressTrackTop + inset)) {
-                    scoreMark()
+                Row(
+                    // the progress track is 4.dp high and starts 7.dp above the edge
+                    Modifier.align(Alignment.BottomEnd).padding(end = inset, bottom = inset + 11.dp * lift.value),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (source != null) {
+                        Box(
+                            Modifier.background(scheme.background.copy(alpha = 0.82f), RoundedCornerShape(6.dp)).padding(3.dp),
+                        ) { ServiceMark(source, scheme.onSurface) }
+                    }
+                    scoreMark?.invoke()
                 }
             }
         }

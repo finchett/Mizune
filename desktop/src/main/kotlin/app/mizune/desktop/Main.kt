@@ -437,6 +437,7 @@ private fun Browse(
     CheckServers(app.servers)
     LoadServerHomes(app.servers, app.serverLibrary)
 
+    ScoreInBackground(app, LocalKnownWords.current)
     Crossfade(targetState = screen is Screen.Settings, animationSpec = fade, label = "settings") { settings ->
         if (settings) {
             // the panes live in a sidebar that runs the whole height, under the lights

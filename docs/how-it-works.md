@@ -39,7 +39,8 @@
   once it has checked the remaining lines. Mizune keeps completed counts and the last
   successful word list locally. Videos on screen are scored
   first, then the rest of the open folder, each showing an empty badge until its figure is
-  ready. The badge's colour compares the figure with your target, which starts at 90%:
+  ready. On desktop, Mizune then goes on through the rest of the media folder and the servers
+  while the library is open, with a small ring beside the settings button while it works. The badge's colour compares the figure with your target, which starts at 90%:
   green within 3 points, blue above that, grey up to 13 points below, and darker grey
   further below. Point at the badge on desktop, or tap it on Android, to see what it counts.
   On desktop, choose **Refresh** beside **Decks to check** to read the list again.
@@ -207,6 +208,10 @@ file's index (the Cues, usually at the end), which lists where each subtitle blo
 the start of the file for the list of tracks, then the index, then the blocks. A track is matched with
 the server's by its position in the file, and its codec and language have to agree. For a
 24-minute episode with two text tracks this is well under 100 KB.
+
+Plex doesn't serve the text tracks inside a video, so they're always read this way. Jellyfin does,
+but it has to read the whole file to extract them, so Mizune reads them from an MKV file itself and
+asks Jellyfin only for the tracks it couldn't read.
 
 `Mp4SubtitleExtractor` reads an MP4, M4V or QuickTime file the same way, for Plex. It finds the
 movie header from the sizes of the boxes before it, wherever in the file the header is, and then
