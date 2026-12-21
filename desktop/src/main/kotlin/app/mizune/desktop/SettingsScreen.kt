@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.Scrollbar
 import app.mizune.ui.FrequencyIcon
 import app.mizune.ui.FrequencyPalette
 import app.mizune.ui.comprehensionTargets
@@ -323,24 +324,28 @@ fun SettingsBody(
     previewBeside: Boolean = false,
     onAnki: (() -> Unit)? = null,
 ) = CompositionLocalProvider(LocalPaneFacts provides facts, LocalPreviewBeside provides previewBeside) {
-    Box(Modifier.fillMaxSize().verticalScroll(androidx.compose.runtime.key(pane) { rememberScrollState() })) {
-        Column(
-            Modifier.widthIn(max = ContentWidth).padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(SectionGap),
-        ) {
-            if (pane != SettingsPane.Anki && onAnki != null) {
-                LocalAnkiWarning.current?.let { AnkiBanner(it, onAnki) }
-            }
-            when (pane) {
-                SettingsPane.General -> GeneralPane(app)
-                SettingsPane.Dictionaries -> DictionariesPane(app)
-                SettingsPane.Playback -> PlaybackPane(app)
-                SettingsPane.Appearance -> AppearancePane(app)
-                SettingsPane.Anki -> AnkiPane(app)
-                SettingsPane.Keyboard -> KeyboardPane(app.settings)
-                SettingsPane.About -> AboutPane(app, onRestartToUpdate)
+    val scroll = androidx.compose.runtime.key(pane) { rememberScrollState() }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
+            Column(
+                Modifier.widthIn(max = ContentWidth).padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 40.dp),
+                verticalArrangement = Arrangement.spacedBy(SectionGap),
+            ) {
+                if (pane != SettingsPane.Anki && onAnki != null) {
+                    LocalAnkiWarning.current?.let { AnkiBanner(it, onAnki) }
+                }
+                when (pane) {
+                    SettingsPane.General -> GeneralPane(app)
+                    SettingsPane.Dictionaries -> DictionariesPane(app)
+                    SettingsPane.Playback -> PlaybackPane(app)
+                    SettingsPane.Appearance -> AppearancePane(app)
+                    SettingsPane.Anki -> AnkiPane(app)
+                    SettingsPane.Keyboard -> KeyboardPane(app.settings)
+                    SettingsPane.About -> AboutPane(app, onRestartToUpdate)
+                }
             }
         }
+        Scrollbar(scroll)
     }
 }
 
@@ -830,6 +835,8 @@ private fun AppearancePane(app: DesktopApp) {
                     onSelect = { settings.updateAppIcon(AppIcon.entries[it]) },
                 )
             }
+            RowDivider()
+            ToggleRow("Show scrollbars", "Shows a scrollbar beside lists and pages that scroll", settings.scrollbars, settings::updateScrollbars)
         }
     }
     // the library's look; pointing here, the preview shows the library rather than the player

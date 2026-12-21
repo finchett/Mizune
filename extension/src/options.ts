@@ -845,7 +845,10 @@ async function changeView(change: { fill?: boolean; rounded?: boolean }) {
 
 function appearance(): Child[] {
   return [
-    section('Theme', sharedNote(), card(themePicker())),
+    section('Theme', sharedNote(), card(
+      themePicker(),
+      toggleRow('Show scrollbars', 'Shows a scrollbar beside lists and pages that scroll', player.scrollbars, (on) => changePlayer({ scrollbars: on })),
+    )),
     section('Video', null, card(
       toggleRow('Fill the video area', 'Crops the edges instead of letterboxing', fill, async (on) => {
         fill = on;

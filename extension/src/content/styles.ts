@@ -2,6 +2,12 @@
 import { EASE } from './motion';
 import { CARD_RADIUS } from './panel';
 
+// with scrollbars on: the thumb's width, and how far it sits from the scroller's edges (the same from the
+// side and from the top or bottom, clear of the rounded corners)
+const SCROLLBAR_THUMB = 6;
+const SCROLLBAR_INSET = 4;
+const SCROLLERS = ':host([data-scrollbars]) :is(.lookup, .panel .dict, .episode-list .ep-rows, .t-frame)';
+
 const FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif';
 
 export const STYLES = `
@@ -12,6 +18,20 @@ export const STYLES = `
   --outline: color-mix(in srgb, var(--onSurface) 16%, transparent);
 }
 * { box-sizing: border-box; }
+/* with scrollbars on, a thin one in the vertical scrollers (not the season strip). Chrome draws it
+   set in from the edges, which needs scrollbar-width back to auto; Firefox has only the standard properties */
+@supports selector(::-webkit-scrollbar) { ${SCROLLERS} { scrollbar-width: auto; } }
+@supports not selector(::-webkit-scrollbar) {
+  ${SCROLLERS} { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--onSurface) 30%, transparent) transparent; }
+}
+${SCROLLERS}::-webkit-scrollbar { display: block; width: ${SCROLLBAR_THUMB + 2 * SCROLLBAR_INSET}px; background: transparent; }
+${SCROLLERS}::-webkit-scrollbar-track { background: transparent; }
+${SCROLLERS}::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--onSurface) 30%, transparent) padding-box;
+  border: ${SCROLLBAR_INSET}px solid transparent; border-radius: ${SCROLLBAR_THUMB / 2 + SCROLLBAR_INSET}px; min-height: 40px;
+}
+${SCROLLERS}::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--onSurface) 50%, transparent); }
+${SCROLLERS}::-webkit-scrollbar-corner { background: transparent; }
 .root {
   position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147483646;
   pointer-events: none; font-family: ${FONT};

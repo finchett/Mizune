@@ -13,6 +13,7 @@ export interface PlayerSettings {
   simpleLookup: boolean;
   autoPause: boolean;
   copyLines: boolean;
+  scrollbars: boolean;
   keys: Record<string, string[]>;
 }
 
@@ -81,6 +82,7 @@ export function fromHello(hello: Hello): Read {
       simpleLookup: !!hello.simpleLookup,
       autoPause: hello.autoPause,
       copyLines: !!hello.copyLines,
+      scrollbars: !!hello.scrollbars,
       keys: withDefaultKeys(hello.keys),
     },
     colors: { light: hello.theme?.light, dark: hello.theme?.dark },
@@ -90,8 +92,8 @@ export function fromHello(hello: Hello): Read {
 }
 
 export function ownPlayer(settings: Settings): Read {
-  const { themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, simpleLookup, autoPause, copyLines, keys } = settings;
-  return { ankiEnabled: settings.anki, player: { vocabulary: settings.vocabulary, themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, simpleLookup: !!simpleLookup, autoPause, copyLines, keys }, colors: {}, error: null, animated: settings.imageAnimated };
+  const { themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, simpleLookup, autoPause, copyLines, scrollbars, keys } = settings;
+  return { ankiEnabled: settings.anki, player: { vocabulary: settings.vocabulary, themeFamily, themeMode, lineSize, peekLanguage, pauseOnLookup, simpleLookup: !!simpleLookup, autoPause, copyLines, scrollbars: !!scrollbars, keys }, colors: {}, error: null, animated: settings.imageAnimated };
 }
 
 /** The settings as the player has them. */

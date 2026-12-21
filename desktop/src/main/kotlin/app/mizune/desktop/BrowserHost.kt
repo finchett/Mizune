@@ -81,6 +81,7 @@ class BrowserHost(
             "lineSize" to s.subtitleSize,
             "peekLanguage" to s.peekLanguage,
             "copyLines" to s.copyLines,
+            "scrollbars" to s.scrollbars,
             "pauseOnLookup" to s.pauseOnLookup,
             "simpleLookup" to s.simpleLookup,
             "autoPause" to s.autoPause,
@@ -149,6 +150,7 @@ class BrowserHost(
             repeat(4) { s.updateWordColour(it, if (colours.isNull(it)) null else colours.getInt(it)) }
         }
         if (changes.has("copyLines")) s.updateCopyLines(changes.getBoolean("copyLines"))
+        if (changes.has("scrollbars")) s.updateScrollbars(changes.getBoolean("scrollbars"))
         if (changes.has("autoPause")) s.updateAutoPause(changes.getBoolean("autoPause"))
         changes.optJSONObject("keys")?.let { keys ->
             var map = s.keyMap

@@ -270,6 +270,11 @@ export class Overlay {
     this.root.classList.toggle('bar-up', up);
   }
 
+  /** Scrolling areas show a thin scrollbar, as the styles have it under this attribute. */
+  scrollbars(on: boolean) {
+    this.host.toggleAttribute('data-scrollbars', on);
+  }
+
   /** Whether the theme's surface is light, for what's drawn differently on one. */
   light = false;
 

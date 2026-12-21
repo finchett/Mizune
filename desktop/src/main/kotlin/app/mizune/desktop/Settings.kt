@@ -112,6 +112,8 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         private set
     var copyLines by mutableStateOf(prefs.getBoolean("copy_lines", false))
         private set
+    var scrollbars by mutableStateOf(prefs.getBoolean("show_scrollbars", false))
+        private set
     var libraryRoot by mutableStateOf(prefs.get("library_root", null))
         private set
     /** Each video's place in its folder, on its thumbnail. */
@@ -308,6 +310,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     fun updateSimpleLookup(value: Boolean) { simpleLookup = value; prefs.putBoolean("simple_lookup", value) }
     fun updatePauseOnLookup(value: Boolean) { pauseOnLookup = value; prefs.putBoolean("pause_on_lookup", value) }
     fun updateCopyLines(value: Boolean) { copyLines = value; prefs.putBoolean("copy_lines", value) }
+    fun updateScrollbars(value: Boolean) { scrollbars = value; prefs.putBoolean("show_scrollbars", value) }
     fun updateEpisodeNumbers(value: Boolean) { episodeNumbers = value; prefs.putBoolean("episode_numbers", value) }
     fun updateTidyNames(value: Boolean) { tidyNames = value; prefs.putBoolean("tidy_names", value) }
     fun updateContinueWatching(value: Boolean) { continueWatching = value; prefs.putBoolean("continue_watching", value) }
@@ -413,6 +416,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         frequencyPalette = readPalette()
         subtitleDecks = readDecks()
         copyLines = prefs.getBoolean("copy_lines", copyLines)
+        scrollbars = prefs.getBoolean("show_scrollbars", scrollbars)
         peekLanguage = prefs.get("peek_language", "en").ifEmpty { null }
         keyMap = prefs.get("key_map", null)?.let { KeyMap.fromJson(it).map } ?: KeyMap.DEFAULT
     }

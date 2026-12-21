@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.Scrollbar
 import app.mizune.ui.spans
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.roundToInt
@@ -136,7 +137,8 @@ fun SettingsPreview(app: DesktopApp, pane: SettingsPane, facts: PaneFacts, modif
             HorizontalDivider(color = scheme.outlineVariant)
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val viewport = maxHeight
-                Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                val scroll = rememberScrollState()
+                Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
                     // a pane's preview rises in as it opens, the last one fading out
                     AnimatedContent(
                         pane,
@@ -172,6 +174,7 @@ fun SettingsPreview(app: DesktopApp, pane: SettingsPane, facts: PaneFacts, modif
                         }
                     }
                 }
+                Scrollbar(scroll)
             }
         }
     }

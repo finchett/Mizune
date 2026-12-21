@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.Scrollbar
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -254,10 +256,11 @@ private fun WhatsNewDialog(
             }
             HorizontalDivider(color = scheme.hairline)
             if (notes.isNotBlank()) {
-                ReleaseNotesText(
-                    notes,
-                    Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 18.dp),
-                )
+                val scroll = rememberScrollState()
+                Box(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
+                    ReleaseNotesText(notes, Modifier.verticalScroll(scroll).padding(horizontal = 24.dp, vertical = 18.dp))
+                    Scrollbar(scroll)
+                }
             } else {
                 Text(
                     "Fixes and polish.",
