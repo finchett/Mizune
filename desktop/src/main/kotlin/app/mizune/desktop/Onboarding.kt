@@ -96,7 +96,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The first launch: a hello, then the few things worth choosing before the first video (a look,
- * the peek language, the video folder, dictionaries, Anki, the browser extension), then a thank-you. Everything here can be changed later in
+ * the peek language, the video folder, dictionaries, Anki, word highlighting, the browser extension), then a thank-you. Everything here can be changed later in
  * Settings, so every step can be skipped.
  */
 @Composable
@@ -139,6 +139,7 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                                 OnboardingStep.Videos -> VideosStep(app)
                                 OnboardingStep.Dictionaries -> DictionariesStep(app)
                                 OnboardingStep.Anki -> AnkiStep(app)
+                                OnboardingStep.Words -> WordsStep(app.settings)
                                 OnboardingStep.Browser -> BrowserStep(onOpened = { gotExtension = true })
                                 OnboardingStep.Done -> DoneStep(app)
                             }
@@ -170,7 +171,7 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
     }
 }
 
-enum class OnboardingStep { Welcome, Look, Peek, Videos, Dictionaries, Anki, Browser, Done }
+enum class OnboardingStep { Welcome, Look, Peek, Videos, Dictionaries, Anki, Words, Browser, Done }
 
 // ---- the steps ----
 
@@ -191,7 +192,7 @@ private fun ColumnScope.WelcomeStep(onStart: () -> Unit) {
 
 @Composable
 private fun ColumnScope.LookStep(app: DesktopApp) {
-    Eyebrow("Step 1 of 6")
+    Eyebrow("Step 1 of 7")
     Headline("Pick a look")
     Spacer(Modifier.height(10.dp))
     Body("Your eyes, your call. Auto follows your computer's light and dark mode.")
@@ -210,7 +211,7 @@ private fun ColumnScope.PeekStep(app: DesktopApp) {
                 ?.let(settings::updatePeekLanguage)
         }
     }
-    Eyebrow("Step 2 of 6")
+    Eyebrow("Step 2 of 7")
     Headline("Peek in your language")
     Spacer(Modifier.height(10.dp))
     Body(
@@ -249,7 +250,7 @@ private fun ColumnScope.VideosStep(app: DesktopApp) {
     val folder = settings.libraryRoot?.let(::File)
     var count by remember(folder) { mutableStateOf<Int?>(null) }
     LaunchedEffect(folder) { if (folder != null) count = withContext(Dispatchers.IO) { countVideos(folder) } }
-    Eyebrow("Step 3 of 6")
+    Eyebrow("Step 3 of 7")
     Headline("Where do your videos live?")
     Spacer(Modifier.height(10.dp))
     Body(
@@ -309,7 +310,7 @@ private fun ColumnScope.DictionariesStep(app: DesktopApp) {
     val setup by app.setupStatus.collectAsState()
     val installs by app.catalogInstalls.collectAsState()
     LaunchedEffect(setup, installs) { installed = withContext(Dispatchers.IO) { app.database.dictionaries() } }
-    Eyebrow("Step 4 of 6")
+    Eyebrow("Step 4 of 7")
     Headline("Your dictionaries")
     Spacer(Modifier.height(10.dp))
     Body(
@@ -401,7 +402,7 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
     val scope = rememberCoroutineScope()
     var opening by remember { mutableStateOf<AnkiStart?>(null) }
     val scheme = MaterialTheme.colorScheme
-    Eyebrow("Step 5 of 6 · Optional")
+    Eyebrow("Step 5 of 7 · Optional")
     Headline("Make flashcards with Anki")
     Spacer(Modifier.height(10.dp))
     Body(
@@ -537,8 +538,36 @@ private fun CodeChip(code: String) {
 }
 
 @Composable
+private fun ColumnScope.WordsStep(settings: Settings) {
+    Eyebrow("Step 6 of 7")
+    Headline("Word highlighting")
+    Spacer(Modifier.height(10.dp))
+    Body("Choose which words stand out in Japanese subtitles and which words Mizune looks up first.")
+    Spacer(Modifier.height(24.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        ToggleRow("Colour words by frequency", "Less common words appear in blue and rare words in purple. Automatic lookup favours common words.",
+            settings.frequencyColours, settings::updateFrequencyColours)
+        if (settings.ankiEnabled) {
+            Divider()
+            ToggleRow("Highlight words with Anki", "Dim words you know and look up unfamiliar words first.",
+                settings.highlightWithAnki, settings::updateHighlightWithAnki)
+            Divider()
+            ToggleRow("Show known word percentage", "See how much of each episode’s vocabulary you know in the library.",
+                settings.showComprehension, settings::updateShowComprehension)
+            if (settings.highlightWithAnki || settings.showComprehension) {
+                Divider()
+                SubtitleDeckRow(settings, inset = 0.dp)
+                Divider()
+                ToggleRow("Mature cards only", "Count a word as known when a card has a review interval of at least 21 days.",
+                    settings.matureOnly, settings::updateMatureOnly)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ColumnScope.BrowserStep(onOpened: () -> Unit) {
-    Eyebrow("Step 6 of 6 · Optional")
+    Eyebrow("Step 7 of 7 · Optional")
     Headline("Mizune in your browser")
     Spacer(Modifier.height(10.dp))
     Body(

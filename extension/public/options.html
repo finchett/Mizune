@@ -162,7 +162,7 @@
   .custom-colour .input { width: 108px; }
   .custom-colour .text-action { width: auto; height: 28px; padding-inline: 4px; }
   .deck-picker button { display: flex; align-items: center; gap: 12px; white-space: normal; overflow-wrap: anywhere; min-height: 36px; height: auto; padding-block: 6px; }
-  .deck-picker button::before { content: ''; flex: none; width: 16px; height: 16px; box-sizing: border-box; border: 2px solid var(--onSurfaceVariant); border-radius: 3px; text-align: center; font: bold 13px/12px system-ui; }
+  .deck-picker button[role=checkbox]::before { content: ''; flex: none; width: 16px; height: 16px; box-sizing: border-box; border: 2px solid var(--onSurfaceVariant); border-radius: 3px; text-align: center; font: bold 13px/12px system-ui; }
   .deck-picker button[aria-checked=true]::before { content: '✓'; background: var(--primary); border-color: var(--primary); color: var(--onPrimary); }
   .input::placeholder { color: color-mix(in srgb, var(--onSurfaceVariant) 60%, transparent); }
 

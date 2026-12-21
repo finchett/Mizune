@@ -96,7 +96,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         private set
     var frequencyColours by mutableStateOf(prefs.getBoolean("frequency_colours", true))
         private set
-    var highlightWithAnki by mutableStateOf(prefs.getBoolean("underline_new_words", false))
+    var highlightWithAnki by mutableStateOf(prefs.getBoolean("underline_new_words", true))
         private set
     var showComprehension by mutableStateOf(prefs.getBoolean("show_comprehension", false))
         private set
@@ -478,7 +478,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         pauseOnLookup = prefs.getBoolean("pause_on_lookup", pauseOnLookup)
         simpleLookup = prefs.getBoolean("simple_lookup", simpleLookup)
         frequencyColours = prefs.getBoolean("frequency_colours", true)
-        highlightWithAnki = prefs.getBoolean("underline_new_words", false)
+        highlightWithAnki = prefs.getBoolean("underline_new_words", true)
         matureOnly = prefs.getBoolean("subtitle_mature_only", true)
         frequencyPalette = readPalette()
         subtitleDecks = readDecks()

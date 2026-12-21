@@ -87,8 +87,8 @@ or sign in.
 - **Updates.** New versions download in the background and are checked against a signature
   before they install.
 
-The first launch takes you through setup: theme, peek language, video folder, dictionaries and
-Anki.
+On first launch, you can choose a theme and a peek language, add videos and set up dictionaries,
+Anki and word highlighting.
 
 ## Browser extension
 

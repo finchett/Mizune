@@ -16,7 +16,7 @@ import { setUsageOn, USAGE_DETAIL, usageOn, welcomed } from './usage';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-type Step = 'welcome' | 'app' | 'look' | 'peek' | 'dictionaries' | 'anki' | 'done';
+type Step = 'welcome' | 'app' | 'look' | 'peek' | 'dictionaries' | 'anki' | 'words' | 'done';
 
 let settings: Settings;
 let read: Read;
@@ -37,7 +37,7 @@ let step: Step = 'welcome';
 function steps(): Step[] {
   return typeof app === 'string'
     ? ['welcome', 'app', 'done']
-    : ['welcome', 'app', 'look', 'peek', 'dictionaries', 'anki', 'done'];
+    : ['welcome', 'app', 'look', 'peek', 'dictionaries', 'anki', 'words', 'done'];
 }
 
 async function change(next: Partial<PlayerSettings>) {
@@ -467,6 +467,48 @@ function ankiStep(): Child[] {
   ];
 }
 
+// Word highlighting for a standalone browser. With the app, the welcome uses its choices.
+function wordsStep(): Child[] {
+  const v = player.vocabulary ?? settings.vocabulary;
+  const update = (patch: Partial<Settings['vocabulary']>) => change({ vocabulary: { ...v, ...patch } });
+  const decks = settings.anki && v.highlight;
+  return [
+    stepOf(),
+    headline('Word highlighting'),
+    body('Choose which words stand out in Japanese subtitles and which words Mizune looks up first.'),
+    gap(),
+    box(
+      row('Colour words by frequency', 'Less common words appear in blue and rare words in purple. Automatic lookup favours common words.',
+        toggle(v.frequency, (frequency) => update({ frequency }))),
+      settings.anki && row('Highlight words with Anki', 'Dim words you know and look up unfamiliar words first.',
+        toggle(v.highlight, (highlight) => update({ highlight }))),
+      decks && deckChoices(v.decks, (decks) => update({ decks })),
+      decks && row('Mature cards only', 'Count a word as known when a card has a review interval of at least 21 days.',
+        toggle(v.matureOnly, (matureOnly) => update({ matureOnly }))),
+    ),
+  ];
+}
+
+function deckChoices(decks: string[] | null, save: (decks: string[] | null) => void): HTMLElement {
+  if (!anki || anki === ANKI_CONNECTING) return row('Decks to check', 'Loading decks from Anki…');
+  if (!anki.connected) return row('Decks to check', 'Open Anki to choose decks, or choose them later in Settings.', action('Retry', checkAnki));
+  const selected = decks ?? [settings.deck || MIZUNE_DECK];
+  const list = h('div', 'deck-list');
+  for (const name of new Set([...anki.decks, ...selected])) {
+    const check = h('input');
+    check.type = 'checkbox';
+    check.checked = selected.includes(name);
+    check.addEventListener('change', () => save(check.checked ? [...selected, name] : selected.filter((d) => d !== name)));
+    list.append(append(h('label'), check, name));
+  }
+  const available = anki.decks;
+  return append(h('div'),
+    row('Decks to check', 'Mizune includes subdecks. New cards still go to the deck set in Anki settings.',
+      available.length > 0 && action('Select all decks', () => save(available))),
+    row('Follow the deck for new cards', null, toggle(decks == null, (on) => save(on ? null : selected))),
+    list);
+}
+
 // Done ------------------------------------------------------------------------------------------
 
 /** Whether Mizune's button is out on the toolbar, where the browser can say. */
@@ -585,7 +627,7 @@ function draw(direction: -1 | 0 | 1 = 0) {
   const list = steps();
   const at = list.indexOf(step);
   $('dots').replaceChildren(...list.map((_, i) => h('i', i === at ? 'on' : i < at ? 'done' : undefined)));
-  const parts = { welcome, app: appStep, look, peek, dictionaries: dictionariesStep, anki: ankiStep, done }[step]();
+  const parts = { welcome, app: appStep, look, peek, dictionaries: dictionariesStep, anki: ankiStep, words: wordsStep, done }[step]();
   const page = $('step');
   const scroll = page.parentElement!.scrollTop;
   page.replaceChildren(...parts.filter((p): p is Node | string => !!p));

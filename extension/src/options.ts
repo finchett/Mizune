@@ -774,6 +774,11 @@ function deckRow(v: Vocabulary) {
       menu.append(item);
     }
     checkbox('Follow card deck', v.decks == null, () => void changeWords({ decks: null }));
+    if (availableDecks?.length) {
+      const all = h('button', '', 'Select all decks');
+      all.onclick = () => void changeWords({ decks: availableDecks });
+      menu.append(all);
+    }
     menu.append(h('div', 'divider'));
     for (const name of names) {
       const on = selected.includes(name);
