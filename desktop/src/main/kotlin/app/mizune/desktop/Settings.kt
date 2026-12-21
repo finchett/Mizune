@@ -400,13 +400,13 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
             ?: java.util.UUID.randomUUID().toString().also { prefs.put("server_device_id", it) }
     }
 
-    private var groupedServers by mutableStateOf(prefs.get("grouped_servers", "").split(',').filter { it.isNotEmpty() }.toSet())
+    private var mixedServers by mutableStateOf(prefs.get("mixed_servers", "").split(',').filter { it.isNotEmpty() }.toSet())
 
-    /** Whether an account's shows are mixed in with local ones, rather than in a group of their own. */
-    override fun serverShowsMixed(accountId: String): Boolean = accountId !in groupedServers
+    /** Whether an account's shows are mixed in with local ones; they're in a group of their own unless set to be. */
+    override fun serverShowsMixed(accountId: String): Boolean = accountId in mixedServers
     override fun setServerShowsMixed(accountId: String, mixed: Boolean) {
-        groupedServers = if (mixed) groupedServers - accountId else groupedServers + accountId
-        prefs.put("grouped_servers", groupedServers.joinToString(","))
+        mixedServers = if (mixed) mixedServers + accountId else mixedServers - accountId
+        prefs.put("mixed_servers", mixedServers.joinToString(","))
     }
 
     /** Whether the first-play tutorial has been through (PlayerTutorial); Settings › Keyboard brings it back. */

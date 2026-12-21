@@ -187,8 +187,9 @@ internal class ServerFixture(private val node: String) : AutoCloseable {
         }
     }
 
-    /** Signs in to the server and lists its top level. */
-    fun signIn() {
+    /** Signs in to the server and lists its top level; most tests are about its shows [mixed] in with local ones. */
+    fun signIn(mixed: Boolean = true) {
+        settings.setServerShowsMixed(account.id, mixed)
         app.servers.add(account, "token")
         app.serverLibrary.loadHome(account)
     }

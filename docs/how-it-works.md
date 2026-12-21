@@ -256,10 +256,10 @@ they don't touch the real stores unless asked to
 
 ### The library
 
-Unless a server is set to have its own group, its shows and films are listed with the local
-folders and videos. A top-level folder of the media folder is merged with a server's show when
-their titles are the same after ignoring case, character width, release tags and a year in
-brackets at the end. Where both give a year, or an id from TVDB, TMDB or IMDb, these have to agree
+A server's shows and films are in a group of their own unless the server is set to be mixed in,
+when they're listed with the local folders and videos. A top-level folder of the media folder is
+merged with a server's show when their titles are the same after ignoring case, character width,
+release tags and a year in brackets at the end. Where both give a year, or an id from TVDB, TMDB or IMDb, these have to agree
 as well. A folder gives an id the way Jellyfin or Plex reads one, such as `[tvdbid-12345]` or
 `{tvdb-12345}`. Nothing is merged when there's doubt: two shows on a server match the folder, a show
 matches two folders, or two servers' matches disagree about the year or an id.

@@ -9,7 +9,7 @@ interface ServerStore {
     /** This install's id, which servers tell devices apart by. */
     val serverDeviceId: String
 
-    /** Whether an account's shows are mixed in with the local ones rather than in their own group. */
+    /** Whether an account's shows are mixed in with the local ones rather than in their own group, as they are by default. */
     fun serverShowsMixed(accountId: String): Boolean
 
     fun setServerShowsMixed(accountId: String, mixed: Boolean)

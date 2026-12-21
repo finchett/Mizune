@@ -46,11 +46,11 @@ class MediaServersTest {
         assertEquals(settings.serverDeviceId, Settings(node).serverDeviceId)
         assertNotEquals(settings.installId, settings.serverDeviceId)
 
-        assertTrue(settings.serverShowsMixed("one"))
-        settings.setServerShowsMixed("one", false)
-        assertFalse(Settings(node).serverShowsMixed("one"))
-        servers.remove(account())
+        assertFalse(settings.serverShowsMixed("one"))
+        settings.setServerShowsMixed("one", true)
         assertTrue(Settings(node).serverShowsMixed("one"))
+        servers.remove(account())
+        assertFalse(Settings(node).serverShowsMixed("one"))
     }
 
     @Test

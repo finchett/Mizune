@@ -144,7 +144,7 @@ class MediaServers(
     /** Signs out and takes the account away. */
     fun remove(account: ServerAccount) = forget(account) {
         settings.updateServerAccounts(accounts.filter { it.id != account.id })
-        settings.setServerShowsMixed(account.id, true)
+        settings.setServerShowsMixed(account.id, false)
         statuses.remove(account.id)
         withoutToken.remove(account.id)
     }

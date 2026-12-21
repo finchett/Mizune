@@ -98,8 +98,7 @@ class ServerLibraryTest {
 
     @Test
     fun inTheirOwnGroupEachCopyKeepsItsCard() {
-        fixture.signIn()
-        fixture.settings.setServerShowsMixed("one", false)
+        fixture.signIn(mixed = false)
         library {
             waitFor("ON HOME SERVER")
             // the local folder, the server's show, and the server's under Continue watching
