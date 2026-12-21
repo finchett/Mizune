@@ -115,7 +115,7 @@ interface SignInViews {
         actions: @Composable RowScope.() -> Unit,
         content: @Composable ColumnScope.() -> Unit,
     ) = Dialog(title, onDismiss, actions) {
-        if (subtitle != null) Body(subtitle)
+        if (subtitle != null) DialogParagraph(subtitle)
         content()
     }
 
@@ -505,9 +505,9 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                 views.MainAction("Add", !busy && chosen != null) { chosen?.let { addPlex(now.user, it) } }
             },
         ) {
-            if (again != null) Body("This Plex account can't use ${again.name}. You can add another of its servers.")
+            if (again != null) DialogParagraph("This Plex account can't use ${again.name}. You can add another of its servers.")
             if (now.resources.isEmpty()) {
-                Body("This Plex account has no servers that Mizune can use.")
+                DialogParagraph("This Plex account has no servers that Mizune can use.")
             } else {
                 Spacer(Modifier.height(16.dp))
                 views.Choices {
@@ -565,14 +565,14 @@ private fun plexProblem(e: Exception, save: String) = when (e) {
 
 /** A dialog's paragraph. */
 @Composable
-fun Body(text: String) = Text(
+fun DialogParagraph(text: String) = Text(
     text,
     style = MaterialTheme.typography.bodyMedium,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier = Modifier.padding(top = 8.dp),
 )
 
-/** A step's opening paragraph, set further from the title than [Body]. What follows it sets its own space. */
+/** A step's opening paragraph, set further from the title than [DialogParagraph]. What follows it sets its own space. */
 @Composable
 private fun Lead(text: String) = Text(
     text,

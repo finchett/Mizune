@@ -43,7 +43,7 @@ import app.mizune.ui.ServerMark
 import app.mizune.ui.ServiceMark
 import app.mizune.ui.ServerSignInFlow
 import app.mizune.ui.SignInViews
-import app.mizune.ui.Body
+import app.mizune.ui.DialogParagraph
 import app.mizune.ui.warningInk
 import androidx.compose.foundation.layout.ColumnScope
 
@@ -189,7 +189,7 @@ internal fun RemoveFolderDialog(onDismiss: () -> Unit, onRemove: () -> Unit) {
             MainAction("Remove", onClick = onRemove)
         },
     ) {
-        Body(
+        DialogParagraph(
             "Mizune stops listing the videos in this folder. Nothing is deleted from your computer, " +
                 "and if you choose the folder again, your progress is still there.",
         )
