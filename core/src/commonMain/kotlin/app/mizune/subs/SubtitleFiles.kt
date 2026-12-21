@@ -90,9 +90,11 @@ object SubtitleFiles {
         }
         if (cues.isEmpty()) return null
         // "Episode 1.ja.srt" -> "ja", "Episode 1.pt-BR.srt" -> "pt-BR"
-        val language = fileName.substringBeforeLast('.').substringAfterLast('.', "").takeIf { it.matches(SIDECAR_TAG) }
-        return SubtitleTrack(fileName, language, cues)
+        return SubtitleTrack(fileName, sidecarLanguageTag(fileName), cues)
     }
+
+    fun sidecarLanguageTag(fileName: String): String? =
+        fileName.substringBeforeLast('.').substringAfterLast('.', "").takeIf { it.matches(SIDECAR_TAG) }
 
     /**
      * The sidecar files, then the embedded tracks in languages no sidecar covers: a file put beside

@@ -14,10 +14,12 @@ import app.mizune.library.RecentVideos
 import app.mizune.servers.KeptProgress
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerStore
+import app.mizune.subs.sources.SourceStore
+import app.mizune.subs.sources.SubtitleSource
 import org.json.JSONArray
 import org.json.JSONObject
 
-class Prefs(context: Context) : ServerStore, KeptProgress {
+class Prefs(context: Context) : ServerStore, KeptProgress, SourceStore {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val positions = context.getSharedPreferences("positions", Context.MODE_PRIVATE)
     private val perVideo = context.getSharedPreferences("per_video", Context.MODE_PRIVATE)
@@ -31,6 +33,29 @@ class Prefs(context: Context) : ServerStore, KeptProgress {
         prefs.edit { putString("server_accounts", JSONArray(accounts.map { it.toJson() }).toString()) }
         this.accounts.value = accounts
     }
+
+    private val sources = mutableStateOf(readSubtitleSources())
+
+    /** The subtitle sources added (SubtitleSources), without their tokens, which are with the servers'. */
+    override val subtitleSources: List<SubtitleSource> get() = sources.value
+
+    override var lastSubtitleSourceId: String?
+        get() = prefs.getString("last_subtitle_source", null)
+        set(value) = prefs.edit { putString("last_subtitle_source", value) }
+
+    override fun updateSubtitleSources(sources: List<SubtitleSource>) {
+        prefs.edit { putString("subtitle_sources", JSONArray(sources.map { it.toJson() }).toString()) }
+        this.sources.value = sources
+    }
+
+    private fun readSubtitleSources(): List<SubtitleSource> {
+        val kept = runCatching { JSONArray(prefs.getString("subtitle_sources", "[]")) }.getOrElse { JSONArray() }
+        return (0 until kept.length()).mapNotNull { runCatching { SubtitleSource.fromJson(kept.getJSONObject(it)) }.getOrNull() }
+    }
+
+    override fun rememberedShow(key: String): String? = perVideo.getString("source_show:$key", null)
+
+    override fun rememberShow(key: String, value: String) = perVideo.edit { putString("source_show:$key", value) }
 
     private fun readServerAccounts(): List<ServerAccount> {
         val kept = runCatching { JSONArray(prefs.getString("server_accounts", "[]")) }.getOrElse { JSONArray() }

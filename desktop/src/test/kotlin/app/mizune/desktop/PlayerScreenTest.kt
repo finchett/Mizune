@@ -1,6 +1,7 @@
 package app.mizune.desktop
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
@@ -9,6 +10,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
@@ -20,13 +26,32 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import org.json.JSONObject
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.mizune.desktop.mpv.MpvPlayer
 import app.mizune.dictionary.YomitanImporter
+import app.mizune.subs.Cue
+import app.mizune.subs.sources.SourceClient
+import app.mizune.subs.sources.SourceKind
+import app.mizune.subs.sources.SubtitleSource
+import app.mizune.subs.sources.VideoQuery
+import app.mizune.subs.sync.SyncReference
+import app.mizune.subs.sync.TrackTimings
+import app.mizune.subs.sync.SubtitleSync
 import app.mizune.ui.AppTheme
+import app.mizune.ui.AddSubtitleSourceDialog
+import app.mizune.ui.UseSubtitleSourceDialog
+import app.mizune.servers.MemoryServerSecrets
+import app.mizune.ui.SubtitlePackPicker
+import app.mizune.ui.chooseLocal
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,6 +69,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
 import kotlin.math.roundToInt
+import kotlin.random.Random
 
 /**
  * Drives the real player screen offscreen: real libmpv, sidecar subtitles and a tiny dictionary.
@@ -122,11 +148,11 @@ class PlayerScreenTest {
         val app = DesktopApp(File(dir, "data").apply { mkdirs() }, File(dir, "cache"), Settings(node).apply {
             updatePlayerTutorialSeen(true)
             updateAnkiUrl("http://127.0.0.1:8766")
-        })
+        }, serverSecrets = MemoryServerSecrets())
         val player = MpvPlayer()
         // no sound out, rather than muted, which the player's volume control would undo
         player.property("ao", "null")
-        val session = PlayerSession(app.settings, player, LocalVideo(video))
+        val session = app.session(player, LocalVideo(video))
         try {
             Fixture(app, session).block()
         } finally {
@@ -805,6 +831,409 @@ class PlayerScreenTest {
                 waitFor("the picked audio after reopening") { again.audioTrack.value == other.id }
             } finally {
                 again.close()
+            }
+        }
+    }
+
+    @Test
+    fun timingSectionKeepsUndoSeparateAndUpdatesTheSummary() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        val random = Random(7)
+        // Fewer than ten lines exercises track-to-track sync even without enough audio evidence.
+        val lines = List(8) { i ->
+            val start = 4.0 + i * 3.0 + if (i == 0) 0.0 else random.nextDouble()
+            start..(start + random.nextDouble(0.6, 1.8))
+        }
+        val japanese = srt(*lines.map { it to "一つ目の行。" }.toTypedArray())
+        val english = srt(*lines.map { it.start + 2.0..it.endInclusive + 2.0 to "The first line." }.toTypedArray())
+        fixture(japanese, english) {
+            val track = app.loadSubtitles(session.video).first { it.language == "ja" }
+            app.subtitleSources.timings.set(session.timingKey, track.name, SubtitleSync.Result(1.0, listOf(SubtitleSync.Part(0, -3.0))))
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, PlayerKeys(), {}, {}) } }
+                waitUntil(timeoutMillis = 15_000) { session.primary.value?.cues?.firstOrNull()?.start == 1.0 }
+                // Opening the video replaces the loading controls with the player's.
+                waitUntil(timeoutMillis = 15_000) { !session.paused.value }
+                session.pause()
+                waitForIdle()
+                onAllNodesWithContentDescription("Tracks").onLast().performClick()
+                waitForIdle()
+                waitUntil(timeoutMillis = 5_000) { shows("3.0 s earlier") }
+                assertFalse(shows("Undo"))
+                shot("subtitle-options-overview")
+                onNodeWithText("Timing").performClick()
+                shot("subtitle-options-timing")
+                onNodeWithText("Undo").performClick()
+                waitUntil(timeoutMillis = 5_000) { shows("Original timing") }
+                assertEquals(4.0, session.primary.value!!.cues.first().start, 0.0)
+                val study = session.primary.value
+                session.shiftOffset(0.3)
+                onNodeWithText("Sync to study").performClick()
+                waitUntil(timeoutMillis = 5_000) { shows("2.0 s earlier") }
+                assertTrue(session.primary.value === study)
+                assertEquals(0.3, session.offset.value, 0.001)
+                assertEquals(4.0, session.secondary.value!!.cues.first().start, 0.05)
+                val translation = session.secondary.value!!
+                val timing = app.subtitleSources.timings.get(session.timingKey, translation.name)
+                assertEquals(track.name, (timing as TrackTimings.Timing.Moved).result.against)
+                onNodeWithText("Undo").performClick()
+                waitUntil(timeoutMillis = 5_000) { session.secondary.value!!.cues.first().start == 6.0 }
+                onNodeWithText("Timing").performClick()
+                assertTrue(shows("Original"))
+                assertFalse(shows("Line up"))
+                onNodeWithText("Add subtitles…").performClick()
+                assertTrue(shows("Choose a file…"))
+                onNodeWithText("Use a source…").performClick()
+                waitUntil(timeoutMillis = 5_000) { shows("+ Add source") }
+                onNodeWithText("+ Add source").performClick()
+                waitUntil(timeoutMillis = 5_000) { shows("Tags (optional, comma-separated)") }
+            }
+        }
+    }
+
+    @Test
+    fun downloadAddressIsOptionalForEitherSourceKind() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        fixture("", "") {
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                setContent {
+                    DesktopTheme(AppTheme.Jade) {
+                        AddSubtitleSourceDialog(app.subtitleSources, DesktopSignInViews) {}
+                    }
+                }
+                fun enterAddress(address: String) = onAllNodes(hasSetTextAction())[0].performTextReplacement(address)
+                assertTrue(shows("Download address (optional)"))
+                enterAddress("https://custom.example/api/v1")
+                assertTrue(shows("Only if provided separately"))
+                enterAddress("api.subdl.com")
+                assertTrue(shows("Leave blank for SubDL"))
+                onNodeWithText("Shows and files").performClick()
+                assertTrue(shows("Only if provided separately"))
+                onNodeWithText("SubDL API").performClick()
+                enterAddress("https://custom.example/search")
+                assertTrue(shows("Only if provided separately"))
+            }
+        }
+    }
+
+    @Test
+    fun localZipKeepsJustTheEpisodeAndItsFolderLanguage() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        fixture(srt(4.0..8.0 to "一つ目の行。"), "") {
+            session.setTracks(app.loadSubtitles(session.video))
+            val study = session.primary.value
+            val zipBytes = ByteArrayOutputStream()
+            ZipOutputStream(zipBytes).use { zip ->
+                for (i in 1..4) {
+                    zip.putNextEntry(ZipEntry("Season 1/English/0$i.srt"))
+                    zip.write(srt(4.0..8.0 to "This is episode $i.").toByteArray())
+                    zip.closeEntry()
+                }
+            }
+            var usedAudio = false
+            val error = runBlocking {
+                SubtitlePackPicker().chooseLocal(
+                    app.subtitleSources, session, "Harbour.zip", query = { VideoQuery("Harbour", 1, 3) },
+                    open = { zipBytes.toByteArray().inputStream() }, reference = { usedAudio = true; null },
+                ) { session.addChosen(it) }
+            }
+            assertEquals(null, error)
+            assertFalse(usedAudio)
+            assertEquals(study, session.primary.value)
+            assertEquals("This is episode 3.", session.secondary.value!!.cues.single().text)
+            assertEquals("03.en.srt", app.subtitleSources.tracks(session.timingKey).single().name)
+        }
+    }
+
+    @Test
+    fun languageSourceOpensOnTheMissingTranslationAndKeepsTheStudyTrack() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        fixture(srt(4.0..8.0 to "一つ目の行。"), "") {
+            session.setTracks(app.loadSubtitles(session.video))
+            val study = checkNotNull(session.primary.value)
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            val source = SubtitleSource("lang", "Test source", "http://127.0.0.1:${server.address.port}/api/v1", SourceKind.LanguageSearch)
+            val searches = java.util.concurrent.CopyOnWriteArrayList<String>()
+            server.createContext("/api/v1/subtitles") { exchange ->
+                searches += exchange.requestURI.rawQuery
+                val body = """{"status":true,"results":[{"sd_id":42,"name":"Harbour","type":"tv"}],
+                    "subtitles":[{"unpack_files":[{"name":"Harbour-EN.srt","url":"/file","language":"EN","episode":2},
+                    {"name":"Harbour-JA.srt","url":"/ja","language":"JA","episode":2}]},
+                    {"name":"Harbour.S01.zip","url":"/pack","full_season":true}]}""".toByteArray()
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+            server.createContext("/file") { exchange ->
+                val body = srt(4.0..8.0 to "This is the first line.").toByteArray()
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+            server.createContext("/pack") { exchange ->
+                val archive = ByteArrayOutputStream()
+                ZipOutputStream(archive).use { zip ->
+                    for (name in listOf("01.en.srt", "02.en.srt", "02.ja.srt", "Alternate.S01E02.en.srt", "03.en.srt")) {
+                        zip.putNextEntry(ZipEntry("Season 1/$name"))
+                        zip.write(srt(4.0..8.0 to "This is the pack entry $name.").toByteArray())
+                        zip.closeEntry()
+                    }
+                }
+                exchange.sendResponseHeaders(200, archive.size().toLong())
+                exchange.responseBody.use { it.write(archive.toByteArray()) }
+            }
+            server.start()
+            try {
+                runDesktopComposeUiTest(width = 1440, height = 860) {
+                    val open = mutableStateOf(true)
+                    setContent {
+                        val scope = rememberCoroutineScope()
+                        DesktopTheme(AppTheme.Jade) {
+                            if (open.value) UseSubtitleSourceDialog(
+                                app.subtitleSources, VideoQuery("Harbour", 1, 2), session, DesktopSignInViews,
+                                selectionScope = scope, reference = { null }, studyLanguage = "ja", translationLanguage = "en",
+                                onTrack = session::addChosen, onDismiss = { open.value = false },
+                            )
+                        }
+                    }
+                    onNodeWithText("+ Add source").performClick()
+                    onNodeWithText("SubDL API").performClick()
+                    val inputs = onAllNodes(hasSetTextAction())
+                    inputs[0].performTextReplacement(source.address)
+                    inputs[2].performTextReplacement("test-token")
+                    inputs[3].performTextReplacement(source.name)
+                    inputs[4].performTextReplacement(" English, anime, english, ")
+                    onNodeWithText("Add").performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows("Harbour-EN.srt") }
+                    assertEquals(listOf("English", "anime"), app.settings.subtitleSources.single().tags)
+                    assertFalse(shows("Browse the whole season"))
+                    assertTrue(shows("Season ZIP"))
+                    assertFalse(shows("Harbour-JA.srt"))
+                    assertTrue("languages=EN" in searches.last())
+                    onNodeWithText("Study · Japanese").performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows("Harbour-JA.srt") && !shows("Harbour-EN.srt") }
+                    assertTrue("languages=JA" in searches.last())
+                    val filter = onNodeWithText("Filter by language")
+                    filter.assertIsOn()
+                    filter.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Switch))
+                    shot("language-filter-on")
+                    filter.performMouseInput {
+                        moveTo(center)
+                        press()
+                    }
+                    shot("language-filter-pressed")
+                    filter.performMouseInput { release() }
+                    waitUntil(timeoutMillis = 5_000) { shows("Harbour-JA.srt") && shows("Harbour-EN.srt") }
+                    filter.assertIsOff()
+                    shot("language-filter-off")
+                    onNodeWithText("Translation · English").performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows("Harbour-EN.srt") && shows("Harbour-JA.srt") }
+                    onNodeWithText("Harbour-EN.srt").performClick()
+                    waitUntil(timeoutMillis = 5_000) { session.secondary.value != null }
+                    assertEquals(study, session.primary.value)
+                    assertEquals("This is the first line.", session.secondary.value!!.cues.single().text)
+                    assertEquals(4, searches.size) // Token check, English, Japanese, then one unfiltered search.
+                    assertFalse("languages=" in searches.last())
+                    assertEquals("en", app.subtitleSources.tracks(session.timingKey).single().language)
+                    waitUntil(timeoutMillis = 5_000) { shows("No clear timing match") }
+                    onNodeWithText("Harbour.S01.zip").performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows("Choose a subtitle from the ZIP") }
+                    assertFalse(shows("01.en.srt"))
+                    assertTrue(shows("02.ja.srt"))
+                    assertFalse(shows("03.en.srt"))
+                    onNodeWithText("Cancel").performClick()
+                    waitUntil(timeoutMillis = 5_000) { !shows("Choose a subtitle from the ZIP") }
+                    assertEquals(1, app.subtitleSources.tracks(session.timingKey).size)
+                    onNodeWithText("Harbour.S01.zip").performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows("Alternate.S01E02.en.srt") }
+                    onNodeWithText("02.en.srt").performClick()
+                    waitUntil(timeoutMillis = 5_000) { session.secondary.value?.name == "02.en.srt" }
+                    assertEquals(study, session.primary.value)
+                    assertEquals("This is the pack entry 02.en.srt.", session.secondary.value!!.cues.single().text)
+                    assertEquals(2, app.subtitleSources.tracks(session.timingKey).size)
+                    waitUntil(timeoutMillis = 5_000) { shows("No clear timing match") }
+                    assertFalse(shows("Change source"))
+                    val second = source.copy(id = "second", name = "Alternative source")
+                    app.subtitleSources.add(SourceClient(second, "test-token", "Mizune/test"), "test-token")
+                    app.settings.lastSubtitleSourceId = null
+                    assertEquals(app.settings.subtitleSources.first(), app.subtitleSources.pickerSource())
+                    val searchBounds = onNodeWithContentDescription("Search").fetchSemanticsNode().boundsInRoot
+                    for (control in listOf("Subtitle source", "Show title")) {
+                        val bounds = onNodeWithContentDescription(control).fetchSemanticsNode().boundsInRoot
+                        assertEquals(searchBounds.top, bounds.top)
+                        assertEquals(searchBounds.bottom, bounds.bottom)
+                    }
+                    val previewBounds = onNodeWithContentDescription("Subtitle timing preview").fetchSemanticsNode().boundsInRoot
+                    shot("subtitle-source-closed")
+                    mainClock.autoAdvance = false
+                    onNodeWithContentDescription("Subtitle source").performClick()
+                    mainClock.advanceTimeBy(64)
+                    shot("subtitle-source-opening")
+                    mainClock.autoAdvance = true
+                    waitUntil(timeoutMillis = 5_000) { shows("English · anime") }
+                    assertTrue(shows("+ Add a source…"))
+                    assertEquals(searchBounds, onNodeWithContentDescription("Search").fetchSemanticsNode().boundsInRoot)
+                    assertEquals(previewBounds, onNodeWithContentDescription("Subtitle timing preview").fetchSemanticsNode().boundsInRoot)
+                    shot("subtitle-source-list")
+                    onNodeWithText("Alternative source").performClick()
+                    waitUntil(timeoutMillis = 5_000) { searches.size == 5 && shows("Harbour-EN.srt") }
+                    assertTrue("film_name=Harbour" in searches.last() && "languages=" !in searches.last())
+                    assertEquals(second.id, app.settings.lastSubtitleSourceId)
+                    assertEquals(second, app.subtitleSources.pickerSource())
+                    waitUntil(timeoutMillis = 5_000) { !shows("+ Add a source…") && shows("Alternative source") }
+                    assertEquals(searchBounds, onNodeWithContentDescription("Search").fetchSemanticsNode().boundsInRoot)
+                    onNodeWithContentDescription("Show title").performTextReplacement("Other title")
+                    onNodeWithContentDescription("Search").performClick()
+                    waitUntil(timeoutMillis = 5_000) { "film_name=Other+title" in searches.last() }
+                    val title = onNodeWithContentDescription("Show title")
+                    title.performClick()
+                    title.performTextReplacement("Harbour")
+                    title.performKeyInput { pressKey(Key.Enter) }
+                    waitUntil(timeoutMillis = 5_000) { "film_name=Harbour" in searches.last() }
+                    onNodeWithText("Done").performClick()
+                    waitUntil(timeoutMillis = 5_000) { !shows("Find subtitles") }
+                    val previous = searches.size
+                    runOnIdle { open.value = true }
+                    waitUntil(timeoutMillis = 5_000) { shows("Alternative source") && searches.size > previous }
+                    onNodeWithContentDescription("Subtitle source").performClick()
+                    onNodeWithText("+ Add a source…").performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows("Tags (optional, comma-separated)") }
+                }
+            } finally {
+                server.stop(0)
+            }
+        }
+    }
+
+    @Test
+    fun sourcePickerKeepsTimingPreviewAndFooterInPlaceDuringLineUp() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        val japanese = srt(4.0..8.0 to "一つ目の行。")
+        val random = Random(4)
+        val reference = List(50) { i ->
+            val start = 4.0 + i * 3.0 + random.nextDouble()
+            Cue(start, start + random.nextDouble(0.6, 1.8), "一つ目の行。")
+        }
+        val late = srt(*reference.map { it.start + 3.0..it.end + 3.0 to it.text }.toTypedArray())
+        val later = srt(*reference.map { it.start + 6.0..it.end + 6.0 to it.text }.toTypedArray())
+        val translation = srt(*reference.map { it.start + 2.0..it.end + 2.0 to "English translation." }.toTypedArray())
+        fixture(japanese, srt(4.0..8.0 to "The first line.")) {
+            val fileName = "download.ja.srt"
+            val otherFile = "alternate.ja.srt"
+            val translationFile = "translation.en.srt"
+            val mislabeledFile = "mislabeled.en.srt"
+            val unlabeledFile = "unlabeled.srt"
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            val address = "http://127.0.0.1:${server.address.port}"
+            server.createContext("/") { exchange ->
+                val body = when (exchange.requestURI.path) {
+                    "/api/entries/search" -> """[{"id":1,"name":"Test Film","flags":{"movie":true}}]"""
+                    "/api/entries/1/files" -> """[{"name":"$fileName","url":"$address/download","size":100},{"name":"$otherFile","url":"$address/alternate","size":200},{"name":"$translationFile","url":"$address/translation","size":300},{"name":"$mislabeledFile","url":"$address/mislabeled","size":400},{"name":"$unlabeledFile","url":"$address/unlabeled","size":500}]"""
+                    "/download" -> late
+                    "/alternate" -> later
+                    "/translation" -> translation
+                    "/mislabeled" -> late
+                    "/unlabeled" -> late
+                    else -> ""
+                }.toByteArray()
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+            server.start()
+            val source = SubtitleSource("test", "Test source", address)
+            app.subtitleSources.add(SourceClient(source, "test-token", "Mizune/test"), "test-token")
+            val releaseLineUp = CountDownLatch(1)
+            try {
+                runDesktopComposeUiTest(width = 1440, height = 860) {
+                    setContent {
+                        val scope = rememberCoroutineScope()
+                        DesktopTheme(AppTheme.Jade) {
+                            UseSubtitleSourceDialog(
+                                app.subtitleSources, VideoQuery("Test Film", movie = true), session, DesktopSignInViews,
+                                selectionScope = scope,
+                                reference = {
+                                    releaseLineUp.await(10, TimeUnit.SECONDS)
+                                    SyncReference.Timing(SubtitleSync.timing(reference))
+                                },
+                                studyLanguage = "ja",
+                                translationLanguage = "en",
+                                onTrack = session::addChosen,
+                                onDismiss = {},
+                            )
+                        }
+                    }
+                    waitUntil(timeoutMillis = 5_000) { shows(fileName) }
+                    fun titleBounds() = onNodeWithText("Find subtitles").fetchSemanticsNode().boundsInRoot
+                    fun previewBounds() = onNodeWithContentDescription("Subtitle timing preview").fetchSemanticsNode().boundsInRoot
+                    fun doneBounds() = onNodeWithText("Done").fetchSemanticsNode().boundsInRoot
+                    fun buttonBounds(label: String) = onNodeWithText(label).fetchSemanticsNode().boundsInRoot
+                    val done = doneBounds()
+                    val title = titleBounds()
+                    fun assertTrackStatus(label: String, status: String) {
+                        onNodeWithText(label).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, status))
+                    }
+                    assertTrackStatus("Study · Japanese", "Track needed")
+                    assertTrackStatus("Translation · English", "Track needed")
+                    assertFalse(shows("Subtitle timing"))
+                    shot("source-picker-results")
+                    onNodeWithText(fileName).performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows("Stop") }
+                    val preview = previewBounds()
+                    val action = buttonBounds("Stop")
+                    assertEquals(title, titleBounds())
+                    assertEquals(preview, previewBounds())
+                    assertEquals(done, doneBounds())
+                    releaseLineUp.countDown()
+                    waitUntil(timeoutMillis = 15_000) { shows("Lined up · 3.0 s earlier") }
+                    assertEquals(reference.first().start, session.primary.value!!.cues.first().start, 0.05)
+                    assertTrue(shows("Find subtitles"))
+                    assertEquals(title, titleBounds())
+                    assertEquals(null, app.subtitleSources.announcement(session.timingKey))
+                    assertEquals(preview, previewBounds())
+                    assertEquals(done, doneBounds())
+                    assertEquals(action, buttonBounds("Undo"))
+                    assertTrackStatus("Study · Japanese", "Track added")
+                    assertTrackStatus("Translation · English", "Track needed")
+                    shot("source-picker-timing-preview")
+                    onNodeWithContentDescription("Shift subtitles earlier").performClick()
+                    assertEquals(-0.1, session.offset.value, 0.0)
+                    onNodeWithText("Undo").performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows("Original timing") }
+                    assertEquals(reference.first().start + 3.0, session.primary.value!!.cues.first().start, 0.05)
+                    assertEquals(preview, previewBounds())
+                    assertEquals(done, doneBounds())
+                    assertEquals(action, buttonBounds("Line up"))
+
+                    onNodeWithText(otherFile).performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows("Lined up · 6.0 s earlier") }
+                    assertEquals(otherFile, session.primary.value!!.name)
+                    assertEquals(reference.first().start, session.primary.value!!.cues.first().start, 0.05)
+                    assertEquals(0.0, session.offset.value, 0.0)
+                    assertEquals(preview, previewBounds())
+                    assertEquals(done, doneBounds())
+                    assertFalse(shows(translationFile))
+                    onNodeWithText("Translation · English").performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows(translationFile) && !shows(otherFile) }
+                    assertFalse(shows(unlabeledFile))
+                    onNodeWithText("Filter by language").performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows(otherFile) && shows(unlabeledFile) }
+                    onNodeWithText(mislabeledFile).performClick()
+                    waitUntil(timeoutMillis = 5_000) { session.secondary.value != null && shows("Lined up · 3.0 s earlier") }
+                    assertTrue(shows(mislabeledFile))
+                    assertTrackStatus("Translation · English", "Track added")
+                    onNodeWithText(translationFile).performClick()
+                    waitUntil(timeoutMillis = 5_000) { shows("Lined up · 2.0 s earlier") }
+                    assertEquals(otherFile, session.primary.value!!.name)
+                    assertEquals(translationFile, session.secondary.value!!.name)
+                    val timing = app.subtitleSources.timings.get(session.timingKey, translationFile)
+                    assertEquals(otherFile, (timing as TrackTimings.Timing.Moved).result.against)
+                    assertEquals(reference.first().start, session.secondary.value!!.cues.first().start, 0.05)
+                    assertTrackStatus("Study · Japanese", "Track added")
+                    assertTrackStatus("Translation · English", "Track added")
+                    assertEquals(preview, previewBounds())
+                    assertEquals(done, doneBounds())
+                }
+            } finally {
+                releaseLineUp.countDown()
+                server.stop(0)
             }
         }
     }

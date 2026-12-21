@@ -19,12 +19,17 @@ import app.mizune.servers.ServerSubtitles
 import app.mizune.servers.StreamProxy
 import app.mizune.servers.startPosition
 import app.mizune.stats.UsageStats
+import app.mizune.player.VideoSpeech
+import app.mizune.subs.ChosenSubtitles
+import app.mizune.subs.sync.SpeechCache
+import app.mizune.subs.sync.TrackTimings
 import app.mizune.subs.SubtitleLoader
 import app.mizune.ui.AnkiCards
 import app.mizune.ui.BackgroundScoring
 import app.mizune.ui.Appearance
 import app.mizune.ui.MediaServers
 import app.mizune.ui.ServerLibrary
+import app.mizune.ui.SubtitleSources
 import app.mizune.ui.ThumbnailStore
 import app.mizune.update.AppUpdater
 import java.util.concurrent.Executors
@@ -54,6 +59,32 @@ class App : Application() {
         private set
     lateinit var serverSubtitles: ServerSubtitles
         private set
+
+    /** The subtitle sources added in Settings, and the subtitle files chosen for each video. */
+    lateinit var subtitleSources: SubtitleSources
+        private set
+
+    private val speechCache by lazy { SpeechCache(java.io.File(cacheDir, "speech")) }
+
+    /**
+     * Where speech is in [video]'s sound, 100 times a second, from [source] for a media server's:
+     * listened to once (which takes a while) and kept. Blocks; null when its sound can't be decoded.
+     */
+    fun videoSpeech(video: PlayerVideo, source: String?): FloatArray? {
+        val uri = when (video) {
+            is PlayerVideo.Local -> video.file.uri
+            is PlayerVideo.Server -> source?.let(Uri::parse) ?: return null
+        }
+        return speechCache.get(speechIdentity(video)) { VideoSpeech.listen(this, uri, prefs.targetLanguage) }
+    }
+
+    /** [video]'s speech if its sound has been listened to already, or null; reads the disk. */
+    fun cachedSpeech(video: PlayerVideo): FloatArray? = speechCache.cached(speechIdentity(video))
+
+    private fun speechIdentity(video: PlayerVideo) = when (video) {
+        is PlayerVideo.Local -> "${video.file.uri}|${video.file.length}|${video.file.lastModified}"
+        is PlayerVideo.Server -> video.key
+    }
     /** Counts known words through the whole library while it's open. */
     internal val backgroundScoring by lazy { BackgroundScoring(this) }
     /** The server page the library has open, if one. */
@@ -139,6 +170,10 @@ class App : Application() {
         )
         serverLibrary = ServerLibrary(servers, java.io.File(cacheDir, "servers"), ::logError)
         serverSubtitles = subtitleLoader.serverSubtitles(prefs, ::logError)
+        subtitleSources = SubtitleSources(
+            prefs, keystoreSecrets(this), ChosenSubtitles(java.io.File(filesDir, "chosen-subtitles")), TrackTimings(java.io.File(filesDir, "track-timings")),
+            "Mizune/${BuildConfig.VERSION_NAME} (Android)", { listOfNotNull(prefs.targetLanguage, prefs.peekLanguage) }, ::logError,
+        )
         sendUsageStats()
         Thread {
             dictionaryDatabase.deleteIncomplete()

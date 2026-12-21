@@ -128,6 +128,50 @@ Other note types are matched by their field names.
   track is left out. A subtitle file next to the video takes priority over embedded tracks in
   its language, and the embedded tracks in other languages still load, so English inside the
   video can sit under Japanese from a file. The tracks are cached per file.
+- A subtitle file can be chosen for a video whatever its name, from Add subtitles in the
+  player's menu (the options on Android). It's copied into Mizune's data folder, kept per video,
+  and read before the video's own tracks every time it opens, from a media server too. Choosing
+  one studies it, or peeks at it when it's in the peek language.
+- From **Add subtitles** in the player, select **Use a source**. Use the dropdown beside the title
+  to switch sources or add one. The picker searches the last source you selected, or the first
+  saved source if you haven't picked one yet. Optional comma-separated tags help identify sources.
+  Edit them in Settings.
+  Tags stay on the device and never restrict searches. **Shows and files**
+  searches by title (`/api/entries/search?query=…`) and lists files (`/api/entries/{id}/files`)
+  using an `Authorization` header. **SubDL API** uses the title, type, season and
+  episode when known, plus the selected language when filtering is on. Both modes have an optional
+  download address for sites that serve files separately. The video stays on the device.
+  For [SubDL](https://subdl.com/api-doc), enter `api.subdl.com` and your API key. Mizune fills
+  in the API and download addresses. The key goes to the v1 search endpoint and, in an
+  `x-api-key` header, to `https://dl.subdl.com/subtitle/…` for downloads. A custom download
+  host gets no key. Keys are stored like media server tokens, separately from the source list.
+- If the study track is missing, Mizune tries the configured sources once per video. It uses
+  the folder or media server title and tries files for the episode whose timing fits the video.
+  In the player you can search for another title and choose a file for either track. When the
+  study track is present and the translation is missing, the picker opens on Translation.
+  For English subtitles, set English as the peek language and choose **Translation · English**.
+  **Filter by language** starts on and follows the selected tab. Turn it off to search all
+  languages and see unlabeled files, with the preferred language first. Mizune remembers the selected show for the next episode.
+- For a season pack, Mizune uses the source’s episode information or checks the filenames
+  inside the ZIP. If an episode search returns nothing, it tries the whole season automatically.
+  Results identify season packs and episode numbers when known. **Choose a file** accepts local ZIPs.
+  When several files match, or the episode is unclear, the picker lets you choose. Only the
+  selected subtitle is saved with the current video.
+- To adjust a translation, open **Timing** and select **Sync to study**. Mizune compares the
+  translation’s original timestamps with the study track as it currently plays, including any
+  timing corrections. It compares cue starts and ends to handle merged or split lines and
+  changes in delay across breaks. It leaves the study track and shared offset alone. A new translation
+  uses the same method automatically when the study track is available. No audio is needed.
+- For other newly chosen files, Mizune uses the timing of a track that came with the video,
+  preferring a full dialogue track. Without one, it detects speech in the video’s audio and
+  caches the result. To line up the study track with the audio directly, use **Line up**.
+  A hidden mpv decodes the audio on desktop and Android’s own decoder does it on the phone.
+- `SubtitleSync` compares the two timelines at 100 samples per second. It uses FFT
+  cross-correlation to try shifts of up to ten minutes and common frame rate changes, then
+  checks for sections that need a different shift. An unclear match leaves the file as it
+  came. `TrackTimings` saves the correction separately for each video and track so **Undo**
+  restores the original timestamps. The timing preview shows the original cues as dashed
+  lines and the adjusted cues as solid lines. Drag the strip to nudge the shared offset.
 - Subtitle files don't have to be UTF-8. A byte-order mark, UTF-16 or an old code page (Arabic
   windows-1256, Shift_JIS, GBK, Big5, windows-1251 and others) is recognised. The file's language
   tag and the languages in settings narrow the guess, and the reading that gives that script's

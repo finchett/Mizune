@@ -164,6 +164,7 @@ import app.mizune.player.ServerPreviewSource
 import app.mizune.servers.Opening
 import app.mizune.servers.SubtitleProblem
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import app.mizune.dictionary.BundledDictionaries
 import app.mizune.dictionary.LookupResult
 import app.mizune.dictionary.TermEntry
@@ -351,7 +352,7 @@ fun PlayerScreen(
     // a media server's video has to be asked for first
     val stream = remember(video) { (video as? PlayerVideo.Server)?.let { app.serverStream(it.copy, it.fromStart) } }
     val session = remember(video) {
-        PlayerSession(context.applicationContext, app.prefs, video.key, video.name.ifEmpty { "video" }, stream)
+        PlayerSession(context.applicationContext, app.prefs, video.key, video.name.ifEmpty { "video" }, stream, app.subtitleSources.timings)
     }
     var opening by remember(video) {
         mutableStateOf<Opening>(if (video is PlayerVideo.Local) Opening.Ready(video.key) else Opening.Waiting)
@@ -473,9 +474,10 @@ fun PlayerScreen(
         val remote = stream?.connection
         val server = (video as? PlayerVideo.Server)?.copy?.account?.name.orEmpty()
         // the languages chosen in settings; a track picked for this video still wins
+        var chosen = emptyList<String>()
         fun useTracks(list: List<SubtitleTrack>) {
             val primary = SubtitleFiles.pickPrimary(list, app.prefs.targetLanguage)
-            session.setTracks(list, primary, SubtitleFiles.pickSecondary(list, primary, app.prefs.peekLanguage))
+            session.setTracks(list, primary, SubtitleFiles.pickSecondary(list, primary, app.prefs.peekLanguage), chosen)
             subtitleStatus = if (primary == null) {
                 problems.firstOrNull()?.message(server)
                     ?: remote?.let { (_, playback) -> app.serverSubtitles.pictureNote(playback, list) }
@@ -485,7 +487,12 @@ fun PlayerScreen(
             }
         }
         val languages = listOfNotNull(app.prefs.targetLanguage, app.prefs.peekLanguage)
-        val text = withContext(Dispatchers.IO) {
+        // the files chosen for it come first, and play even when the video's own can't be read
+        val chosenTracks = withContext(Dispatchers.IO) {
+            runCatching { app.subtitleSources.tracks(video.key) }.onFailure { app.logError("chosen subtitles ${video.key}", it) }.getOrDefault(emptyList())
+        }
+        chosen = chosenTracks.map { it.name }
+        val own = withContext(Dispatchers.IO) {
             runCatching {
                 when {
                     video is PlayerVideo.Local -> app.subtitleLoader.load(video.file, video.siblings, languages)
@@ -494,10 +501,15 @@ fun PlayerScreen(
                 }
             }
         }.getOrElse {
-            subtitleStatus = "Couldn't read subtitles: ${it.message}"
-            subtitlesRead = true
-            return@LaunchedEffect
+            if (chosenTracks.isEmpty()) {
+                subtitleStatus = "Couldn't read subtitles: ${it.message}"
+                subtitlesRead = true
+                return@LaunchedEffect
+            }
+            app.logError("subtitles ${video.key}", it)
+            emptyList()
         }
+        val text = chosenTracks + own
         useTracks(text)
         subtitlesRead = true
 
@@ -513,6 +525,19 @@ fun PlayerScreen(
         }
             .onSuccess { if (it.isNotEmpty() || problems.isNotEmpty()) useTracks(text + it) }
             .onFailure { app.logError("picture subtitles ${video.key}", it) }
+
+        // none in the language studied: the subtitle sources may have some
+        val before = subtitleStatus
+        findChosenSubtitles(app, session, video) { finding ->
+            val none = session.tracks.value.isEmpty()
+            when (finding) {
+                is SubtitleSources.Finding.Looking -> if (none) subtitleStatus = "Looking on ${finding.source.name}…"
+                is SubtitleSources.Finding.LiningUp -> if (none) subtitleStatus = "Lining up subtitles from ${finding.source.name}…"
+                is SubtitleSources.Finding.Found -> subtitleStatus = null
+                is SubtitleSources.Finding.Nothing ->
+                    if (none) subtitleStatus = listOfNotNull((before ?: "No text subtitles found for this video").trimEnd('.'), finding.note).joinToString(". ")
+            }
+        }
     }
     // the picture tracks' readers go with the player (not its view, which rotation recreates)
     DisposableEffect(session) { onDispose { session.release() } }
@@ -742,6 +767,7 @@ fun PlayerScreen(
               } else
                 VideoArea(
                     session = session,
+                    video = video,
                     loading = loading,
                     source = opened.source,
                     startPosition = if (stream != null) stream.startAt else app.prefs.position(session.videoUri),
@@ -972,6 +998,7 @@ private const val LOADING_LIMIT_MS = 4000L
 @Composable
 private fun VideoArea(
     session: PlayerSession,
+    video: PlayerVideo,
     loading: Boolean,
     source: String,
     startPosition: Double,
@@ -1003,6 +1030,7 @@ private fun VideoArea(
     var scrubOffset by remember { mutableStateOf(0.0) }
     var scrubSpeed by remember { mutableStateOf(1.0) }
     var showOptions by remember { mutableStateOf(false) }
+    val timingScope = rememberCoroutineScope()
 
     // a word in the middle for a moment: fill or fit, or stop at end of line on or off; the word
     // stays while it fades
@@ -1419,7 +1447,9 @@ private fun VideoArea(
                 VideoButton({ showOptions = true }, Modifier.align(Alignment.TopEnd)) { SettingsCog(Color.White, diameter = 19.dp) }
             }
         }
-        if (showOptions) PlayerOptions(session, onDismiss = { showOptions = false })
+        val app = LocalContext.current.applicationContext as App
+        LinedUpNote(app, session, Modifier.align(Alignment.TopCenter).padding(top = 52.dp))
+        if (showOptions) PlayerOptions(session, video, timingScope, onDismiss = { showOptions = false })
 
     }
 }
@@ -1854,8 +1884,10 @@ private fun CurrentLine(
 
 /** Per-video options, opened from the cog while paused. */
 @Composable
-private fun PlayerOptions(session: PlayerSession, onDismiss: () -> Unit) {
+private fun PlayerOptions(session: PlayerSession, playerVideo: PlayerVideo, timingScope: CoroutineScope, onDismiss: () -> Unit) {
     val app = LocalContext.current.applicationContext as App
+    val files = subtitleFileChoices(app, session, playerVideo, timingScope)
+    val lineUps = timingChoices(app, session, playerVideo, timingScope)
     val known = rememberComprehensionDeck(app)
     val video = remember(session) { LibraryFile(android.net.Uri.parse(session.videoUri), session.videoName, false) }
     val audioTracks by session.audioTracks.collectAsState()
@@ -1872,35 +1904,42 @@ private fun PlayerOptions(session: PlayerSession, onDismiss: () -> Unit) {
     val configuration = LocalConfiguration.current
     val sideways = configuration.screenWidthDp > configuration.screenHeightDp
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.widthIn(max = if (sideways) 760.dp else 480.dp).fillMaxWidth(if (sideways) 0.9f else 0.92f),
-        ) {
-            PlayerOptionsCard(
-                fill = fill,
-                onFill = session::setFill,
-                audioTracks = audioTracks,
-                audioTrack = audioTrack,
-                onAudio = session::selectAudio,
-                tracks = tracks,
-                primary = primary,
-                secondary = secondary,
-                onPrimary = session::selectPrimary,
-                onSecondary = session::selectSecondary,
-                offset = offset,
-                onOffset = session::setOffset,
-                autoPause = autoPause,
-                onAutoPause = session::setAutoPause,
-                landscapeLock = landscapeLock,
-                onLandscapeLock = session::setLandscapeLock,
-                onDone = onDismiss,
-                warning = { LocalAnkiWarning.current?.let { AnkiBanner(it) } },
-                studyScore = { track ->
-                    rememberEpisodeScore(app, known, video, emptyList(), track)?.percent?.let { "$it% known" }
-                },
-            )
+        // Keep the Android window at a constant size. Only the centred card should
+        // resize as sections open, without a WindowManager relayout on every frame.
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().pointerInput(onDismiss) { detectTapGestures { onDismiss() } })
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.widthIn(max = if (sideways) 760.dp else 480.dp).fillMaxWidth(if (sideways) 0.9f else 0.92f),
+            ) {
+                PlayerOptionsCard(
+                    fill = fill,
+                    onFill = session::setFill,
+                    audioTracks = audioTracks,
+                    audioTrack = audioTrack,
+                    onAudio = session::selectAudio,
+                    tracks = tracks,
+                    primary = primary,
+                    secondary = secondary,
+                    onPrimary = session::selectPrimary,
+                    onSecondary = session::selectSecondary,
+                    offset = offset,
+                    onOffset = session::setOffset,
+                    autoPause = autoPause,
+                    onAutoPause = session::setAutoPause,
+                    landscapeLock = landscapeLock,
+                    onLandscapeLock = session::setLandscapeLock,
+                    onDone = onDismiss,
+                    warning = { LocalAnkiWarning.current?.let { AnkiBanner(it) } },
+                    studyScore = { track ->
+                        rememberEpisodeScore(app, known, video, emptyList(), track)?.percent?.let { "$it% known" }
+                    },
+                    files = files,
+                    lineUps = lineUps,
+                )
+            }
         }
     }
 }

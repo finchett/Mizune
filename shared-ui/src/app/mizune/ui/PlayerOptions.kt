@@ -1,15 +1,7 @@
 package app.mizune.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -34,13 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,15 +42,8 @@ import app.mizune.media.AudioTrack
 import app.mizune.subs.SubtitleTrack
 import app.mizune.subs.detail
 import app.mizune.subs.shortName
-import kotlinx.coroutines.delay
 
-/**
- * The player's options on the phone, in the desktop menu's groups. Each track choice is one field
- * showing what's chosen; a tap opens its choices inside the field, and they stay open until the
- * field is tapped again or another is opened. Choosing never closes anything. An open list
- * scrolls inside its field rather than making the card much taller. Side by side, where the card
- * has no height to spare, an open field is a page of its own, the size of the card.
- */
+/** Video options with a compact overview and a page for each set of choices. */
 @Composable
 fun PlayerOptionsCard(
     fill: Boolean,
@@ -84,12 +66,12 @@ fun PlayerOptionsCard(
     modifier: Modifier = Modifier,
     warning: @Composable (() -> Unit)? = null,
     studyScore: (@Composable (SubtitleTrack) -> String?)? = null,
+    /** Choosing subtitle files for the video, and searching subtitle sources; null to leave it out. */
+    files: SubtitleFileChoices? = null,
+    /** Lining the tracks shown up with the video; null for the nudge alone. */
+    lineUps: TimingChoices? = null,
 ) {
-    // one field open at a time, so the card stays short
     var open by remember { mutableStateOf<String?>(null) }
-    fun toggle(group: String) {
-        open = if (open == group) null else group
-    }
     Column(modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Options", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -103,16 +85,29 @@ fun PlayerOptionsCard(
             val rowHeight = if (wide) 46.dp else 52.dp
 
             val audioChoices = audioTracks.map { track ->
-                Choice(track.name, track.detail, track.id == audioTrack) { onAudio(track) }
+                Choice(track.name, track.detail, track.id == audioTrack) {
+                    onAudio(track)
+                    open = null
+                }
             }
             val studyChoices = tracks.map { track ->
                 val score = if (open == "study" || track === primary) studyScore?.invoke(track) else null
                 val detail = if (score == null) track.detail else "$score · ${track.detail}"
-                Choice(track.shortName, detail, track === primary) { onPrimary(track) }
+                Choice(track.shortName, detail, track === primary) {
+                    onPrimary(track)
+                    open = null
+                }
             }
-            val translationChoices = listOf(Choice("None", null, secondary == null) { onSecondary(null) }) +
+            val noTranslation = Choice("None", null, secondary == null) {
+                onSecondary(null)
+                open = null
+            }
+            val translationChoices = listOf(noTranslation) +
                 tracks.filter { it !== primary }.map { track ->
-                    Choice(track.shortName, track.detail, track === secondary) { onSecondary(track) }
+                    Choice(track.shortName, track.detail, track === secondary) {
+                        onSecondary(track)
+                        open = null
+                    }
                 }
 
             @Composable
@@ -124,35 +119,40 @@ fun PlayerOptionsCard(
             }
 
             @Composable
-            fun audio() {
-                if (audioTracks.isEmpty()) return
-                Label("Audio", gap)
-                ChoiceField(open == "audio" && !wide, { toggle("audio") }, audioChoices)
+            fun section(id: String, title: String, value: String? = null, body: @Composable ColumnScope.() -> Unit) {
+                MenuSection(title, value, open == id, { open = if (open == id) null else id }, body)
             }
 
             @Composable
-            fun subtitles(first: Boolean) {
-                Label("Subtitles to study", if (first) 4.dp else gap)
-                if (tracks.isEmpty()) {
-                    Field {
-                        Text(
-                            "No text subtitle tracks in this video.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                        )
-                    }
-                    return
+            fun subtitleFiles() {
+                files ?: return
+                ActionRow("Choose a file…", null, rowHeight, onClick = files.onChoose)
+                ActionRow("Use a source…", null, rowHeight, onClick = files.onUseSource)
+                files.problem?.let { MenuNote(it) }
+                if (files.chosen.isNotEmpty()) Label("Added files", gap)
+                files.chosen.forEach { name ->
+                    ActionRow(name, "Remove", rowHeight) { files.onRemove(name) }
                 }
-                ChoiceField(open == "study" && !wide, { toggle("study") }, studyChoices)
-                Label("Translation", gap, note = "Hold to peek")
-                ChoiceField(open == "translation" && !wide, { toggle("translation") }, translationChoices)
             }
 
             @Composable
             fun timing() {
-                Label("Timing", gap)
-                TimingField(offset, onOffset)
+                if (lineUps == null) return TimingField(offset, onOffset)
+                Field {
+                    lineUps.rows.forEachIndexed { i, row ->
+                        if (i > 0) HorizontalDivider(Modifier.padding(start = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        val tone = when (row.tone) {
+                            TimingRow.Tone.Done -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        TimingActionRow(row, tone, lineUps.onAction)
+                        if (i == 0) {
+                            lineUps.strip?.let { Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) { it() } }
+                            MenuNote("Fine-tune")
+                            TimingSteps(offset, onOffset)
+                        }
+                    }
+                }
             }
 
             @Composable
@@ -165,84 +165,116 @@ fun PlayerOptionsCard(
                 }
             }
 
-            if (wide) {
-                // the page takes the options' place at their height, so the card doesn't move
-                var height by remember { mutableStateOf(0) }
-                Crossfade(open) { shown ->
-                    val page = when (shown) {
-                        "audio" -> "Audio" to audioChoices
-                        "study" -> "Subtitles to study" to studyChoices
-                        "translation" -> "Translation" to translationChoices
-                        else -> null
-                    }
-                    if (page != null) {
-                        ChoicePage(page.first, page.second, { open = null }, with(LocalDensity.current) { height.toDp() })
-                    } else {
-                        Row(Modifier.onSizeChanged { height = it.height }.verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            @Composable
+            fun subtitles() {
+                Label("Subtitles", 4.dp)
+                if (tracks.isNotEmpty()) {
+                    section("study", "Study", primary?.let(::timingTitle) ?: "None") { Choices(studyChoices, wide) }
+                    section("translation", "Translation", secondary?.let(::timingTitle) ?: "None") { Choices(translationChoices, wide) }
+                }
+                if (tracks.isNotEmpty() || offset != 0.0) {
+                    section("timing", "Timing", lineUps?.summary) { timing() }
+                }
+                if (files != null) section("files", "Add subtitles…") { subtitleFiles() }
+            }
+
+            @Composable
+            fun playback() {
+                picture(first = true)
+                if (audioChoices.isNotEmpty()) {
+                    section("audio", "Audio", audioChoices.firstOrNull { it.selected }?.title) { Choices(audioChoices, wide) }
+                }
+            }
+
+            CompositionLocalProvider(LocalMenuRowHeight provides rowHeight) {
+                // Each section animates its own height. A second animation here would chase
+                // that changing height and keep resizing the scroll viewport after the tap.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (wide) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            Column(Modifier.weight(1f)) { subtitles() }
                             Column(Modifier.weight(1f)) {
-                                picture(first = true)
-                                audio()
-                                timing()
-                            }
-                            Column(Modifier.weight(1f)) {
-                                subtitles(first = true)
+                                playback()
                                 watching()
                             }
                         }
+                    } else {
+                        playback()
+                        HorizontalDivider(Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
+                        subtitles()
+                        watching()
                     }
-                }
-            } else {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    picture(first = true)
-                    audio()
-                    subtitles(first = false)
-                    timing()
-                    watching()
                 }
             }
         }
     }
 }
 
-/** How wide the card is before its groups go side by side, in two columns. */
+/** How wide the choices can be shown in two columns. */
 private val TWO_COLUMNS = 600.dp
 
-/** The most an open list takes in one column: its choice and about four more, then it scrolls. */
-private val LIST_HEIGHT = 300.dp
-
-/** The choices of [title] in two columns, [height] tall, scrolling when there are more. */
 @Composable
-private fun ChoicePage(title: String, choices: List<Choice>, onBack: () -> Unit, height: Dp) {
+private fun Choices(choices: List<Choice>, wide: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.height(height)) {
-        Row(
-            Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onBack).padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("‹", style = MaterialTheme.typography.titleLarge, color = scheme.primary, modifier = Modifier.padding(end = 8.dp))
-            SectionLabel(title)
-        }
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            choices.chunked(2).forEach { pair ->
-                // the two in a row are as tall as each other
-                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { choice ->
-                        Row(
-                            Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
-                                .background(if (choice.selected) scheme.primary.copy(alpha = 0.12f) else scheme.onSurface.copy(alpha = 0.06f))
-                                .clickable(onClick = choice.onClick).padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TwoLines(choice.title, choice.detail, if (choice.selected) scheme.primary else scheme.onSurface, Modifier.weight(1f))
-                            Box(Modifier.width(20.dp), contentAlignment = Alignment.CenterEnd) {
-                                if (choice.selected) Text("✓", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-                            }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.chunked(if (wide) 2 else 1).forEach { pair ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { choice ->
+                    Row(
+                        Modifier.weight(1f).fillMaxHeight().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (choice.selected) scheme.primary.copy(alpha = 0.12f) else scheme.onSurface.copy(alpha = 0.06f))
+                            .clickable(onClick = choice.onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TwoLines(choice.title, choice.detail, if (choice.selected) scheme.primary else scheme.onSurface, Modifier.weight(1f))
+                        Box(Modifier.width(20.dp), contentAlignment = Alignment.CenterEnd) {
+                            if (choice.selected) Text("✓", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
                         }
                     }
-                    if (pair.size == 1) Box(Modifier.weight(1f))
                 }
+                if (wide && pair.size == 1) Box(Modifier.weight(1f))
             }
         }
+    }
+}
+
+/**
+ * The tracks shown, as the Timing field shows them ([rows], the study track first), with what
+ * their actions do, with a [strip] of the lead track's cues.
+ */
+class TimingChoices(
+    val rows: List<TimingRow>,
+    val onAction: (TimingRow) -> Unit,
+    val summary: String?,
+    val strip: (@Composable () -> Unit)? = null,
+)
+
+/**
+ * The subtitle files [chosen] for a video, by name, and the action to pick a source;
+ * [problem] says what went wrong with the last file chosen.
+ */
+class SubtitleFileChoices(
+    val chosen: List<String>,
+    val problem: String?,
+    val onChoose: () -> Unit,
+    val onUseSource: () -> Unit,
+    val onRemove: (String) -> Unit,
+)
+
+/** A row that does something: its [title], and an [action] at its end in the accent, or the title in it when there's none. */
+@Composable
+private fun ActionRow(title: String, action: String?, height: Dp, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = height).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title, style = MaterialTheme.typography.bodyLarge,
+            color = if (action == null) scheme.primary else scheme.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        action?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = scheme.primary, modifier = Modifier.padding(start = 12.dp)) }
     }
 }
 
@@ -258,52 +290,6 @@ private fun Field(modifier: Modifier = Modifier, content: @Composable ColumnScop
     modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
     content = content,
 )
-
-/** The chosen one of [choices] (its name and what tells it apart), and when [open], all of them below it. */
-@Composable
-private fun ChoiceField(open: Boolean, onToggle: () -> Unit, choices: List<Choice>) {
-    val scheme = MaterialTheme.colorScheme
-    val chosen = choices.firstOrNull { it.selected }
-    // when the card scrolls, an opened list is scrolled into sight once it has opened
-    val sight = remember { BringIntoViewRequester() }
-    LaunchedEffect(open) {
-        if (open) {
-            delay(350)
-            sight.bringIntoView()
-        }
-    }
-    Field(Modifier.heightIn(max = LIST_HEIGHT).bringIntoViewRequester(sight)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TwoLines(chosen?.title ?: "None", chosen?.detail, scheme.onSurface, Modifier.weight(1f))
-            Text(if (open) "▴" else "▾", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
-        }
-        AnimatedVisibility(
-            open,
-            Modifier.weight(1f, fill = false),
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                HorizontalDivider(color = scheme.outlineVariant)
-                choices.forEach { choice ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = choice.onClick)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TwoLines(choice.title, choice.detail, if (choice.selected) scheme.primary else scheme.onSurface, Modifier.weight(1f))
-                        Box(Modifier.width(20.dp), contentAlignment = Alignment.CenterEnd) {
-                            if (choice.selected) Text("✓", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /** A name over what tells it apart; the name may take two lines, so it's rarely cut short. */
 @Composable
@@ -324,9 +310,13 @@ private fun TwoLines(title: String, detail: String?, color: Color, modifier: Mod
 
 /** The subtitles' shift: steps either side of where it stands, which a tap puts back in sync. */
 @Composable
-private fun TimingField(offset: Double, onOffset: (Double) -> Unit) {
+private fun TimingField(offset: Double, onOffset: (Double) -> Unit) = Field { TimingSteps(offset, onOffset) }
+
+/** −1 −0.1, where it stands, +0.1 +1. */
+@Composable
+private fun TimingSteps(offset: Double, onOffset: (Double) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Field {
+    run {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             @Composable
             fun step(label: String, delta: Double) = Text(

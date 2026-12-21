@@ -78,7 +78,7 @@ private val KindGap = 2.dp
 @Composable
 fun ServerSignInDialog(servers: MediaServers) = ServerSignInFlow(servers, DesktopSignInViews)
 
-private object DesktopSignInViews : SignInViews {
+internal object DesktopSignInViews : SignInViews {
     override val saveProblem = "Mizune couldn't save the sign-in on this computer."
     override val continueInBrowser =
         "Sign in on the Plex page that opened in your browser. This window carries on once you have."

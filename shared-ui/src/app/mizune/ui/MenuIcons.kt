@@ -26,6 +26,13 @@ private fun DrawScope.outline() = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.
 @Composable
 private fun MenuIcon(draw: DrawScope.(Stroke) -> Unit) = Canvas(Modifier.size(16.dp)) { draw(outline()) }
 
+@Composable
+fun SearchIcon(color: Color) = MenuIcon { stroke ->
+    val w = size.width
+    drawCircle(color, w * 0.31f, Offset(w * 0.42f, w * 0.42f), style = stroke)
+    drawLine(color, Offset(w * 0.64f, w * 0.64f), Offset(w * 0.91f, w * 0.91f), stroke.width, StrokeCap.Round)
+}
+
 /** Back to the start: a bar, and a triangle pointing at it. */
 @Composable
 fun StartIcon(color: Color) = MenuIcon { stroke ->

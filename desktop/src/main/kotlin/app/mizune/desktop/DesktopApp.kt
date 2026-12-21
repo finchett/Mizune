@@ -22,6 +22,7 @@ import app.mizune.servers.ServerSubtitles
 import app.mizune.servers.StreamProxy
 import app.mizune.servers.SubtitleProblem
 import app.mizune.stats.UsageStats
+import app.mizune.subs.ChosenSubtitles
 import app.mizune.subs.EmbeddedSubtitleCache
 import app.mizune.subs.ImageSubtitleTrack
 import app.mizune.subs.ImageSubtitles
@@ -30,9 +31,12 @@ import app.mizune.subs.SubtitleEncoding
 import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.SubtitleTrack
 import app.mizune.subs.extractEmbedded
+import app.mizune.subs.sync.SpeechCache
+import app.mizune.subs.sync.TrackTimings
 import app.mizune.ui.AnkiCards
 import app.mizune.ui.MediaServers
 import app.mizune.ui.ServerLibrary
+import app.mizune.ui.SubtitleSources
 import app.mizune.ui.mediaServer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -85,6 +89,31 @@ class DesktopApp(
         settings, serverSecrets, APP_VERSION, ::computerName, ::openInBrowser,
         logError = ::logError, connect = connectServer,
     )
+    private val speechCache = SpeechCache(File(cacheDir, "speech"))
+
+    /**
+     * Where speech is in [video]'s sound, played from [source], 100 times a second: listened to
+     * once (which takes a few seconds) and kept. Blocks; null when its sound can't be read.
+     */
+    internal fun videoSpeech(video: Video, source: String): FloatArray? {
+        return speechCache.get(speechIdentity(video)) {
+            VideoSpeech.listen(source, SubtitleFiles.mpvLanguages(settings.targetLanguage), File(cacheDir, "speech-scratch"))
+        }
+    }
+
+    /** [video]'s speech if its sound has been listened to already, or null; reads the disk. */
+    internal fun cachedSpeech(video: Video): FloatArray? = speechCache.cached(speechIdentity(video))
+
+    private fun speechIdentity(video: Video) = when (video) {
+        is LocalVideo -> identity(video.file)
+        is ServerVideo -> video.key
+    }
+
+    /** The subtitle sources added in Settings, and the subtitle files chosen for each video. */
+    val subtitleSources = SubtitleSources(
+        settings, serverSecrets, ChosenSubtitles(File(dataDir, "chosen-subtitles")), TrackTimings(File(dataDir, "track-timings")), "Mizune/$APP_VERSION",
+        { listOfNotNull(settings.targetLanguage, settings.peekLanguage) }, ::logError,
+    )
     internal val serverLibrary = ServerLibrary(servers, File(cacheDir, "servers"), ::logError)
     private val proxy = lazy { StreamProxy() }
     /** Where the player and the card cutter read a media server's videos from. */
@@ -121,7 +150,7 @@ class DesktopApp(
 
     /** A session on [player] for [video], which for a media server's video also asks the server for it. */
     fun session(player: MpvPlayer, video: Video) =
-        PlayerSession(settings, player, video, (video as? ServerVideo)?.let { serverStream(this, it) })
+        PlayerSession(settings, player, video, (video as? ServerVideo)?.let { serverStream(this, it) }, subtitleSources.timings)
 
     /** Sends something to a media server in the background. A failure is logged, never shown. */
     internal fun tellServer(what: String, work: () -> Unit) {
@@ -243,11 +272,21 @@ class DesktopApp(
     fun loadSubtitles(item: Video, playback: Playback? = null): List<SubtitleTrack> = loadSubtitles(item, playback) {}
 
     /** As [loadSubtitles], telling [problem] why any of a server video's tracks are missing. */
-    internal fun loadSubtitles(item: Video, playback: Playback?, problem: (SubtitleProblem) -> Unit): List<SubtitleTrack> =
-        when (item) {
-            is LocalVideo -> loadSubtitles(item.file)
-            is ServerVideo -> loadSubtitles(item, playback ?: serverPlayback(item), problem)
+    internal fun loadSubtitles(item: Video, playback: Playback?, problem: (SubtitleProblem) -> Unit): List<SubtitleTrack> {
+        // the files chosen for it come first, and play even when the video's own can't be read
+        val chosen = runCatching { subtitleSources.tracks(item.key) }.onFailure { logError("chosen subtitles ${item.key}", it) }.getOrDefault(emptyList())
+        val own = runCatching {
+            when (item) {
+                is LocalVideo -> loadSubtitles(item.file)
+                is ServerVideo -> loadSubtitles(item, playback ?: serverPlayback(item), problem)
+            }
+        }.getOrElse {
+            if (chosen.isEmpty()) throw it
+            logError("subtitles ${item.key}", it)
+            emptyList()
         }
+        return chosen + own
+    }
 
     private fun server(video: ServerVideo): MediaServer = servers.server(video.account) ?: throw ServerSignedOut()
 
@@ -324,7 +363,7 @@ class DesktopApp(
     }
 
     /** What [item]'s subtitles are read from, which changes when they may have. */
-    internal fun subtitleSources(item: Video, playback: Playback? = null): List<String> = when (item) {
+    internal fun subtitleIdentities(item: Video, playback: Playback? = null): List<String> = subtitleSources.chosen.identities(item.key) + when (item) {
         is LocalVideo -> listOf(identity(item.file)) + sidecarsFor(item.file).map(::identity)
         is ServerVideo -> serverSubtitles.sources(item.key, playback ?: serverPlayback(item))
     }

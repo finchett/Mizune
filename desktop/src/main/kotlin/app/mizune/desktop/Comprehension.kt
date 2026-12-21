@@ -138,7 +138,7 @@ private suspend fun countVideo(
         serverLoader.take({ scoringRank(visible(), true, order) }) { app.serverPlayback(it) }
     }
     // The picker can still have the old track open after a sidecar changes.
-    val sources = if (track == null) app.subtitleSources(video, playback) else track.cues.map { it.text }
+    val sources = if (track == null) app.subtitleIdentities(video, playback) else track.cues.map { it.text }
     val selection = if (track == null) listOf("library", saved, target, app.settings.peekLanguage)
         else listOf("picker", track.name, track.language)
     val file = cache.entry(sources, selection, app.database.dictionaries())
