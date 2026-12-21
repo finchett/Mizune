@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.subs.SubtitleFiles
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -73,6 +74,24 @@ fun chooseKeyMapToOpen(): File? {
     val chooser = JFileChooser().apply {
         dialogTitle = "Import keys"
         fileFilter = FileNameExtensionFilter("Mizune keys (.json)", "json")
+    }
+    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+}
+
+/** A subtitle file to use for a video, whatever its name. */
+fun chooseSubtitleFile(start: File?): File? {
+    val extensions = SubtitleFiles.SUBTITLE_EXTENSIONS + "zip"
+    if (isMac) {
+        val dialog = FileDialog(null as Frame?, "Choose a subtitle file", FileDialog.LOAD)
+        start?.let { dialog.directory = it.path }
+        dialog.setFilenameFilter { _, name -> name.substringAfterLast('.', "").lowercase() in extensions }
+        dialog.isVisible = true
+        val name = dialog.file ?: return null
+        return File(dialog.directory, name)
+    }
+    val chooser = JFileChooser(start).apply {
+        dialogTitle = "Choose a subtitle file"
+        fileFilter = FileNameExtensionFilter("Subtitles (${extensions.sorted().joinToString(", ") { ".$it" }})", *extensions.toTypedArray())
     }
     return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
 }

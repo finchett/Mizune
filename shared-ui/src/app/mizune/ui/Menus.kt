@@ -1,6 +1,7 @@
 package app.mizune.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.animation.AnimatedVisibility
@@ -10,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -26,8 +28,12 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.DropdownMenu
@@ -38,6 +44,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -48,9 +55,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -154,6 +166,30 @@ fun MenuChoice(
     }
 }
 
+/**
+ * A row that does something rather than choose: its [title] in the accent, and a muted [action] at
+ * its end ("Remove") when the row is about a thing the click acts on, with a [detail] under it.
+ */
+@Composable
+fun MenuAction(title: String, action: String? = null, detail: String? = null, detailColor: Color? = null, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    // a line under the title needs a taller row than the menu's own
+    val height = if (detail == null) LocalMenuRowHeight.current else maxOf(LocalMenuRowHeight.current, 42.dp)
+    CompositionLocalProvider(LocalMenuRowHeight provides height) { MenuRow(selected = false, onClick = onClick) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (action == null) scheme.primary else scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = detailColor ?: scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        action?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.primary, maxLines = 1) }
+    } }
+}
+
 /** A row that shows or hides more choices below it, in place, so the menu stays up. */
 @Composable
 fun MenuDisclosure(title: String, open: Boolean, onClick: () -> Unit) {
@@ -161,6 +197,137 @@ fun MenuDisclosure(title: String, open: Boolean, onClick: () -> Unit) {
     MenuRow(selected = false, onClick = onClick) {
         Text(title, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         Text(if (open) "▾" else "▸", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+    }
+}
+
+/** One player option with its current value and choices that expand in place. */
+@Composable
+fun MenuSection(
+    title: String,
+    value: String? = null,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    // Keep the arrow, reveal and fade on one timeline, including when a tap reverses it.
+    val progress = animateFloatAsState(if (expanded) 1f else 0f, tween(200))
+    val visible by remember(progress) { derivedStateOf { progress.value > 0f } }
+    MenuRow(selected = false, onClick = onToggle, modifier = Modifier.semantics {
+        stateDescription = if (expanded) "Expanded" else "Collapsed"
+    }) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        value?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        }
+        Text("›", modifier = Modifier.graphicsLayer { rotationZ = 90f * progress.value },
+            style = MaterialTheme.typography.titleMedium, color = scheme.onSurfaceVariant)
+    }
+    if (expanded || visible) {
+        Column(
+            // Measure the choices at their natural size and reveal them from the top.
+            Modifier.graphicsLayer {
+                clip = true
+                alpha = progress.value
+            }.layout { measurable, constraints ->
+                val body = measurable.measure(constraints)
+                layout(body.width, (body.height * progress.value).roundToInt()) { body.placeRelative(0, 0) }
+            },
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun MenuExpansion(expanded: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    AnimatedVisibility(
+        visible = expanded,
+        enter = expandVertically(tween(220), expandFrom = Alignment.Top) + fadeIn(tween(180)),
+        exit = shrinkVertically(tween(200), shrinkTowards = Alignment.Top) + fadeOut(tween(140)),
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
+fun TimingActionRow(row: TimingRow, detailColor: Color, onClick: (TimingRow) -> Unit) {
+    val undo = row.action == TimingRow.Action.SyncToStudy && row.correction?.unmoved == false
+    TimingActionRow(
+        row.title, row.detail, row.action, row.actionEnabled, detailColor,
+        onClick = { onClick(row) },
+        onUndo = if (undo) ({ onClick(row.copy(action = TimingRow.Action.Undo)) }) else null,
+    )
+}
+
+@Composable
+internal fun TimingActionRow(
+    title: String,
+    detail: String,
+    action: TimingRow.Action?,
+    actionEnabled: Boolean,
+    detailColor: Color,
+    onClick: () -> Unit,
+    onUndo: (() -> Unit)? = null,
+) {
+    val rowHeight = maxOf(LocalMenuRowHeight.current, 44.dp)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = rowHeight)
+            .padding(start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Crossfade(detail to detailColor, animationSpec = tween(180)) { (text, color) ->
+                Text(text, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (onUndo != null) {
+            Box(
+                Modifier.width(48.dp).height(rowHeight).clip(RoundedCornerShape(6.dp))
+                    .clickable(enabled = actionEnabled, role = Role.Button, onClick = onUndo),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Undo", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        val slot = Modifier.width(if (action == TimingRow.Action.SyncToStudy) 108.dp else 82.dp).height(rowHeight)
+        val button = if (action == null) slot else slot
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(enabled = actionEnabled, role = Role.Button, onClick = onClick)
+        Box(button, contentAlignment = Alignment.Center) {
+            if (action != null) {
+                Text(
+                    action.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** A compact switch. Its parent owns the click target and accessibility semantics. */
+@Composable
+fun SwitchIndicator(checked: Boolean, modifier: Modifier = Modifier, pressed: Boolean = false) {
+    val scheme = MaterialTheme.colorScheme
+    val position by animateFloatAsState(if (checked) 1f else 0f, tween(160))
+    val stretch by animateDpAsState(if (pressed) 3.dp else 0.dp, tween(90))
+    val track by animateColorAsState(
+        if (checked) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.3f), tween(160),
+    )
+    val thumb by animateColorAsState(
+        if (checked && scheme.primary.luminance() > 0.5f) scheme.background else Color.White, tween(160),
+    )
+    Box(modifier.size(32.dp, 18.dp).clip(CircleShape).background(track)) {
+        Box(
+            Modifier.align(Alignment.CenterStart)
+                .offset(x = 2.dp + (14.dp - stretch) * position)
+                .size(14.dp + stretch, 14.dp).clip(CircleShape).background(thumb),
+        )
     }
 }
 
@@ -265,6 +432,7 @@ fun MenuSegments(
     options: List<String>,
     selected: Int,
     modifier: Modifier = Modifier.padding(horizontal = 4.dp),
+    completed: List<Boolean>? = null,
     onSelect: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -278,6 +446,7 @@ fun MenuSegments(
             val interaction = remember { MutableInteractionSource() }
             val hovered by interaction.collectIsHoveredAsState()
             val on = i == selected
+            val done = completed?.getOrNull(i)
             Box(
                 Modifier.weight(1f).fillMaxHeight()
                     .clip(RoundedCornerShape(6.dp))
@@ -290,15 +459,34 @@ fun MenuSegments(
                     )
                     .hoverable(interaction)
                     .clickable(interaction, indication = null) { onSelect(i) }
+                    .semantics {
+                        if (done != null) stateDescription = if (done) "Track added" else "Track needed"
+                    }
                     .pointerHoverIcon(PointerIcon.Hand),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (on) scheme.onSurface else scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                Row(
+                    Modifier.padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (done != null) {
+                        Text(
+                            if (done) "✓" else "○",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (done) scheme.primary else scheme.onSurfaceVariant,
+                            modifier = Modifier.width(13.dp),
+                        )
+                    }
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (on) scheme.onSurface else scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
             }
         }
     }

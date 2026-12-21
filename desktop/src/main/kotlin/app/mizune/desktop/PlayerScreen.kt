@@ -2,6 +2,8 @@
 
 package app.mizune.desktop
 
+import app.mizune.ui.SubtitleSources
+import app.mizune.ui.UseSubtitleSourceDialog
 import app.mizune.ui.Scrollbar
 import app.mizune.ui.SubtitleLookup
 import androidx.compose.animation.AnimatedVisibility
@@ -164,6 +166,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.CopyOnWriteArrayList
 import java.awt.Cursor
+import app.mizune.ui.timingStatus
+import app.mizune.ui.timingTitle
+import app.mizune.ui.MenuSection
 import app.mizune.ui.MenuGroup
 import app.mizune.ui.MenuToggle
 import app.mizune.ui.MenuToggles
@@ -242,7 +247,8 @@ internal fun PlayerScreen(
             subtitlesRead = true
             return@LaunchedEffect
         }
-        session.setTracks(text)
+        val chosen = withContext(Dispatchers.IO) { runCatching { app.subtitleSources.chosen.files(session.video.key).map { it.name } }.getOrDefault(emptyList()) }
+        session.setTracks(text, chosen)
         // a server's pictures may still be to come, so nothing is said to be missing until they've been looked for
         if (server == null) subtitleStatus = if (text.isEmpty()) NO_SUBTITLES else null
         else if (text.isNotEmpty()) subtitleStatus = null
@@ -267,6 +273,29 @@ internal fun PlayerScreen(
             // with other subtitles to show, only a missing study or peek language is worth a note
             else if (listOfNotNull(settings.targetLanguage, settings.peekLanguage).any { code -> all.none { SubtitleFiles.isLanguage(it, code) } }) {
                 readingNote = note
+            }
+        }
+
+        // none in the language studied: the subtitle sources may have some
+        val before = subtitleStatus to readingNote
+        findChosenSubtitles(app, session) { finding ->
+            val none = session.tracks.value.isEmpty()
+            when (finding) {
+                is SubtitleSources.Finding.Looking -> {
+                    val said = "Looking on ${finding.source.name}…"
+                    if (none) subtitleStatus = said else readingNote = said
+                }
+                is SubtitleSources.Finding.LiningUp -> {
+                    val said = "Lining up subtitles from ${finding.source.name}…"
+                    if (none) subtitleStatus = said else readingNote = said
+                }
+                is SubtitleSources.Finding.Found -> {
+                    subtitleStatus = null
+                    readingNote = before.second
+                }
+                is SubtitleSources.Finding.Nothing ->
+                    if (none) subtitleStatus = listOfNotNull(before.first, finding.note).joinToString(" ")
+                    else readingNote = finding.note ?: before.second
             }
         }
     }
@@ -918,6 +947,9 @@ private fun VideoArea(
         ) {
             Controls(app, session, keys, onMenu = { menuOpen = it }, onScrubbing = { scrubbing = it })
         }
+        if (app.settings.panelHidden) {
+            LinedUpNote(app, session, Modifier.align(Alignment.TopCenter).padding(top = 58.dp), overlay = true)
+        }
         // over the bar, so the line stays hoverable where the bar's shading reaches up behind it
         overlay?.invoke(this, visible)
         // nothing marks it, but where the app draws the window's frame the video's top moves the
@@ -1357,10 +1389,12 @@ private fun PanelHeader(app: DesktopApp, session: PlayerSession, note: String?, 
     ) {
         TextAction("‹ Library", onClick = onBack)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            if (note != null) {
-                Text(note, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            } else {
-                AnkiStatusText(ankiStatus)
+            LinedUpNote(app, session) {
+                if (note != null) {
+                    Text(note, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                } else {
+                    AnkiStatusText(ankiStatus)
+                }
             }
         }
         if (offset != 0.0) {
@@ -1377,10 +1411,7 @@ private fun PanelHeader(app: DesktopApp, session: PlayerSession, note: String?, 
     }
 }
 
-/**
- * The cog: corrects the automatic audio and subtitle choices for this video, which remembers them,
- * and fits the picture or fills the area with it (Z, or ⌘ + scroll).
- */
+/** The player's audio, picture and subtitle controls. */
 @Composable
 private fun TrackMenu(
     app: DesktopApp,
@@ -1397,7 +1428,10 @@ private fun TrackMenu(
     val secondary by session.secondary.collectAsState()
     var open by remember { mutableStateOf(false) }
     // which groups' other languages have been unfolded, kept while the player's up
+    var section by remember { mutableStateOf<String?>(null) }
+    var usingSource by remember { mutableStateOf(false) }
     val unfolded = remember { mutableStateMapOf<String, Boolean>() }
+    val timingScope = rememberCoroutineScope()
     fun show(value: Boolean) {
         open = value
         onMenu(value)
@@ -1408,8 +1442,7 @@ private fun TrackMenu(
             modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = "Tracks" },
             color = color,
             hoverColor = hoverColor,
-        ) { SettingsCog(it) }
-        // choosing keeps it up, so the change shows behind it and another can follow
+        ) { TimingCog(app, session, it) }
         PlayerMenu(expanded = open, onDismiss = { show(false) }) {
             @Composable
             fun item(title: String, selected: Boolean, detail: String? = null, onClick: () -> Unit) =
@@ -1417,9 +1450,13 @@ private fun TrackMenu(
             @Composable
             fun <T> folded(group: String, list: List<T>, shown: (T) -> Boolean, selected: (T) -> Boolean, row: @Composable (T) -> Unit) =
                 FoldedChoices(list, shown, selected, unfolded[group] == true, { unfolded[group] = unfolded[group] != true }, row)
+            @Composable
+            fun section(id: String, title: String, value: String? = null, body: @Composable ColumnScope.() -> Unit) {
+                MenuSection(title, value, section == id, { section = if (section == id) null else id }, body)
+            }
             val warning = LocalAnkiWarning.current
             if (warning != null) AnkiBanner(warning)
-            MenuGroup("Picture", note = "Z", first = warning == null)
+            MenuGroup("Picture", first = warning == null)
             MenuToggles(
                 listOf(
                     MenuToggle("Fill", settings.videoFill, { FillIcon(it) }, settings::updateVideoFill),
@@ -1427,36 +1464,61 @@ private fun TrackMenu(
                 ),
             )
             if (audioTracks.isNotEmpty()) {
-                MenuGroup("Audio")
-                // Japanese first; the dubs folded away
-                folded("audio", audioTracks, { SubtitleFiles.codeForTag(it.language) == "ja" }, { it.id == audioTrack }) { track ->
-                    item(track.name, track.id == audioTrack, track.detail) { session.selectAudio(track) }
+                section("audio", "Audio", audioTracks.firstOrNull { it.id == audioTrack }?.name) {
+                    folded("audio", audioTracks, { SubtitleFiles.codeForTag(it.language) == "ja" }, { it.id == audioTrack }) { track ->
+                        item(track.name, track.id == audioTrack, track.detail) { session.selectAudio(track) }
+                    }
                 }
             }
-            if (tracks.isEmpty()) return@PlayerMenu
-            MenuGroup("Subtitles to study")
-            // Japanese first; the rest folded away
-            folded("study", tracks, { SubtitleFiles.isJapanese(it) }, { it === primary }) { track ->
-                val known = LocalKnownWords.current
-                val score = if (open && known != null && SubtitleFiles.isJapanese(track)) {
-                    rememberComprehension(app, known, session.video, track)
-                } else null
-                val detail = if (score?.percent == null) track.detail else "${score.label} · ${track.detail}"
-                item(track.shortName, track === primary, detail) { session.selectPrimary(track) }
+            MenuGroup("Subtitles")
+            if (tracks.isNotEmpty()) {
+                section("study", "Study", primary?.let(::timingTitle) ?: "None") {
+                    folded("study", tracks, { SubtitleFiles.isJapanese(it) }, { it === primary }) { track ->
+                        val known = LocalKnownWords.current
+                        val score = if (open && known != null && SubtitleFiles.isJapanese(track)) {
+                            rememberComprehension(app, known, session.video, track)
+                        } else null
+                        val detail = if (score?.percent == null) track.detail else "${score.label} · ${track.detail}"
+                        item(track.shortName, track === primary, detail) { session.selectPrimary(track) }
+                    }
+                }
+                section("translation", "Translation", secondary?.let(::timingTitle) ?: "None") {
+                    item("None", secondary == null) { session.selectSecondary(null) }
+                    val peek = settings.peekLanguage
+                    fun rank(track: SubtitleTrack) = when (SubtitleFiles.effectiveLanguage(track)) {
+                        peek -> 0
+                        "ja" -> 1
+                        else -> 2
+                    }
+                    folded("translation", tracks.filter { it !== primary }.sortedBy(::rank), { rank(it) < 2 }, { it === secondary }) { track ->
+                        item(track.shortName, track === secondary, track.detail) { session.selectSecondary(track) }
+                    }
+                }
             }
-            MenuGroup("Translation", note = "Hold to peek")
-            item("None", secondary == null) { session.selectSecondary(null) }
-            // the peek language first, then Japanese (to read along in, say); the rest folded away
-            val peek = settings.peekLanguage
-            fun rank(track: SubtitleTrack) = when (SubtitleFiles.effectiveLanguage(track)) {
-                peek -> 0
-                "ja" -> 1
-                else -> 2
+            if (primary != null || secondary != null) {
+                section("timing", "Timing", timingStatus(app.subtitleSources, session, primary, secondary)) {
+                    TimingItems(app, session, timingScope)
+                }
             }
-            folded("translation", tracks.filter { it !== primary }.sortedBy(::rank), { rank(it) < 2 }, { it === secondary }) { track ->
-                item(track.shortName, track === secondary, track.detail) { session.selectSecondary(track) }
+            section("files", "Add subtitles…") {
+                SubtitleFileItems(app, session, timingScope) {
+                    show(false)
+                    usingSource = true
+                }
             }
         }
+    }
+    if (usingSource) {
+        val query = remember(session) { videoQuery(app, session.video, session.duration.value) }
+        UseSubtitleSourceDialog(
+            app.subtitleSources, query, session, DesktopSignInViews,
+            selectionScope = timingScope,
+            reference = syncReference(app, session),
+            studyLanguage = settings.targetLanguage,
+            translationLanguage = settings.peekLanguage,
+            onTrack = session::addChosen,
+            onDismiss = { usingSource = false },
+        )
     }
 }
 

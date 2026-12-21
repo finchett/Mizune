@@ -4,6 +4,13 @@ import app.mizune.servers.ServerStatus
 import app.mizune.servers.ServerAccount
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import app.mizune.ui.EditSubtitleTagsDialog
+import app.mizune.ui.AddSubtitleSourceDialog
+import app.mizune.ui.RemoveSubtitleSourceDialog
+import app.mizune.ui.SUBTITLE_SOURCES_NOTE
+import app.mizune.ui.SubtitleSources
+import app.mizune.ui.SwitchIndicator
+import app.mizune.subs.sources.SubtitleSource
 import app.mizune.ui.Scrollbar
 import app.mizune.ui.FrequencyIcon
 import app.mizune.ui.FrequencyPalette
@@ -14,7 +21,6 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -538,6 +544,71 @@ internal fun MediaServersSection(servers: MediaServers) {
     }
 }
 
+/** The subtitle sources added, and the way to add one. */
+@Composable
+private fun SubtitleSourcesSection(sources: SubtitleSources) {
+    val scope = rememberCoroutineScope()
+    var adding by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<SubtitleSource?>(null) }
+    var tagging by remember { mutableStateOf<SubtitleSource?>(null) }
+    LaunchedEffect(sources.sources.map { it.id }) { withContext(Dispatchers.IO) { sources.check() } }
+    Section("Subtitle sources") {
+        Card {
+            if (sources.sources.isEmpty()) {
+                SettingRow("No subtitle sources", "Add a site you have an account on to look for subtitles there.")
+            }
+            sources.sources.forEachIndexed { i, source ->
+                if (i > 0) RowDivider()
+                val problem = sources.problem(source)
+                SettingRow(
+                    source.name,
+                    detail = problem ?: source.address,
+                    note = source.tags.joinToString(" · ").ifBlank { null },
+                    detailMono = problem == null,
+                    detailColor = if (problem == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.warningInk,
+                ) {
+                    SmallButton("Tags…") { tagging = source }
+                    SmallButton("Remove…") { removing = source }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            ) {
+                TextAction(
+                    "+ Add a source…",
+                    onClick = { adding = true },
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        Text(
+            SUBTITLE_SOURCES_NOTE + " To choose a subtitle file yourself, whatever its name, use Add subtitles in the player's menu.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 2.dp, top = 8.dp),
+        )
+        if (sources.keptInFile && sources.sources.isNotEmpty()) {
+            Text(
+                "Your tokens are kept in a file in Mizune's data folder, as there's no system keyring to hold them.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 2.dp, top = 8.dp),
+            )
+        }
+    }
+    tagging?.let { EditSubtitleTagsDialog(sources, it, DesktopSignInViews) { tagging = null } }
+    if (adding) AddSubtitleSourceDialog(sources, DesktopSignInViews) { adding = false }
+    removing?.let { source ->
+        RemoveSubtitleSourceDialog(source, DesktopSignInViews, onDismiss = { removing = null }) {
+            removing = null
+            scope.launch(Dispatchers.IO) { sources.remove(source) }
+        }
+    }
+}
+
 /** Lets the browser extension start Mizune, and says which browsers know about it. */
 @Composable
 private fun BrowserExtensionRow(settings: Settings) {
@@ -795,6 +866,7 @@ private fun PlaybackPane(app: DesktopApp) {
             }
         }
     }
+    SubtitleSourcesSection(app.subtitleSources)
 }
 
 @Composable
@@ -1672,22 +1744,11 @@ private fun ToggleRow(title: String, detail: String?, checked: Boolean, onChange
 /** The small switch of the design, rather than Material's finger-sized one. */
 @Composable
 internal fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val knob by animateDpAsState(if (checked) 16.dp else 2.dp, label = "knob")
-    val track by animateColorAsState(
-        if (checked) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.3f),
-        label = "track",
-    )
-    Box(
-        Modifier.size(32.dp, 18.dp).clip(CircleShape).background(track)
-            .clickable(remember { MutableInteractionSource() }, indication = null) { onChange(!checked) }
+    SwitchIndicator(
+        checked,
+        Modifier.clickable(remember { MutableInteractionSource() }, indication = null) { onChange(!checked) }
             .pointerHoverIcon(PointerIcon.Hand),
-    ) {
-        Box(
-            Modifier.align(Alignment.CenterStart).offset(x = knob).size(14.dp).clip(CircleShape)
-                .background(if (checked && scheme.primary.luminance() > 0.5f) scheme.background else Color.White),
-        )
-    }
+    )
 }
 
 @Composable

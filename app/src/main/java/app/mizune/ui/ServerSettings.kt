@@ -182,7 +182,7 @@ private val ListRadius = ButtonRadius + ListInset
 private val KindRadius = 8.dp
 private val KindGap = 3.dp
 
-private object PhoneSignInViews : SignInViews {
+internal object PhoneSignInViews : SignInViews {
     override val saveProblem = "Mizune couldn't save the sign-in on this phone."
     override val continueInBrowser =
         "Sign in on the Plex page that opened in your browser, then come back to Mizune."

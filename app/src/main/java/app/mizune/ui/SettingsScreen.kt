@@ -310,6 +310,8 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                     }
                 }
 
+                SubtitleSourcesSection(app.subtitleSources)
+
                 SettingsSection("Languages") {
                     LanguageRow(
                         title = "Studying",

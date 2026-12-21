@@ -169,7 +169,9 @@ private suspend fun countVideo(
         publish(Counted(null))
         return@withContext
     }
-    val sources = if (remote != null) app.serverSubtitles.sources(video.uri.toString(), remote.second)
+    // the files chosen for it are read with its own
+    val chosen = if (track == null) app.subtitleSources.chosen.identities(video.uri.toString()) else emptyList()
+    val sources = chosen + if (remote != null) app.serverSubtitles.sources(video.uri.toString(), remote.second)
     else if (track == null) (listOf(video) + siblings.filter { SubtitleFiles.isSidecarFor(video.name, it.name) }).map { it.toString() }
     else track.cues.map { it.text }
     val key = JSONArray().put(1).put(JSONArray(sources))
@@ -190,7 +192,7 @@ private suspend fun countVideo(
     }
     counting()
     val selected = track ?: readers.take({ scoringRank(visible(), true, order) }) {
-        val tracks = if (remote != null) {
+        val tracks = app.subtitleSources.tracks(video.uri.toString()) + if (remote != null) {
             app.serverSubtitles.load(video.uri.toString(), remote.first, remote.second) {}
         } else {
             app.subtitleLoader.load(video, siblings, listOfNotNull(target, peek))

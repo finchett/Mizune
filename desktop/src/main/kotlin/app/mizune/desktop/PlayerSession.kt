@@ -8,6 +8,8 @@ import app.mizune.servers.Opening
 import app.mizune.servers.ServerStream
 import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.SubtitleTrack
+import app.mizune.subs.sync.TrackTimings
+import app.mizune.ui.TimedPlayer
 import app.mizune.ui.ProgressReports
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +35,9 @@ class PlayerSession internal constructor(
     val player: MpvPlayer,
     val video: Video,
     private val stream: ServerStream? = null,
-) {
+    /** How this video's tracks were lined up with it; null for none. */
+    private val timings: TrackTimings? = null,
+) : TimedPlayer {
     private val path = video.key
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val sitting = Sitting()
@@ -51,17 +55,17 @@ class PlayerSession internal constructor(
     /** What the media server is told while its video plays. */
     private val reports = stream?.let(::ProgressReports)
 
-    val position: StateFlow<Double> get() = player.position
+    override val position: StateFlow<Double> get() = player.position
     val duration: StateFlow<Double> get() = player.duration
     val paused: StateFlow<Boolean> get() = player.paused
     /** Whether the video has played to its end. */
     val ended: StateFlow<Boolean> get() = player.ended
 
     private val _primary = MutableStateFlow<SubtitleTrack?>(null)
-    val primary: StateFlow<SubtitleTrack?> = _primary.asStateFlow()
+    override val primary: StateFlow<SubtitleTrack?> = _primary.asStateFlow()
 
     private val _secondary = MutableStateFlow<SubtitleTrack?>(null)
-    val secondary: StateFlow<SubtitleTrack?> = _secondary.asStateFlow()
+    override val secondary: StateFlow<SubtitleTrack?> = _secondary.asStateFlow()
 
     val audioTracks: StateFlow<List<AudioTrack>> get() = player.audioTracks
     val audioTrack: StateFlow<Int?> get() = player.audioTrack
@@ -73,9 +77,13 @@ class PlayerSession internal constructor(
     private val _tracks = MutableStateFlow<List<SubtitleTrack>>(emptyList())
     val tracks: StateFlow<List<SubtitleTrack>> = _tracks.asStateFlow()
 
+    private val _chosen = MutableStateFlow<List<String>>(emptyList())
+    /** The names of the tracks read from files chosen for this video, in the order chosen. */
+    val chosen: StateFlow<List<String>> = _chosen.asStateFlow()
+
     /** Subtitle shift in seconds; positive means subtitles appear later. */
     private val _offset = MutableStateFlow(settings.subtitleOffset(path))
-    val offset: StateFlow<Double> = _offset.asStateFlow()
+    override val offset: StateFlow<Double> = _offset.asStateFlow()
 
     /** Cue on screen now, or the last one that started (-1 before the first line). */
     private val _lineIndex = MutableStateFlow(-1)
@@ -189,9 +197,14 @@ class PlayerSession internal constructor(
         }
     }
 
-    /** Picks the line and peek tracks by the languages chosen in settings; a track picked for this video still wins. */
-    fun setTracks(all: List<SubtitleTrack>) {
+    /**
+     * Picks the line and peek tracks by the languages chosen in settings; a track picked for this
+     * video still wins. [chosen] names those of [all] read from files chosen for it.
+     */
+    fun setTracks(given: List<SubtitleTrack>, chosen: List<String> = _chosen.value) {
+        val all = given.map(::shown)
         _tracks.value = all
+        _chosen.value = chosen.filter { name -> all.any { it.name == name } }
         for (track in all) {
             val pictures = track.pictures ?: continue
             pictures.onRead = { _linesRead.update { it + 1 } }
@@ -210,6 +223,74 @@ class PlayerSession internal constructor(
         updateLine(player.position.value)
     }
 
+    /**
+     * Adds [track], read from a file just chosen for this video, in place of one of its name chosen
+     * before. Use [asTranslation] to assign an explicit role, or leave it unset to infer from language.
+     * Returns it as shown, lined up if it was.
+     */
+    fun addChosen(given: SubtitleTrack, asTranslation: Boolean? = null): SubtitleTrack {
+        val track = shown(given)
+        val replaced = _tracks.value.filter { it.name == track.name && it.name in _chosen.value }
+        _tracks.value = listOf(track) + (_tracks.value - replaced.toSet())
+        _chosen.value = _chosen.value.filter { it != track.name } + track.name
+        val language = SubtitleFiles.effectiveLanguage(track)
+        if (asTranslation ?: (language == settings.peekLanguage && language != settings.targetLanguage)) {
+            if (_primary.value in replaced) _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, settings.targetLanguage)
+            selectSecondary(track)
+        } else {
+            if (_secondary.value in replaced) _secondary.value = null
+            selectPrimary(track)
+        }
+        return track
+    }
+
+    /** Takes away the track read from the chosen file [name]; what was studied or peeked at in it goes back to the default. */
+    fun removeChosen(name: String) {
+        val gone = _tracks.value.filter { it.name == name && name in _chosen.value }.toSet()
+        if (gone.isEmpty()) return
+        _tracks.value = _tracks.value - gone
+        _chosen.value = _chosen.value - name
+        val all = _tracks.value
+        if (_primary.value in gone) {
+            _primary.value = SubtitleFiles.pickPrimary(all, settings.targetLanguage)
+            settings.setTrackChoice(path, "primary", _primary.value?.name ?: "")
+        }
+        if (_secondary.value in gone) {
+            _secondary.value = SubtitleFiles.pickSecondary(all, _primary.value, settings.peekLanguage)
+            settings.setTrackChoice(path, "secondary", _secondary.value?.name ?: "")
+        }
+        updateLine(player.position.value)
+    }
+
+
+    /** Each track shown, lined up or not, to the track as it came; by identity. */
+    private val originals = java.util.Collections.synchronizedMap(java.util.IdentityHashMap<SubtitleTrack, SubtitleTrack>())
+
+    /** [track] as it was lined up with this video, if it was, remembering it as it came. */
+    private fun shown(track: SubtitleTrack): SubtitleTrack {
+        val timed = timings?.timed(path, track) ?: track
+        originals[timed] = track
+        return timed
+    }
+
+    override val timingKey: String get() = path
+
+    /** [track] as it came, before any lining up. */
+    override fun original(track: SubtitleTrack): SubtitleTrack = originals[track] ?: track
+
+    /** Shows [track] as it's lined up now, after it was lined up or that was undone; what was studied or peeked at in it stays so. */
+    override fun retime(track: SubtitleTrack): SubtitleTrack {
+        val first = original(track)
+        val now = shown(first)
+        if (now === track) return track
+        originals.remove(track)
+        _tracks.value = _tracks.value.map { if (it === track) now else it }
+        if (_primary.value === track) _primary.value = now
+        if (_secondary.value === track) _secondary.value = now
+        updateLine(player.position.value)
+        return now
+    }
+
     fun selectPrimary(track: SubtitleTrack) {
         _primary.value = track
         settings.setTrackChoice(path, "primary", track.name)
@@ -226,7 +307,7 @@ class PlayerSession internal constructor(
         settings.setTrackChoice(path, "audio", track.id.toString())
     }
 
-    fun shiftOffset(delta: Double) {
+    override fun shiftOffset(delta: Double) {
         val rounded = Math.round((_offset.value + delta) * 10) / 10.0
         _offset.value = rounded
         settings.setSubtitleOffset(path, rounded)

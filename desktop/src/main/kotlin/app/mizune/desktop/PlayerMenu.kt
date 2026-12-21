@@ -15,7 +15,12 @@ import app.mizune.ui.MenuCard
  * shared-ui's Menus.kt, which the phone's options use too.
  */
 @Composable
-fun PlayerMenu(expanded: Boolean, onDismiss: () -> Unit, width: Dp = 320.dp, content: @Composable ColumnScope.() -> Unit) =
+fun PlayerMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    width: Dp = 320.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) =
     // no shadow: here it only draws once the menu has faded in, and pops. A shade lighter than the
     // page, and the card's border, set it apart instead.
     MenuCard(expanded, onDismiss, width, shadow = 0.dp, color = raised(MaterialTheme.colorScheme.surface), content = content)

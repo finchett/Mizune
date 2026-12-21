@@ -20,6 +20,8 @@ import app.mizune.library.isVideoName
 import app.mizune.servers.KeptProgress
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerStore
+import app.mizune.subs.sources.SourceStore
+import app.mizune.subs.sources.SubtitleSource
 import app.mizune.ui.AppTheme
 import app.mizune.ui.ThemeFamily
 import app.mizune.ui.ThemeMode
@@ -59,7 +61,7 @@ object AppDirs {
  * ~/.java on Linux). Settings the UI reads are Compose state so changes apply immediately.
  * -Dmizune.prefs=<node> keeps a separate set in place of the app's own, to try a first launch.
  */
-class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune") : ServerStore, KeptProgress {
+class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune") : ServerStore, KeptProgress, SourceStore {
     private val prefs = Preferences.userRoot().node(node)
     private val videos = prefs.node("videos")
 
@@ -396,6 +398,30 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
         val kept = runCatching { JSONArray(prefs.get("server_accounts", "[]")) }.getOrElse { JSONArray() }
         return (0 until kept.length()).mapNotNull { runCatching { ServerAccount.fromJson(kept.getJSONObject(it)) }.getOrNull() }
     }
+
+    /** The subtitle sources added (SubtitleSources), without their tokens, which are in ServerSecrets. */
+    override var subtitleSources by mutableStateOf(readSubtitleSources())
+        private set
+    override var lastSubtitleSourceId: String?
+        get() = prefs.get("last_subtitle_source", null)
+        set(value) {
+            if (value == null) prefs.remove("last_subtitle_source") else prefs.put("last_subtitle_source", value)
+        }
+
+    override fun updateSubtitleSources(sources: List<SubtitleSource>) {
+        prefs.put("subtitle_sources", JSONArray(sources.map { it.toJson() }).toString())
+        subtitleSources = sources
+    }
+
+    private fun readSubtitleSources(): List<SubtitleSource> {
+        val kept = runCatching { JSONArray(prefs.get("subtitle_sources", "[]")) }.getOrElse { JSONArray() }
+        return (0 until kept.length()).mapNotNull { runCatching { SubtitleSource.fromJson(kept.getJSONObject(it)) }.getOrNull() }
+    }
+
+    // which show each source found a show's season as, keyed by a hash (Preferences keys are limited to 80 characters)
+    private val sourceShows = prefs.node("source_shows")
+    override fun rememberedShow(key: String): String? = sourceShows.get(key(key), null)
+    override fun rememberShow(key: String, value: String) = sourceShows.put(key(key), value)
 
     /** What media servers know this install by; its own, so as not to share the usage counts' id. */
     override val serverDeviceId: String by lazy {
