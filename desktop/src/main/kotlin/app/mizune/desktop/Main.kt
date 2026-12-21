@@ -139,6 +139,7 @@ fun main(args: Array<String>) {
         }
 
         fun onKey(event: KeyEvent): Boolean {
+            if (keys.sourcePickerOpen) return false
             val current = session.takeIf { screen is Screen.Player } ?: return false
             keys.onTutorialKey?.let { tutorial ->
                 if (event.type == KeyEventType.KeyDown) tutorial(event.key)

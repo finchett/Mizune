@@ -181,6 +181,8 @@ import app.mizune.ui.MenuDisclosure
 /** Keyboard actions the window forwards to the player. */
 class PlayerKeys {
     var peeking by mutableStateOf(false)
+    /** The source picker owns the keyboard, including when adding a source. */
+    var sourcePickerOpen by mutableStateOf(false)
     /** Whether the player's controls are showing; the traffic lights come and go with them. */
     var chromeVisible by mutableStateOf(true)
     var onToggleFullscreen: () -> Unit = {}
@@ -216,6 +218,21 @@ internal fun PlayerScreen(
 ) {
     val settings = app.settings
     val scope = rememberCoroutineScope()
+
+    // A dialog launched from Tracks must outlive the auto-hiding playback controls.
+    if (keys.sourcePickerOpen) {
+        DisposableEffect(keys) { onDispose { keys.sourcePickerOpen = false } }
+        val query = remember(session) { videoQuery(app, session.video, session.duration.value) }
+        UseSubtitleSourceDialog(
+            app.subtitleSources, query, session, DesktopSignInViews,
+            selectionScope = scope,
+            reference = syncReference(app, session),
+            studyLanguage = settings.targetLanguage,
+            translationLanguage = settings.peekLanguage,
+            onTrack = session::addChosen,
+            onDismiss = { keys.sourcePickerOpen = false },
+        )
+    }
 
     var next by remember { mutableStateOf<Video?>(null) }
     LaunchedEffect(session) { next = withContext(Dispatchers.IO) { runCatching { nextVideo(app, session.video) }.getOrNull() } }
@@ -1108,7 +1125,7 @@ private fun Controls(
             if (app.settings.panelHidden) LineStopButton(app, session, color = muted, hoverColor = white, accent = accent)
             VolumeControl(app.settings, session, color = muted, hoverColor = white, accent = accent)
             // on macOS the panel's header has the same cog, so it's only here while the panel is away
-            if (ownsFrame || app.settings.panelHidden) TrackMenu(app, session, onMenu, color = muted, hoverColor = white)
+            if (ownsFrame || app.settings.panelHidden) TrackMenu(app, session, keys, onMenu, color = muted, hoverColor = white)
             ShaderMenu(app, session, onMenu, accent)
             PanelButton(app, color = muted, hoverColor = white)
             if (!isMac) FullscreenButton(keys, app.settings.keyMap.label(PlayerAction.FullScreen), color = muted, hoverColor = white)
@@ -1322,7 +1339,7 @@ private fun StudyPanel(
             val transcriptShows by remember { derivedStateOf { grown.value < 1f } }
             val lookupShows by remember { derivedStateOf { grown.value > 0f } }
             Column(Modifier.fillMaxSize()) {
-                PanelHeader(app, session, note, onBack)
+                PanelHeader(app, session, keys, note, onBack)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (transcript != null || transcriptShows) lastTranscript?.invoke(Modifier.fillMaxSize(), { grown.value }, spot)
                     if (transcript == null || lookupShows) GrownFromCard({ grown.value }, spot) {
@@ -1378,7 +1395,7 @@ private fun StudyPanel(
  * the subtitle offset when it isn't zero, and the track menu.
  */
 @Composable
-private fun PanelHeader(app: DesktopApp, session: PlayerSession, note: String?, onBack: () -> Unit) {
+private fun PanelHeader(app: DesktopApp, session: PlayerSession, keys: PlayerKeys, note: String?, onBack: () -> Unit) {
     val offset by session.offset.collectAsState()
     val ankiStatus by app.anki.status.collectAsState()
     // same height as the other headers, so it lines up with the traffic lights across the window
@@ -1407,7 +1424,7 @@ private fun PanelHeader(app: DesktopApp, session: PlayerSession, note: String?, 
         }
         // the play bar has the same menu, and leaves it to this one while the panel is open; where
         // the window's buttons end the header, it'd sit oddly beside them, so only macOS has it here
-        if (!ownsFrame) TrackMenu(app, session)
+        if (!ownsFrame) TrackMenu(app, session, keys)
     }
 }
 
@@ -1416,6 +1433,7 @@ private fun PanelHeader(app: DesktopApp, session: PlayerSession, note: String?, 
 private fun TrackMenu(
     app: DesktopApp,
     session: PlayerSession,
+    keys: PlayerKeys,
     onMenu: (Boolean) -> Unit = {},
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     hoverColor: Color = MaterialTheme.colorScheme.onSurface,
@@ -1429,7 +1447,6 @@ private fun TrackMenu(
     var open by remember { mutableStateOf(false) }
     // which groups' other languages have been unfolded, kept while the player's up
     var section by remember { mutableStateOf<String?>(null) }
-    var usingSource by remember { mutableStateOf(false) }
     val unfolded = remember { mutableStateMapOf<String, Boolean>() }
     val timingScope = rememberCoroutineScope()
     fun show(value: Boolean) {
@@ -1503,22 +1520,10 @@ private fun TrackMenu(
             section("files", "Add subtitles…") {
                 SubtitleFileItems(app, session, timingScope) {
                     show(false)
-                    usingSource = true
+                    keys.sourcePickerOpen = true
                 }
             }
         }
-    }
-    if (usingSource) {
-        val query = remember(session) { videoQuery(app, session.video, session.duration.value) }
-        UseSubtitleSourceDialog(
-            app.subtitleSources, query, session, DesktopSignInViews,
-            selectionScope = timingScope,
-            reference = syncReference(app, session),
-            studyLanguage = settings.targetLanguage,
-            translationLanguage = settings.peekLanguage,
-            onTrack = session::addChosen,
-            onDismiss = { usingSource = false },
-        )
     }
 }
 

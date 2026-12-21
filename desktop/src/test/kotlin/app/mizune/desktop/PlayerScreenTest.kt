@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.graphics.Color
@@ -887,6 +888,42 @@ class PlayerScreenTest {
                 waitUntil(timeoutMillis = 5_000) { shows("+ Add source") }
                 onNodeWithText("+ Add source").performClick()
                 waitUntil(timeoutMillis = 5_000) { shows("Tags (optional, comma-separated)") }
+            }
+        }
+    }
+
+    @Test
+    fun sourcePickerSurvivesThePlaybackControlsTimeout() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        fixture(srt(1.0..4.0 to "一つ目の行。"), "") {
+            // With the panel hidden every platform puts Tracks on the auto-hiding video controls.
+            app.settings.updatePanelHidden(true)
+            val keys = PlayerKeys()
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, keys, {}, {}) } }
+                waitUntil(timeoutMillis = 15_000) { !session.paused.value }
+                session.pause()
+                waitForIdle()
+                window().performMouseInput { moveTo(center) }
+                mainClock.advanceTimeBy(500)
+                window().performMouseInput { moveTo(Offset(width - 4f, height / 2f)) }
+                waitUntil(timeoutMillis = 5_000) { keys.chromeVisible }
+                window().performMouseInput { moveTo(Offset(width / 3f, height / 3f)) }
+                onNodeWithContentDescription("Tracks").performSemanticsAction(SemanticsActions.OnClick)
+                onNodeWithText("Add subtitles…").performSemanticsAction(SemanticsActions.OnClick)
+                onNodeWithText("Use a source…").performSemanticsAction(SemanticsActions.OnClick)
+                mainClock.advanceTimeBy(4_000)
+                assertTrue(shows("Find subtitles"))
+                assertTrue(keys.sourcePickerOpen)
+                assertFalse(keys.chromeVisible)
+                onNodeWithText("+ Add source").performSemanticsAction(SemanticsActions.OnClick)
+                mainClock.advanceTimeBy(4_000)
+                assertTrue(shows("Add a subtitle source"))
+                onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+                onNodeWithText("Done").performSemanticsAction(SemanticsActions.OnClick)
+                mainClock.advanceTimeBy(4_000)
+                assertFalse(shows("Find subtitles"))
+                assertFalse(keys.sourcePickerOpen)
             }
         }
     }
