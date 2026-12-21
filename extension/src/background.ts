@@ -138,6 +138,7 @@ function ownSettings(hello: Hello, settings: Settings): Hello {
     pauseOnLookup: settings.pauseOnLookup,
     simpleLookup: settings.simpleLookup,
     copyLines: settings.copyLines,
+    scrollbars: settings.scrollbars,
     autoPause: settings.autoPause,
     keys: { ...hello.keys, ...settings.keys },
   };

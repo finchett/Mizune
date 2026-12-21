@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.Scrollbar
 import app.mizune.ui.ScoreBadge
 import app.mizune.ui.scoreExplanation
 import androidx.compose.animation.AnimatedVisibility
@@ -488,6 +489,7 @@ private fun FolderContents(
                 )
             }
         }
+        Scrollbar(grid)
     }
 }
 

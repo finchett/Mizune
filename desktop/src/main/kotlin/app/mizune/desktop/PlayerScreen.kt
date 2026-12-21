@@ -2,6 +2,7 @@
 
 package app.mizune.desktop
 
+import app.mizune.ui.Scrollbar
 import app.mizune.ui.SubtitleLookup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.derivedStateOf
@@ -1832,7 +1833,11 @@ private fun BoxScope.LineOverVideo(
                             ) { simple ->
                                 val shown = lastSimpleEntry.takeIf { simple }
                                 if (shown != null) {
-                                    shown(lookup, Modifier.heightIn(max = lookupHeight).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp))
+                                    val scroll = rememberScrollState()
+                                    Box(Modifier.fillMaxWidth().heightIn(max = lookupHeight)) {
+                                        shown(lookup, Modifier.verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 18.dp))
+                                        Scrollbar(scroll)
+                                    }
                                 } else {
                                     Box(Modifier.fillMaxWidth().height(lookupHeight)) {
                                         DictionaryPanel(

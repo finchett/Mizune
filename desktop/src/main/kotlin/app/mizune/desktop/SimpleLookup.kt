@@ -114,6 +114,8 @@ import app.mizune.dictionary.PlainWords
 import app.mizune.dictionary.TermEntry
 import app.mizune.subs.translationFor
 import app.mizune.ui.ActiveLookup
+import app.mizune.ui.Scrollbar
+import app.mizune.ui.scrollbarGutter
 import app.mizune.ui.Glossary
 import app.mizune.ui.TappableText
 import kotlin.math.abs
@@ -837,37 +839,40 @@ private fun CardFrame(
             size.shown.animateTo(size.goal.toFloat(), tween(FLOW_MS, easing = FastOutSlowInEasing))
         }
     }
-    Layout(
-        content = {
-            for (index in contents) key(index) {
-                val fade = animateFloatAsState(
-                    if (index == held) 1f else 0f,
-                    if (index == held) tween(FADE_MS, delayMillis = FADE_MS / 4) else tween(FADE_MS / 2),
-                    label = "cardContent",
-                )
-                // passing the card's least height on, so the content's entry can fill it
-                Box(Modifier.layoutId(index), propagateMinConstraints = true) {
-                    CompositionLocalProvider(LocalCardPart provides CardPart(index == held, fade, size, color)) { content(index) }
+    val scroll = remember(held) { ScrollState(0) }
+    Box(Modifier.clip(RoundedCornerShape(CARD_CORNER)).background(color), propagateMinConstraints = true) {
+        Layout(
+            content = {
+                for (index in contents) key(index) {
+                    val fade = animateFloatAsState(
+                        if (index == held) 1f else 0f,
+                        if (index == held) tween(FADE_MS, delayMillis = FADE_MS / 4) else tween(FADE_MS / 2),
+                        label = "cardContent",
+                    )
+                    // passing the card's least height on, so the content's entry can fill it
+                    Box(Modifier.layoutId(index), propagateMinConstraints = true) {
+                        CompositionLocalProvider(LocalCardPart provides CardPart(index == held, fade, size, color)) { content(index) }
+                    }
                 }
+            },
+            modifier = Modifier.fillMaxWidth().heightIn(min = leastHeight)
+                // with a line too long for the panel, the wheel scrolls it, from the top for each line
+                .verticalScroll(scroll)
+                .padding(CARD_PADDING).padding(end = scrollbarGutter(CARD_PADDING)),
+        ) { measurables, constraints ->
+            // each as tall as the card at least, so its entry's buttons sit at the bottom
+            val measured = measurables.associate { it.layoutId as Int to it.measure(constraints) }
+            val height = (measured[held]?.height ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+            onHeight(height + 2 * CARD_PADDING.roundToPx())
+            size.goal = height
+            val shown = if (size.placed) size.shown.value.roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight) else height
+            layout(constraints.maxWidth, shown) {
+                // the one before under the one held; the next only measured, which lays out its text
+                measured[before]?.takeIf { before != held }?.place(0, 0)
+                measured[held]?.place(0, 0)
             }
-        },
-        modifier = Modifier.fillMaxWidth().heightIn(min = leastHeight)
-            .clip(RoundedCornerShape(CARD_CORNER)).background(color)
-            // with a line too long for the panel, the wheel scrolls it, from the top for each line
-            .verticalScroll(remember(held) { ScrollState(0) })
-            .padding(CARD_PADDING),
-    ) { measurables, constraints ->
-        // each as tall as the card at least, so its entry's buttons sit at the bottom
-        val measured = measurables.associate { it.layoutId as Int to it.measure(constraints) }
-        val height = (measured[held]?.height ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
-        onHeight(height + 2 * CARD_PADDING.roundToPx())
-        size.goal = height
-        val shown = if (size.placed) size.shown.value.roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight) else height
-        layout(constraints.maxWidth, shown) {
-            // the one before under the one held; the next only measured, which lays out its text
-            measured[before]?.takeIf { before != held }?.place(0, 0)
-            measured[held]?.place(0, 0)
         }
+        Scrollbar(scroll)
     }
 }
 
