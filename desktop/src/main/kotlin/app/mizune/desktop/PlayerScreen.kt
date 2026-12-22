@@ -619,10 +619,11 @@ internal fun PlayerScreen(
     // the word a key press last asked for, so that presses faster than their lookups still move on
     var stepped by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     /**
-     * On from a line's last word: to the line after, with its first word looked up. It stays
-     * paused if it was (or a lookup pauses it), and what's open over the video stays open.
+     * On from a line's last word: to the line after, with its first word looked up; or back from
+     * its first word ([forward] false) to the line before, at its last. It stays paused if it was
+     * (or a lookup pauses it), and what's open over the video stays open.
      */
-    fun stepIntoLine(target: Int) {
+    fun stepIntoLine(target: Int, forward: Boolean) {
         val track = session.primary.value ?: return
         val cue = track.cues.getOrNull(target)?.takeIf { it.text.isNotEmpty() } ?: return
         val text = cue.text
@@ -633,8 +634,8 @@ internal fun PlayerScreen(
             val (found, words) = withContext(Dispatchers.IO) {
                 val words = splitLines[text] ?: runCatching { lineWords(app, text) }
                     .onFailure { app.logError("split '$text'", it) }.getOrNull()
-                val first = words?.step(null, 0, true)
-                val result = first?.let { start ->
+                val word = words?.step(null, 0, forward)
+                val result = word?.let { start ->
                     runCatching { SubtitleLookup(app.lookup, text).at(start) }
                         .onFailure { app.logError("lookup '$text' @$start", it) }
                         .getOrNull()?.let { ActiveLookup(target, text, start, it) }
@@ -697,8 +698,8 @@ internal fun PlayerScreen(
             val length = if (pending != null) 1 else current?.result?.matchLength ?: 0
             val next = words.step(start, length, forward)
             if (next == null) {
-                // on from the last word: the next line's first
-                if (forward && line == playing) stepIntoLine(line + 1)
+                // on from the last word: the next line's first; back from the first, the last line's last
+                if (line == playing) stepIntoLine(if (forward) line + 1 else line - 1, forward)
                 return@launch
             }
             if (settings.panelHidden || settings.simpleLookup) {

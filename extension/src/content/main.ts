@@ -1650,8 +1650,8 @@ class Session {
       ? stops.find(([start]) => from == null || start >= from + Math.max(length, 1))
       : [...stops].reverse().find(([start]) => from == null || start < from);
     if (!next) {
-      // on from the last word: the next line's first
-      if (forward) await this.stepIntoLine(this.lineIndex + 1);
+      // on from the last word: the next line's first; back from the first, the last line's last
+      await this.stepIntoLine(forward ? this.lineIndex + 1 : this.lineIndex - 1, forward);
       return;
     }
     this.pinned = !this.panelOut;
@@ -1662,16 +1662,18 @@ class Session {
 
   /**
    * On from a line's last word: to the line after, with its first word looked up as a word key
-   * would. It stays paused if it was (or a lookup pauses it), as PlayerScreen.kt's does.
+   * would; or back from its first word ([forward] false) to the line before, at its last. It
+   * stays paused if it was (or a lookup pauses it), as PlayerScreen.kt's does.
    */
-  private async stepIntoLine(line: number) {
+  private async stepIntoLine(line: number, forward: boolean) {
     const cue = this.primary?.cues[line];
     const video = this.site.video();
     if (!cue?.text || !video || !this.hello) return;
     const words = (await split(cue.text))?.words;
-    const first = words?.find(([start, end]) => /[\p{L}\p{N}]/u.test(cue.text.slice(start, end)));
+    const stops = words?.filter(([start, end]) => /[\p{L}\p{N}]/u.test(cue.text.slice(start, end)));
+    const word = forward ? stops?.[0] : stops?.[stops.length - 1];
     if (cue !== this.primary?.cues[line] || !this.on) return;
-    this.pendingWord = first ? { line, index: first[0], pause: true } : null;
+    this.pendingWord = word ? { line, index: word[0], pause: true } : null;
     if (video.paused || this.hello.pauseOnLookup) {
       if (!video.paused) {
         this.site.pause();
