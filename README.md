@@ -159,10 +159,10 @@ exported as a file to keep or share, or imported from one.
 | j / k | previous / next line, and stop at its end |
 | ; | replay this line and stop at its end |
 | , / . or ← / → | look up the previous / next word in the line |
-| hold i, or hold the line | show the line in the peek language |
+| hold i or /, or hold the line | show the line in the peek language |
 | y / o | 5 s back / forward |
 | n / m | subtitles 0.1 s earlier / later |
-| / or u | stop at the end of every line, on or off |
+| ' or u | stop at the end of every line, on or off |
 | s | hide or show the panel; when it's hidden, the line goes over the video |
 | z, or ⌘ + scroll | fill the area, or fit the whole picture |
 | f, F11, or double-click | full screen |

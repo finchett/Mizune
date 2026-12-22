@@ -36,6 +36,8 @@ const PROTOCOL = 1;
 const END_MARGIN = 0.05;
 /** Paused less than this into a line counts as at its start, where "previous" goes further back. */
 const REPLAY_MARGIN = 0.5;
+/** How far into a line a paused jump lands (s). */
+const LAND_MARGIN = 0.05;
 /** The keys that move to a line. */
 const LINE_ACTIONS = new Set(['PreviousLineAsSet', 'NextLineAsSet', 'PreviousLine', 'NextLine', 'PreviousLineStop', 'NextLineStop', 'ReplayLine']);
 const SUBTITLE_FILE = /\.(srt|ass|ssa|vtt|ttml|dfxp|xml)$/i;
@@ -141,7 +143,9 @@ class Session {
   /** Simple lookup: lines' words looked up ahead, so the card has the next one's as it gets there, by text and translation. */
   private ahead = new Map<string, LookupResult>();
   /** A line clicked in the transcript, and the word clicked in it: looked up once it's playing. */
-  private pendingWord: { line: number; index: number } | null = null;
+  private pendingWord: { line: number; index: number; pause?: boolean } | null = null;
+  /** The key holding the peek, so letting it go ends the peek whatever was held with it. */
+  private peekCode = '';
   /** The card's lookup, kept as one, so the transcript sees when it changes. */
   private cardLookup: { from: Lookup | 'none'; card: CardLookup } | null = null;
   /** The panel's line is held down, to peek. */
@@ -1021,6 +1025,13 @@ class Session {
     if (index !== this.lineIndex) this.pinned = false;
     this.lineIndex = index;
     this.lineActive = active;
+    // on from a line's last word, over the video: the next line's first word, once it's there
+    const carried = this.pendingWord;
+    if (carried && !this.panelOut && carried.line === index) {
+      this.pendingWord = null;
+      this.pinned = true;
+      void this.lookUp(carried.index, undefined, carried.pause ?? false);
+    }
     // as the app: each line to the clipboard as it starts, for other tools
     if (active && index !== this.copiedLine && this.hello.copyLines) {
       this.copiedLine = index;
@@ -1150,7 +1161,7 @@ class Session {
       if (pending.line !== this.lineIndex) return;
       this.pendingWord = null;
       this.autoLookedUp = this.lineIndex;
-      void this.lookUp(pending.index, undefined, false);
+      void this.lookUp(pending.index, undefined, pending.pause ?? false);
       return;
     }
     // Every line comes with a word looked up unless the user already picked one.
@@ -1484,7 +1495,10 @@ class Session {
       return this.swallow(event);
     }
     if (action === 'Peek') {
-      if (!event.repeat) this.peeking = true;
+      if (!event.repeat) {
+        this.peeking = true;
+        this.peekCode = event.code;
+      }
       return this.swallow(event);
     }
     // without lines, the site keeps its keys (Netflix's arrows seek)
@@ -1564,10 +1578,6 @@ class Session {
     }
   }
 
-  private get peekCode() {
-    return 'Key' + (this.hello?.keys.Peek?.[0] ?? 'I');
-  }
-
   /**
    * No pointer where a recording of the tab would have it: over the card being made, where its
    * picture's taken; without one, over the page.
@@ -1639,11 +1649,39 @@ class Session {
     const next = forward
       ? stops.find(([start]) => from == null || start >= from + Math.max(length, 1))
       : [...stops].reverse().find(([start]) => from == null || start < from);
-    if (!next) return;
+    if (!next) {
+      // on from the last word: the next line's first
+      if (forward) await this.stepIntoLine(this.lineIndex + 1);
+      return;
+    }
     this.pinned = !this.panelOut;
     const looking = this.lookUp(next[0]);
     this.stepped = { serial: this.lookupSerial, start: next[0] };
     await looking;
+  }
+
+  /**
+   * On from a line's last word: to the line after, with its first word looked up as a word key
+   * would. It stays paused if it was (or a lookup pauses it), as PlayerScreen.kt's does.
+   */
+  private async stepIntoLine(line: number) {
+    const cue = this.primary?.cues[line];
+    const video = this.site.video();
+    if (!cue?.text || !video || !this.hello) return;
+    const words = (await split(cue.text))?.words;
+    const first = words?.find(([start, end]) => /[\p{L}\p{N}]/u.test(cue.text.slice(start, end)));
+    if (cue !== this.primary?.cues[line] || !this.on) return;
+    this.pendingWord = first ? { line, index: first[0], pause: true } : null;
+    if (video.paused || this.hello.pauseOnLookup) {
+      if (!video.paused) {
+        this.site.pause();
+        this.pausedForLookup = !this.panelOut;
+      }
+      // just into the line, so the frame shown is the line's own
+      await this.site.seek(cue.start + this.offset + LAND_MARGIN);
+    } else {
+      await this.playLine(line, this.lineStop === 'every');
+    }
   }
 
   private async lookUp(start: number, length?: number, pause = true) {

@@ -19,12 +19,12 @@ enum class PlayerAction(val label: String, val defaults: List<String>, val note:
     ReplayLine("Replay this line, stop at its end", listOf(";")),
     PreviousWord("Look up the previous word", listOf(",", "Left")),
     NextWord("Look up the next word", listOf(".", "Right")),
-    Peek("Show the peek language", listOf("I"), "hold, or hold the line"),
+    Peek("Show the peek language", listOf("I", "/"), "hold, or hold the line"),
     SeekBack("Seek 5 s back", listOf("Y", "Shift+Left")),
     SeekForward("Seek 5 s forward", listOf("O", "Shift+Right")),
     SubtitlesEarlier("Shift subtitles 0.1 s earlier", listOf("N")),
     SubtitlesLater("Shift subtitles 0.1 s later", listOf("M")),
-    StopEveryLine("Stop at the end of every line, on or off", listOf("/", "U"), "or the button under the panel"),
+    StopEveryLine("Stop at the end of every line, on or off", listOf("'", "U"), "or the button under the panel"),
     Panel("Put the panel away, or bring it back", listOf("S"), "the line then goes over the video"),
     FullScreen("Full screen", listOf("F", "F11"), "or double-click"),
     FillFit("Fill the area, or fit the whole picture", listOf("Z"), "or ⌘ + scroll"),
@@ -157,12 +157,14 @@ class KeyMap private constructor(private val keys: Map<PlayerAction, List<KeyBin
             val json = runCatching { JSONObject(text) }.getOrNull()
                 ?: return Read(DEFAULT, listOf("This isn't a Mizune key map file"))
             val keys = json.optJSONObject("keys") ?: return Read(DEFAULT, listOf("This isn't a Mizune key map file"))
-            // keys from before ↑ and ↓ moved between lines, still as they were then, move to the new ones
-            val oldArrows = ARROWS_BEFORE.all { (action, before) ->
-                val names = keys.optJSONArray(action) ?: return@all true
-                (0 until names.length()).map { names.optString(it) } == before
+            // keys still as an older version's defaults had them move to the new ones, a group at a time
+            for (group in DEFAULTS_BEFORE) {
+                val unchanged = group.all { (action, before) ->
+                    val names = keys.optJSONArray(action) ?: return@all true
+                    (0 until names.length()).map { names.optString(it) } == before
+                }
+                if (unchanged) group.keys.forEach { keys.remove(it) }
             }
-            if (oldArrows) ARROWS_BEFORE.keys.forEach { keys.remove(it) }
             val problems = mutableListOf<String>()
             val actions = PlayerAction.entries.associateBy { it.name }
             keys.keySet().filter { it !in actions }.sorted().forEach { problems += "Unknown action \"$it\"" }
@@ -196,12 +198,16 @@ class KeyMap private constructor(private val keys: Map<PlayerAction, List<KeyBin
 }
 
 /**
- * The keys these actions had before ↑ and ↓ took over moving between lines, ← and → went to the
- * words, and / to stopping at every line.
+ * Default keys that have since changed, as they were: before ↑ and ↓ took over moving between
+ * lines, ← and → went to the words, ' to stopping at every line and / to peeking.
+ * A key map moves to the new keys of each group it left as it was.
  */
-private val ARROWS_BEFORE = mapOf(
-    "PreviousLine" to listOf("H", "Left"), "NextLine" to listOf("L", "Right"), "ReplayLine" to listOf(";", "Down"),
-    "PreviousWord" to listOf(","), "NextWord" to listOf("."), "StopEveryLine" to listOf("U"),
+private val DEFAULTS_BEFORE = listOf(
+    mapOf(
+        "PreviousLine" to listOf("H", "Left"), "NextLine" to listOf("L", "Right"), "ReplayLine" to listOf(";", "Down"),
+        "PreviousWord" to listOf(","), "NextWord" to listOf("."), "StopEveryLine" to listOf("U"),
+    ),
+    mapOf("Peek" to listOf("I")),
 )
 
 private val ANIME4K_DIGITS = setOf(Key.Zero, Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six)

@@ -231,10 +231,10 @@ export const DEFAULT_SETTINGS: Settings = {
     ReplayLine: [';'],
     PreviousWord: [',', 'Left'],
     NextWord: ['.', 'Right'],
-    Peek: ['I'],
+    Peek: ['I', '/'],
     SubtitlesEarlier: ['N'],
     SubtitlesLater: ['M'],
-    StopEveryLine: ['/', 'U'],
+    StopEveryLine: ["'", 'U'],
     Panel: ['S'],
     AddCard: ['A'],
     FillFit: ['Z'],
@@ -255,27 +255,33 @@ export function withDefaultKeys(keys: Record<string, string[]>): Record<string, 
 }
 
 /**
- * The changes made when ↑ and ↓ took over moving between lines, ← and → went to the words, and
- * / to stopping at every line: the keys saved before then, as the defaults had them.
+ * Default keys that have since changed, as they were (KeyMap.kt): before ↑ and ↓ took over moving
+ * between lines, ← and → went to the words, ' to stopping at every line and / to peeking.
  */
-const ARROWS_BEFORE: Record<string, string[]> = {
-  PreviousLine: ['H', 'Left'], NextLine: ['L', 'Right'], ReplayLine: [';', 'Down'],
-  PreviousWord: [','], NextWord: ['.'], StopEveryLine: ['U'],
-};
+const DEFAULTS_BEFORE: Record<string, string[]>[] = [
+  {
+    PreviousLine: ['H', 'Left'], NextLine: ['L', 'Right'], ReplayLine: [';', 'Down'],
+    PreviousWord: [','], NextWord: ['.'], StopEveryLine: ['U'],
+  },
+  { Peek: ['I'] },
+];
 
 /**
- * [keys] as saved, less those actions' keys if they're all still as they were (or not saved at
- * all): every setting saved stores the keys too, so keys no one changed move to the new ones.
+ * [keys] as saved, less each group's keys that are all still as they were (or not saved at all):
+ * every setting saved stores the keys too, so keys no one changed move to the new ones.
  */
-function withoutOldArrows(keys: Record<string, string[]>): Record<string, string[]> {
-  const unchanged = Object.entries(ARROWS_BEFORE).every(([action, before]) => !keys[action] || keys[action].join() === before.join());
-  if (!unchanged) return keys;
-  return Object.fromEntries(Object.entries(keys).filter(([action]) => !(action in ARROWS_BEFORE)));
+function withoutOldDefaults(keys: Record<string, string[]>): Record<string, string[]> {
+  let left = keys;
+  for (const group of DEFAULTS_BEFORE) {
+    const unchanged = Object.entries(group).every(([action, before]) => !left[action] || left[action].join() === before.join());
+    if (unchanged) left = Object.fromEntries(Object.entries(left).filter(([action]) => !(action in group)));
+  }
+  return left;
 }
 
 export async function loadSettings(): Promise<Settings> {
   const stored: Partial<Settings> = (await api.storage.local.get('settings')).settings ?? {};
-  return { ...DEFAULT_SETTINGS, ...stored, keys: withDefaultKeys(withoutOldArrows(stored.keys ?? {})) };
+  return { ...DEFAULT_SETTINGS, ...stored, keys: withDefaultKeys(withoutOldDefaults(stored.keys ?? {})) };
 }
 
 export async function saveSettings(changes: Partial<Settings>): Promise<Settings> {

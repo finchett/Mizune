@@ -17,7 +17,8 @@ class KeyMapTest {
         assertEquals(PlayerAction.NextLineAsSet, defaults.actionFor(KeyBinding(Key.DirectionDown)))
         assertEquals(PlayerAction.PreviousWord, defaults.actionFor(KeyBinding(Key.DirectionLeft)))
         assertEquals(PlayerAction.SeekBack, defaults.actionFor(KeyBinding(Key.DirectionLeft, shift = true)))
-        assertEquals(PlayerAction.StopEveryLine, defaults.actionFor(KeyBinding(Key.Slash)))
+        assertEquals(PlayerAction.StopEveryLine, defaults.actionFor(KeyBinding(Key.Apostrophe)))
+        assertEquals(PlayerAction.Peek, defaults.actionFor(KeyBinding(Key.Slash)))
         assertEquals(PlayerAction.FullScreen, defaults.actionFor(KeyBinding(Key.F11)))
         // Esc and Anime4K's keys aren't the key map's
         assertNull(defaults.actionFor(KeyBinding(Key.Escape)))
@@ -43,8 +44,16 @@ class KeyMapTest {
         assertTrue(read.problems.isEmpty())
         assertEquals(PlayerAction.PreviousWord, read.map.actionFor(KeyBinding(Key.DirectionLeft)))
         assertEquals(PlayerAction.NextLineAsSet, read.map.actionFor(KeyBinding(Key.DirectionDown)))
-        assertEquals(PlayerAction.StopEveryLine, read.map.actionFor(KeyBinding(Key.Slash)))
+        assertEquals(PlayerAction.StopEveryLine, read.map.actionFor(KeyBinding(Key.Apostrophe)))
         assertEquals(listOf(KeyBinding(Key.P)), read.map.keysFor(PlayerAction.Peek))
+        // Peek was changed, so it doesn't take /
+        assertNull(read.map.actionFor(KeyBinding(Key.Slash)))
+    }
+
+    @Test
+    fun aKeyMapSavedBeforeSlashPeekedTakesItIfPeekWasAsItWas() {
+        val read = KeyMap.fromJson("""{"mizune":"keys","version":1,"keys":{"Peek":["I"],"Panel":["Q"]}}""")
+        assertEquals(listOf(KeyBinding(Key.I), KeyBinding(Key.Slash)), read.map.keysFor(PlayerAction.Peek))
     }
 
     @Test

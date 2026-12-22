@@ -485,7 +485,7 @@ export class Tutorial {
         hint(hints, caps('ReplayLine'), 'Hear this line again');
         break;
       case 'peek':
-        hint(hints, caps('Peek'), 'Hold to peek, let go to hide');
+        hint(hints, (keys.Peek ?? []).map(capLabel), 'Hold to peek, let go to hide');
         break;
       case 'playback': {
         hints.classList.add('two');

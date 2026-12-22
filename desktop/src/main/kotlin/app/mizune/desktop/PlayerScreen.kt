@@ -592,7 +592,14 @@ internal fun PlayerScreen(
     var resumeAfterPopup by remember { mutableStateOf(false) }
     // opened from the keyboard, the entries over the video stay up with the pointer elsewhere
     var openedByKey by remember { mutableStateOf(false) }
+    // the line a word key is taking them on to, where what's open over the video stays open
+    var carryPopupTo by remember { mutableIntStateOf(-1) }
     LaunchedEffect(lineIndex, panelHidden) {
+        if (lineIndex == carryPopupTo) {
+            carryPopupTo = -1
+            return@LaunchedEffect
+        }
+        carryPopupTo = -1
         popupOpen = false
         openedByKey = false
         resumeAfterPopup = false
@@ -611,7 +618,66 @@ internal fun PlayerScreen(
     }
     // the word a key press last asked for, so that presses faster than their lookups still move on
     var stepped by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    /**
+     * On from a line's last word: to the line after, with its first word looked up. It stays
+     * paused if it was (or a lookup pauses it), and what's open over the video stays open.
+     */
+    fun stepIntoLine(target: Int) {
+        val track = session.primary.value ?: return
+        val cue = track.cues.getOrNull(target)?.takeIf { it.text.isNotEmpty() } ?: return
+        val text = cue.text
+        jumpJob?.cancel()
+        val mine = ++generation
+        jumpingTo = target
+        jumpJob = scope.launch {
+            val (found, words) = withContext(Dispatchers.IO) {
+                val words = splitLines[text] ?: runCatching { lineWords(app, text) }
+                    .onFailure { app.logError("split '$text'", it) }.getOrNull()
+                val first = words?.step(null, 0, true)
+                val result = first?.let { start ->
+                    runCatching { SubtitleLookup(app.lookup, text).at(start) }
+                        .onFailure { app.logError("lookup '$text' @$start", it) }
+                        .getOrNull()?.let { ActiveLookup(target, text, start, it) }
+                }
+                result to words
+            }
+            keep(words)
+            // overtaken meanwhile, by a click or another key
+            if (mine != generation) {
+                jumpingTo = -1
+                return@launch
+            }
+            if (found != null) {
+                lookup = found
+                stepped = generation to found.start
+            }
+            // as a word key does, over the video the word opens there (and stays, into the line)
+            if (settings.panelHidden || settings.simpleLookup) {
+                if (!popupOpen) openedByKey = true
+                openPopup()
+                carryPopupTo = target
+            }
+            val paused = session.paused.value || settings.pauseOnLookup
+            if (paused) {
+                session.pause()
+                // just into the line, so the frame shown isn't the one before it starts
+                session.seekTo(cue.start + session.offset.value + LAND_MARGIN_S)
+            } else {
+                session.playLine(target, stopAtEnd = settings.autoPause && !session.stopsHeld.value)
+            }
+            withTimeoutOrNull(JUMP_WAIT_MS) {
+                session.position.first { position ->
+                    val offset = session.offset.value
+                    track.indexAt(position - offset) == target && (paused || position > cue.start + offset)
+                }
+                session.lineIndex.first { it == target }
+            }
+            jumpingTo = -1
+        }
+    }
     fun stepWord(forward: Boolean) {
+        // still on the way to a line: the next press waits until it's there
+        if (jumpingTo >= 0) return
         val line = lookedUpLine
         val playing = lineIndex
         val text = primary?.cues?.getOrNull(line)?.text?.takeIf { it.isNotEmpty() } ?: return
@@ -629,7 +695,12 @@ internal fun PlayerScreen(
             val pending = stepped?.takeIf { showing && it.first == generation }?.second
             val start = pending ?: current?.start
             val length = if (pending != null) 1 else current?.result?.matchLength ?: 0
-            val next = words.step(start, length, forward) ?: return@launch
+            val next = words.step(start, length, forward)
+            if (next == null) {
+                // on from the last word: the next line's first
+                if (forward && line == playing) stepIntoLine(line + 1)
+                return@launch
+            }
             if (settings.panelHidden || settings.simpleLookup) {
                 if (!popupOpen) openedByKey = true
                 openPopup()
@@ -1578,6 +1649,8 @@ private const val SPLIT_LINES_KEPT = 1_000
 
 /** The longest the panel waits on a transcript click's jump before looking lines up again. */
 private const val JUMP_WAIT_MS = 2_000L
+/** How far into a line a paused jump lands, so the frame shown is the line's own. */
+private const val LAND_MARGIN_S = 0.05
 
 internal const val PEEK_OFF = "Peeking is off. Choose a peek language in Settings, or a translation track under ⚙."
 
