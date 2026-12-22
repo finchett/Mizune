@@ -222,17 +222,19 @@ export const DEFAULT_SETTINGS: Settings = {
   imageHeight: 360,
   imageAnimated: true,
   keys: {
-    PreviousLine: ['H', 'Left'],
-    NextLine: ['L', 'Right'],
+    PreviousLineAsSet: ['Up'],
+    NextLineAsSet: ['Down'],
+    PreviousLine: ['H'],
+    NextLine: ['L'],
     PreviousLineStop: ['J'],
     NextLineStop: ['K'],
-    ReplayLine: [';', 'Down'],
-    PreviousWord: [','],
-    NextWord: ['.'],
+    ReplayLine: [';'],
+    PreviousWord: [',', 'Left'],
+    NextWord: ['.', 'Right'],
     Peek: ['I'],
     SubtitlesEarlier: ['N'],
     SubtitlesLater: ['M'],
-    StopEveryLine: ['U'],
+    StopEveryLine: ['/', 'U'],
     Panel: ['S'],
     AddCard: ['A'],
     FillFit: ['Z'],
@@ -252,9 +254,28 @@ export function withDefaultKeys(keys: Record<string, string[]>): Record<string, 
   return { ...Object.fromEntries(defaults), ...keys };
 }
 
+/**
+ * The changes made when ↑ and ↓ took over moving between lines, ← and → went to the words, and
+ * / to stopping at every line: the keys saved before then, as the defaults had them.
+ */
+const ARROWS_BEFORE: Record<string, string[]> = {
+  PreviousLine: ['H', 'Left'], NextLine: ['L', 'Right'], ReplayLine: [';', 'Down'],
+  PreviousWord: [','], NextWord: ['.'], StopEveryLine: ['U'],
+};
+
+/**
+ * [keys] as saved, less those actions' keys if they're all still as they were (or not saved at
+ * all): every setting saved stores the keys too, so keys no one changed move to the new ones.
+ */
+function withoutOldArrows(keys: Record<string, string[]>): Record<string, string[]> {
+  const unchanged = Object.entries(ARROWS_BEFORE).every(([action, before]) => !keys[action] || keys[action].join() === before.join());
+  if (!unchanged) return keys;
+  return Object.fromEntries(Object.entries(keys).filter(([action]) => !(action in ARROWS_BEFORE)));
+}
+
 export async function loadSettings(): Promise<Settings> {
   const stored: Partial<Settings> = (await api.storage.local.get('settings')).settings ?? {};
-  return { ...DEFAULT_SETTINGS, ...stored, keys: withDefaultKeys(stored.keys ?? {}) };
+  return { ...DEFAULT_SETTINGS, ...stored, keys: withDefaultKeys(withoutOldArrows(stored.keys ?? {})) };
 }
 
 export async function saveSettings(changes: Partial<Settings>): Promise<Settings> {

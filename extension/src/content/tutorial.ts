@@ -99,7 +99,7 @@ function words(): Picture {
 
 const LINE_HEIGHT = 38;
 
-/** The lines moving to the next and back again by → and ←, with ; replaying the one it's on. */
+/** The lines moving to the next and back again by ↓ and ↑, with ; replaying the one it's on. */
 function lines(keys: Record<string, string[]>): Picture {
   const box = h('div', 'pic lines');
   const list = h('div', 'demo-lines');
@@ -113,9 +113,9 @@ function lines(keys: Record<string, string[]>): Picture {
   };
   // the arrows, as the app's picture, if they're still bound; otherwise the first key
   const pick = (action: string, arrow: string, fallback: string) => (keys[action]?.includes(arrow) ? CAP_LABELS[arrow] : label(action, fallback));
-  const back = demoKey(pick('PreviousLine', 'Left', '←'));
+  const back = demoKey(pick('PreviousLineAsSet', 'Up', '↑'));
   const replay = demoKey(keys.ReplayLine?.includes(';') ? ';' : label('ReplayLine', ';'));
-  const next = demoKey(pick('NextLine', 'Right', '→'));
+  const next = demoKey(pick('NextLineAsSet', 'Down', '↓'));
   const keysRow = h('div', 'demo-keys');
   keysRow.append(back.element, replay.element, next.element);
   box.append(list, keysRow);
@@ -447,7 +447,6 @@ export class Tutorial {
   private stepText(step: Step): HTMLElement {
     const { keys, anki, panel, site } = this.options!;
     const caps = (action: string) => (keys[action]?.[0] ? [capLabel(keys[action][0])] : []);
-    const second = (action: string) => (keys[action]?.[1] ? [capLabel(keys[action][1])] : []);
     const peekKey = keys.Peek?.[0] ? capLabel(keys.Peek[0]) : null;
     const [title, body] = {
       words: ['Look up any word',
@@ -480,8 +479,8 @@ export class Tutorial {
         if (anki) hint(hints, caps('AddCard'), 'Save the word as an Anki card');
         break;
       case 'lines':
-        hint(hints, [...caps('PreviousLine'), ...caps('NextLine')], 'The previous or next line');
-        hint(hints, [...second('PreviousLine'), ...second('NextLine')], 'The same');
+        hint(hints, [...caps('PreviousLineAsSet'), ...caps('NextLineAsSet')], 'The previous or next line');
+        hint(hints, [...caps('PreviousLine'), ...caps('NextLine')], 'The same, and keep playing');
         hint(hints, [...caps('PreviousLineStop'), ...caps('NextLineStop')], 'Previous or next, stopping when it ends');
         hint(hints, caps('ReplayLine'), 'Hear this line again');
         break;

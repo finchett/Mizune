@@ -1727,8 +1727,8 @@ private const val POPUP_SWITCH_MS = 300
 private const val GROW_MS = 420
 
 /**
- * Back a line, replay it, on a line. Back and on keep to what the stop button says, so they never
- * change whether playback stops; replay stops at the line's end, as ; does.
+ * Back a line, replay it, on a line. Back and on keep to what the stop button says, as ↑ and ↓ do,
+ * so they never change whether playback stops; replay stops at the line's end, as ; does.
  */
 @Composable
 private fun LineButtons(
@@ -1739,14 +1739,14 @@ private fun LineButtons(
 ) {
     val stopping = lineStop(app, session) == LineStop.EVERY_LINE
     val keyMap = app.settings.keyMap
-    /** "H, or J to stop at its end", with whichever of the two actions have keys. */
+    /** "↑, or J to stop at its end", with whichever of the two actions have keys. */
     fun lineKeys(move: PlayerAction, stop: PlayerAction): String? {
         val keys = keyMap.label(move)
         val stopKeys = keyMap.label(stop)?.let { "$it to stop at its end" }
         return if (keys != null && stopKeys != null) "$keys, or $stopKeys" else keys ?: stopKeys
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Hint("Previous line", lineKeys(PlayerAction.PreviousLine, PlayerAction.PreviousLineStop)) {
+        Hint("Previous line", lineKeys(PlayerAction.PreviousLineAsSet, PlayerAction.PreviousLineStop)) {
             IconAction({ session.previousLine(stopAtEnd = stopping) }, color = color, hoverColor = hoverColor) {
                 LineSkipIcon(it, forward = false)
             }
@@ -1754,7 +1754,7 @@ private fun LineButtons(
         Hint("Replay this line", keyMap.label(PlayerAction.ReplayLine)) {
             IconAction({ session.replayLine(stopAtEnd = true) }, color = color, hoverColor = hoverColor) { ReplayIcon(it) }
         }
-        Hint("Next line", lineKeys(PlayerAction.NextLine, PlayerAction.NextLineStop)) {
+        Hint("Next line", lineKeys(PlayerAction.NextLineAsSet, PlayerAction.NextLineStop)) {
             IconAction({ session.nextLine(stopAtEnd = stopping) }, color = color, hoverColor = hoverColor) {
                 LineSkipIcon(it, forward = true)
             }

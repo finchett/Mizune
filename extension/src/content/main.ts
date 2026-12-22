@@ -362,6 +362,9 @@ class Session {
     // and one from before the word keys, which keeps any of them it gives to something else
     const taken = new Set(Object.values(hello.keys).flat());
     hello.keys = { PreviousWord: [','].filter((k) => !taken.has(k)), NextWord: ['.'].filter((k) => !taken.has(k)), ...hello.keys };
+    // and one from before ↑ and ↓ moved between lines
+    const given = new Set(Object.values(hello.keys).flat());
+    hello.keys = { PreviousLineAsSet: ['Up'].filter((k) => !given.has(k)), NextLineAsSet: ['Down'].filter((k) => !given.has(k)), ...hello.keys };
     // stopping at each line starts as the setting has it, and follows the setting when that's
     // changed; other settings read again leave it as it was last turned on or off here
     if (!this.hello || hello.autoPause !== this.hello.autoPause) this.autoPause = hello.autoPause;
@@ -1366,6 +1369,8 @@ class Session {
   private setAutoPause(on: boolean) {
     this.autoPause = on;
     this.keepPlaying = false;
+    // turned off, it doesn't stop even once
+    if (!on) this.stopAfterLine = -1;
     this.autoPausedLine = on && !this.lineActive ? this.lineIndex : -1;
     this.overlay.notice(on ? 'Stopping at the end of every line' : 'Playing on through the lines');
   }
@@ -1484,6 +1489,9 @@ class Session {
     if (!this.primary?.cues.length) return;
     if (event.repeat && action !== 'SubtitlesEarlier' && action !== 'SubtitlesLater') return this.swallow(event);
     switch (action) {
+      // as the panel's buttons: stopping as the stop button shows, so a hold by H or L stays
+      case 'PreviousLineAsSet': this.previousLine(this.lineStop === 'every'); break;
+      case 'NextLineAsSet': this.nextLine(this.lineStop === 'every'); break;
       case 'PreviousLine': this.previousLine(false); break;
       case 'NextLine': this.nextLine(false); break;
       case 'PreviousLineStop': this.previousLine(true); break;
@@ -1494,7 +1502,8 @@ class Session {
       case 'SubtitlesEarlier': this.shiftOffset(-0.1); break;
       case 'SubtitlesLater': this.shiftOffset(0.1); break;
       case 'StopEveryLine':
-        this.setAutoPause(!this.autoPause);
+        // as the button does: held off by H or L, stopping comes back on
+        this.setAutoPause(this.lineStop !== 'every');
         break;
       case 'Panel':
         if (this.panel) {

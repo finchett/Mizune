@@ -236,6 +236,7 @@ class BrowserHost(
 
         /** The player's keys that also work in the browser; the site keeps the rest (play, full screen). */
         val BROWSER_ACTIONS = listOf(
+            PlayerAction.PreviousLineAsSet, PlayerAction.NextLineAsSet,
             PlayerAction.PreviousLine, PlayerAction.NextLine, PlayerAction.PreviousLineStop,
             PlayerAction.NextLineStop, PlayerAction.ReplayLine, PlayerAction.SubtitlesEarlier,
             PlayerAction.SubtitlesLater, PlayerAction.StopEveryLine, PlayerAction.Panel, PlayerAction.AddCard,

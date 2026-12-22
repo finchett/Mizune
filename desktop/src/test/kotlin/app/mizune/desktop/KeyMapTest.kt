@@ -13,9 +13,11 @@ class KeyMapTest {
     fun theDefaultsAreTheKeysThePlayerAlwaysHad() {
         assertEquals(PlayerAction.PlayPause, defaults.actionFor(KeyBinding(Key.Spacebar)))
         assertEquals(PlayerAction.PreviousLine, defaults.actionFor(KeyBinding(Key.H)))
-        assertEquals(PlayerAction.PreviousLine, defaults.actionFor(KeyBinding(Key.DirectionLeft)))
+        assertEquals(PlayerAction.PreviousLineAsSet, defaults.actionFor(KeyBinding(Key.DirectionUp)))
+        assertEquals(PlayerAction.NextLineAsSet, defaults.actionFor(KeyBinding(Key.DirectionDown)))
+        assertEquals(PlayerAction.PreviousWord, defaults.actionFor(KeyBinding(Key.DirectionLeft)))
         assertEquals(PlayerAction.SeekBack, defaults.actionFor(KeyBinding(Key.DirectionLeft, shift = true)))
-        assertEquals(PlayerAction.ReplayLine, defaults.actionFor(KeyBinding(Key.DirectionDown)))
+        assertEquals(PlayerAction.StopEveryLine, defaults.actionFor(KeyBinding(Key.Slash)))
         assertEquals(PlayerAction.FullScreen, defaults.actionFor(KeyBinding(Key.F11)))
         // Esc and Anime4K's keys aren't the key map's
         assertNull(defaults.actionFor(KeyBinding(Key.Escape)))
@@ -27,8 +29,37 @@ class KeyMapTest {
         val read = KeyMap.fromJson("""{"mizune":"keys","version":1,"keys":{"AddCard":[","]}}""")
         assertTrue(read.problems.isEmpty())
         assertEquals(PlayerAction.AddCard, read.map.actionFor(KeyBinding(Key.Comma)))
-        assertTrue(read.map.keysFor(PlayerAction.PreviousWord).isEmpty())
+        assertEquals(listOf(KeyBinding(Key.DirectionLeft)), read.map.keysFor(PlayerAction.PreviousWord))
         assertEquals(PlayerAction.NextWord, read.map.actionFor(KeyBinding(Key.Period)))
+    }
+
+    @Test
+    fun aKeyMapSavedBeforeTheArrowsMovedTakesTheNewOnesIfItsLineKeysWereAsTheyWere() {
+        // as saved when ← and → moved between lines, ↓ replayed one and / did nothing; only Peek changed
+        val saved = """{"mizune":"keys","version":1,"keys":{
+            "PreviousLine":["H","Left"],"NextLine":["L","Right"],"ReplayLine":[";","Down"],
+            "PreviousWord":[","],"NextWord":["."],"StopEveryLine":["U"],"Peek":["P"]}}"""
+        val read = KeyMap.fromJson(saved)
+        assertTrue(read.problems.isEmpty())
+        assertEquals(PlayerAction.PreviousWord, read.map.actionFor(KeyBinding(Key.DirectionLeft)))
+        assertEquals(PlayerAction.NextLineAsSet, read.map.actionFor(KeyBinding(Key.DirectionDown)))
+        assertEquals(PlayerAction.StopEveryLine, read.map.actionFor(KeyBinding(Key.Slash)))
+        assertEquals(listOf(KeyBinding(Key.P)), read.map.keysFor(PlayerAction.Peek))
+    }
+
+    @Test
+    fun aKeyMapWithItsLineKeysChangedKeepsThem() {
+        val saved = """{"mizune":"keys","version":1,"keys":{
+            "PreviousLine":["H","Left"],"NextLine":["L","Right"],"ReplayLine":["R","Down"],
+            "PreviousWord":[","],"NextWord":["."],"StopEveryLine":["U"]}}"""
+        val read = KeyMap.fromJson(saved)
+        assertTrue(read.problems.isEmpty())
+        assertEquals(PlayerAction.PreviousLine, read.map.actionFor(KeyBinding(Key.DirectionLeft)))
+        assertEquals(PlayerAction.ReplayLine, read.map.actionFor(KeyBinding(Key.DirectionDown)))
+        assertEquals(listOf(KeyBinding(Key.U)), read.map.keysFor(PlayerAction.StopEveryLine))
+        // the new actions take only the keys nothing else has
+        assertEquals(listOf(KeyBinding(Key.DirectionUp)), read.map.keysFor(PlayerAction.PreviousLineAsSet))
+        assertTrue(read.map.keysFor(PlayerAction.NextLineAsSet).isEmpty())
     }
 
     @Test
@@ -50,16 +81,16 @@ class KeyMapTest {
 
     @Test
     fun replacingAndRemovingKeys() {
-        val (replaced, from) = defaults.bind(PlayerAction.PreviousLine, 0, KeyBinding(Key.B))
+        val (replaced, from) = defaults.bind(PlayerAction.PreviousWord, 0, KeyBinding(Key.B))
         assertNull(from)
-        assertEquals(listOf(KeyBinding(Key.B), KeyBinding(Key.DirectionLeft)), replaced.keysFor(PlayerAction.PreviousLine))
-        assertNull(replaced.actionFor(KeyBinding(Key.H)))
-        val removed = replaced.unbind(PlayerAction.PreviousLine, 1)
-        assertEquals(listOf(KeyBinding(Key.B)), removed.keysFor(PlayerAction.PreviousLine))
+        assertEquals(listOf(KeyBinding(Key.B), KeyBinding(Key.DirectionLeft)), replaced.keysFor(PlayerAction.PreviousWord))
+        assertNull(replaced.actionFor(KeyBinding(Key.Comma)))
+        val removed = replaced.unbind(PlayerAction.PreviousWord, 1)
+        assertEquals(listOf(KeyBinding(Key.B)), removed.keysFor(PlayerAction.PreviousWord))
         // a third key replaces nothing and isn't kept
-        val (two, _) = removed.bind(PlayerAction.PreviousLine, 1, KeyBinding(Key.C))
-        val (still, _) = two.bind(PlayerAction.PreviousLine, 2, KeyBinding(Key.D))
-        assertEquals(KeyMap.MAX_KEYS, still.keysFor(PlayerAction.PreviousLine).size)
+        val (two, _) = removed.bind(PlayerAction.PreviousWord, 1, KeyBinding(Key.C))
+        val (still, _) = two.bind(PlayerAction.PreviousWord, 2, KeyBinding(Key.D))
+        assertEquals(KeyMap.MAX_KEYS, still.keysFor(PlayerAction.PreviousWord).size)
     }
 
     @Test

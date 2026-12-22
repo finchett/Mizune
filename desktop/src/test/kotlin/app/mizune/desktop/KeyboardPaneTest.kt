@@ -31,13 +31,13 @@ class KeyboardPaneTest {
         val settings = fresh()
         setContent { DesktopTheme(AppTheme.Jade) { Column { PlayerKeyList(settings) } } }
 
-        // U is only Stop at the end of every line's
+        // U is only Stop at the end of every line's, its second key after /
         onNodeWithText("U").performClick()
         waitForIdle()
         onNodeWithText("Press a key…").assertExists()
         onNodeWithText("Press a key…").performKeyInput { pressKey(Key.B) }
         waitForIdle()
-        assertEquals(listOf(KeyBinding(Key.B)), settings.keyMap.keysFor(PlayerAction.StopEveryLine))
+        assertEquals(listOf(KeyBinding(Key.Slash), KeyBinding(Key.B)), settings.keyMap.keysFor(PlayerAction.StopEveryLine))
         assertEquals(0, onAllNodesWithText("Press a key…").fetchSemanticsNodes().size)
         Preferences.userRoot().node(node).removeNode()
     }
@@ -63,7 +63,7 @@ class KeyboardPaneTest {
         waitForIdle()
         onNodeWithText("Press a key…").performKeyInput { pressKey(Key.K) }
         waitForIdle()
-        assertEquals(listOf(KeyBinding(Key.K)), settings.keyMap.keysFor(PlayerAction.StopEveryLine))
+        assertEquals(listOf(KeyBinding(Key.Slash), KeyBinding(Key.K)), settings.keyMap.keysFor(PlayerAction.StopEveryLine))
         assertEquals(emptyList<KeyBinding>(), settings.keyMap.keysFor(PlayerAction.NextLineStop))
         onNodeWithText("K was ${PlayerAction.NextLineStop.label}").assertExists()
         Preferences.userRoot().node(node).removeNode()
@@ -77,7 +77,7 @@ class KeyboardPaneTest {
         waitForIdle()
         onNodeWithContentDescription("Remove").performClick()
         waitForIdle()
-        assertEquals(emptyList<KeyBinding>(), settings.keyMap.keysFor(PlayerAction.StopEveryLine))
+        assertEquals(listOf(KeyBinding(Key.Slash)), settings.keyMap.keysFor(PlayerAction.StopEveryLine))
         Preferences.userRoot().node(node).removeNode()
     }
 }

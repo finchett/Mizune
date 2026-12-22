@@ -189,6 +189,9 @@ fun main(args: Array<String>) {
             }
             when (keyMap.actionFor(pressed) ?: return false) {
                 PlayerAction.PlayPause -> current.togglePause()
+                // as the panel's buttons: stopping as the stop button shows, so a hold by H or L stays
+                PlayerAction.PreviousLineAsSet -> current.previousLine(stopAtEnd = app.settings.autoPause && !current.stopsHeld.value)
+                PlayerAction.NextLineAsSet -> current.nextLine(stopAtEnd = app.settings.autoPause && !current.stopsHeld.value)
                 PlayerAction.PreviousLine -> current.previousLine()
                 PlayerAction.NextLine -> current.nextLine()
                 PlayerAction.PreviousLineStop -> current.previousLine(stopAtEnd = true)
@@ -202,7 +205,8 @@ fun main(args: Array<String>) {
                 PlayerAction.SubtitlesEarlier -> current.shiftOffset(-0.1)
                 PlayerAction.SubtitlesLater -> current.shiftOffset(0.1)
                 PlayerAction.StopEveryLine -> {
-                    val on = !app.settings.autoPause
+                    // as the button does: held off by H or L, stopping comes back on
+                    val on = !app.settings.autoPause || current.stopsHeld.value
                     current.setAutoPause(on)
                     keys.notice = Notice(if (on) "Stopping at the end of every line" else "Playing straight through")
                 }

@@ -182,10 +182,8 @@ private fun StepText(step: TutorialStep, ankiEnabled: Boolean, keyMap: KeyMap) {
                 if (ankiEnabled) Hint(keyMap.caps(PlayerAction.AddCard), "Save the word as an Anki card")
             }
             TutorialStep.Lines -> Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                // each action's first key, then its second, as the user has them
-                fun second(action: PlayerAction) = listOfNotNull(keyMap.keysFor(action).getOrNull(1)?.label)
-                Hint(keyMap.caps(PlayerAction.PreviousLine) + keyMap.caps(PlayerAction.NextLine), "The previous or next line")
-                Hint(second(PlayerAction.PreviousLine) + second(PlayerAction.NextLine), "The same")
+                Hint(keyMap.caps(PlayerAction.PreviousLineAsSet) + keyMap.caps(PlayerAction.NextLineAsSet), "The previous or next line")
+                Hint(keyMap.caps(PlayerAction.PreviousLine) + keyMap.caps(PlayerAction.NextLine), "The same, and keep playing")
                 Hint(keyMap.caps(PlayerAction.PreviousLineStop) + keyMap.caps(PlayerAction.NextLineStop), "Previous or next, stopping when it ends")
                 Hint(keyMap.caps(PlayerAction.ReplayLine), "Hear this line again")
             }

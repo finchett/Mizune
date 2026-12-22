@@ -4,7 +4,7 @@
 // line buttons and the stop at a line's end at the bottom. Its left edge drags to make it wider.
 import { paintWords } from './vocabulary';
 import { Entry } from '../shared';
-import { addHints, ICONS, LineStop, STOP_HINTS } from './controls';
+import { addHints, cap, ICONS, LineStop, STOP_HINTS } from './controls';
 import { LookupMessages, renderLookup, Shown } from './lookup-view';
 import { ease, EASE, MOTION } from './motion';
 import { h } from '../dom';
@@ -260,20 +260,20 @@ export class Panel {
 
   setFooter(stop: LineStop, keys: Record<string, string[]>) {
     const lineKeys = (move: string, stopKey: string) => {
-      const k = keys[move]?.[0], s = keys[stopKey]?.[0];
+      const k = cap(keys[move]?.[0]), s = cap(keys[stopKey]?.[0]);
       const stopping = s ? `${s} to stop at its end` : undefined;
       return k && stopping ? `${k}, or ${stopping}` : k ?? stopping ?? '';
     };
     this.previous.dataset.hint = 'Previous line';
-    this.previous.dataset.key = lineKeys('PreviousLine', 'PreviousLineStop');
+    this.previous.dataset.key = lineKeys('PreviousLineAsSet', 'PreviousLineStop');
     this.replay.dataset.hint = 'Replay this line';
-    this.replay.dataset.key = keys.ReplayLine?.[0] ?? '';
+    this.replay.dataset.key = cap(keys.ReplayLine?.[0]) ?? '';
     this.next.dataset.hint = 'Next line';
-    this.next.dataset.key = lineKeys('NextLine', 'NextLineStop');
+    this.next.dataset.key = lineKeys('NextLineAsSet', 'NextLineStop');
     const className = `icon stop ${stop}`;
     if (this.stop.className !== className) this.stop.className = className;
     this.stop.dataset.hint = STOP_HINTS[stop];
-    this.stop.dataset.key = keys.StopEveryLine?.[0] ?? '';
+    this.stop.dataset.key = cap(keys.StopEveryLine?.[0]) ?? '';
   }
 
   // ---- the line -----------------------------------------------------------------------------

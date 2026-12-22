@@ -10,6 +10,7 @@
 
 import { EASE } from './motion';
 import { h } from '../dom';
+import { capLabel } from './keys';
 import { Previews } from './previews';
 
 export type LineStop = 'every' | 'held' | 'this' | 'none';
@@ -135,6 +136,9 @@ export const ICONS = {
     return svg(speaker + near + far);
   },
 };
+
+/** A key as its hint shows it ("↑", "⇧←"), or undefined for none. */
+export const cap = (binding: string | undefined) => (binding ? capLabel(binding) : undefined);
 
 export const STOP_HINTS: Record<LineStop, string> = {
   every: 'Stopping at the end of each line',
@@ -463,22 +467,22 @@ export class Controls {
     // the panel has its own, under the line
     this.stop.hidden = !state.lines || state.panel;
     const lineKeys = (move: string, stop: string) => {
-      const keys = state.keys[move]?.[0], stopKeys = state.keys[stop]?.[0];
+      const keys = cap(state.keys[move]?.[0]), stopKeys = cap(state.keys[stop]?.[0]);
       const stopping = stopKeys ? `${stopKeys} to stop at its end` : undefined;
       return keys && stopping ? `${keys}, or ${stopping}` : keys ?? stopping ?? '';
     };
     this.previous.dataset.hint = 'Previous line';
-    this.previous.dataset.key = lineKeys('PreviousLine', 'PreviousLineStop');
+    this.previous.dataset.key = lineKeys('PreviousLineAsSet', 'PreviousLineStop');
     this.replay.dataset.hint = 'Replay this line';
-    this.replay.dataset.key = state.keys.ReplayLine?.[0] ?? '';
+    this.replay.dataset.key = cap(state.keys.ReplayLine?.[0]) ?? '';
     this.next.dataset.hint = 'Next line';
-    this.next.dataset.key = lineKeys('NextLine', 'NextLineStop');
+    this.next.dataset.key = lineKeys('NextLineAsSet', 'NextLineStop');
     if (this.drawn.stop !== state.stop) {
       this.drawn.stop = state.stop;
       this.stop.className = `icon stop ${state.stop}`;
     }
     this.stop.dataset.hint = STOP_HINTS[state.stop];
-    this.stop.dataset.key = state.keys.StopEveryLine?.[0] ?? '';
+    this.stop.dataset.key = cap(state.keys.StopEveryLine?.[0]) ?? '';
 
     const volumeKey = `${state.muted}/${state.volume > 0.5 ? 2 : state.volume > 0 ? 1 : 0}`;
     if (this.drawn.volume !== volumeKey) {

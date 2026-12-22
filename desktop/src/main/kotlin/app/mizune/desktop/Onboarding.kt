@@ -627,7 +627,7 @@ private fun ColumnScope.DoneStep(app: DesktopApp) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Tip(listOf("Space"), "Play and pause")
-        Tip(listOf("←", "→"), "The previous or next line")
+        Tip(listOf("↑", "↓"), "The previous or next line")
         Tip(listOf("A"), "Turn the word you looked up into an Anki card")
     }
     Spacer(Modifier.height(12.dp))
