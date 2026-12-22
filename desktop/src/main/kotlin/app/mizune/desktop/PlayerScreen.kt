@@ -620,8 +620,8 @@ internal fun PlayerScreen(
     var stepped by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     /**
      * On from a line's last word: to the line after, with its first word looked up; or back from
-     * its first word ([forward] false) to the line before, at its last. It stays paused if it was
-     * (or a lookup pauses it), and what's open over the video stays open.
+     * its first word ([forward] false) to the line before, at its last. The line plays, stopping at
+     * its end as ↓ would, and what's open over the video stays open.
      */
     fun stepIntoLine(target: Int, forward: Boolean) {
         val track = session.primary.value ?: return
@@ -652,24 +652,19 @@ internal fun PlayerScreen(
                 lookup = found
                 stepped = generation to found.start
             }
-            // as a word key does, over the video the word opens there (and stays, into the line)
+            // as a word key does, over the video the word opens there (and stays, into the line); the
+            // line plays with it open, so closing it doesn't play again
             if (settings.panelHidden || settings.simpleLookup) {
                 if (!popupOpen) openedByKey = true
-                openPopup()
+                popupOpen = true
+                resumeAfterPopup = false
                 carryPopupTo = target
             }
-            val paused = session.paused.value || settings.pauseOnLookup
-            if (paused) {
-                session.pause()
-                // just into the line, so the frame shown isn't the one before it starts
-                session.seekTo(cue.start + session.offset.value + LAND_MARGIN_S)
-            } else {
-                session.playLine(target, stopAtEnd = settings.autoPause && !session.stopsHeld.value)
-            }
+            session.playLine(target, stopAtEnd = settings.autoPause && !session.stopsHeld.value)
             withTimeoutOrNull(JUMP_WAIT_MS) {
                 session.position.first { position ->
                     val offset = session.offset.value
-                    track.indexAt(position - offset) == target && (paused || position > cue.start + offset)
+                    position > cue.start + offset && track.indexAt(position - offset) == target
                 }
                 session.lineIndex.first { it == target }
             }
@@ -1650,8 +1645,6 @@ private const val SPLIT_LINES_KEPT = 1_000
 
 /** The longest the panel waits on a transcript click's jump before looking lines up again. */
 private const val JUMP_WAIT_MS = 2_000L
-/** How far into a line a paused jump lands, so the frame shown is the line's own. */
-private const val LAND_MARGIN_S = 0.05
 
 internal const val PEEK_OFF = "Peeking is off. Choose a peek language in Settings, or a translation track under ⚙."
 
