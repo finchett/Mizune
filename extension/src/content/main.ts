@@ -36,6 +36,8 @@ const PROTOCOL = 1;
 const END_MARGIN = 0.05;
 /** Paused less than this into a line counts as at its start, where "previous" goes further back. */
 const REPLAY_MARGIN = 0.5;
+/** How far into a line a paused jump lands (s). */
+const LAND_MARGIN = 0.05;
 /** The keys that move to a line. */
 const LINE_ACTIONS = new Set(['PreviousLineAsSet', 'NextLineAsSet', 'PreviousLine', 'NextLine', 'PreviousLineStop', 'NextLineStop', 'ReplayLine']);
 const SUBTITLE_FILE = /\.(srt|ass|ssa|vtt|ttml|dfxp|xml)$/i;
@@ -1660,8 +1662,9 @@ class Session {
 
   /**
    * On from a line's last word: to the line after, with its first word looked up as a word key
-   * would; or back from its first word ([forward] false) to the line before, at its last. The
-   * line plays, stopping at its end as ↓ would, as PlayerScreen.kt's does.
+   * would; or back from its first word ([forward] false) to the line before, at its last. Going on,
+   * the line plays, stopping at its end as ↓ would; going back, it waits paused at the line's
+   * start, as PlayerScreen.kt's does.
    */
   private async stepIntoLine(line: number, forward: boolean) {
     const cue = this.primary?.cues[line];
@@ -1670,10 +1673,14 @@ class Session {
     const stops = words?.filter(([start, end]) => /[\p{L}\p{N}]/u.test(cue.text.slice(start, end)));
     const word = forward ? stops?.[0] : stops?.[stops.length - 1];
     if (cue !== this.primary?.cues[line] || !this.on) return;
-    // the word's looked up without pausing, and the line plays with it open, so closing it doesn't play again
+    // the word's looked up without pausing, and the line plays or waits with it open, so closing
+    // it doesn't play again
     this.pendingWord = word ? { line, index: word[0] } : null;
     this.pausedForLookup = false;
-    await this.playLine(line, this.lineStop === 'every');
+    if (forward) return this.playLine(line, this.lineStop === 'every');
+    this.site.pause();
+    // just into the line, so the frame shown is the line's own
+    await this.site.seek(cue.start + this.offset + LAND_MARGIN);
   }
 
   private async lookUp(start: number, length?: number, pause = true) {
