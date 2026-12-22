@@ -36,6 +36,8 @@ const PROTOCOL = 1;
 const END_MARGIN = 0.05;
 /** Paused less than this into a line counts as at its start, where "previous" goes further back. */
 const REPLAY_MARGIN = 0.5;
+/** The keys that move to a line. */
+const LINE_ACTIONS = new Set(['PreviousLineAsSet', 'NextLineAsSet', 'PreviousLine', 'NextLine', 'PreviousLineStop', 'NextLineStop', 'ReplayLine']);
 const SUBTITLE_FILE = /\.(srt|ass|ssa|vtt|ttml|dfxp|xml)$/i;
 
 const background = (message: ToBackground): Promise<any> => api.runtime.sendMessage(message);
@@ -1488,6 +1490,12 @@ class Session {
     // without lines, the site keeps its keys (Netflix's arrows seek)
     if (!this.primary?.cues.length) return;
     if (event.repeat && action !== 'SubtitlesEarlier' && action !== 'SubtitlesLater') return this.swallow(event);
+    // a key moving to a line closes a word's lookup over the video, leaving playback to the key:
+    // the line may not change at once (↓ while paused carries on first)
+    if (LINE_ACTIONS.has(action) && this.overlay.lookupOpen) {
+      this.pausedForLookup = false;
+      this.closeLookup();
+    }
     switch (action) {
       // as the panel's buttons: stopping as the stop button shows, so a hold by H or L stays
       case 'PreviousLineAsSet': this.previousLine(this.lineStop === 'every'); break;

@@ -187,7 +187,9 @@ fun main(args: Array<String>) {
                 }
                 return true
             }
-            when (keyMap.actionFor(pressed) ?: return false) {
+            val action = keyMap.actionFor(pressed) ?: return false
+            if (action in LINE_ACTIONS) keys.onLineKey()
+            when (action) {
                 PlayerAction.PlayPause -> current.togglePause()
                 // as the panel's buttons: stopping as the stop button shows, so a hold by H or L stays
                 PlayerAction.PreviousLineAsSet -> current.previousLine(stopAtEnd = app.settings.autoPause && !current.stopsHeld.value)
@@ -393,6 +395,12 @@ fun main(args: Array<String>) {
         }
     }
 }
+
+/** The keys that move to a line, which close a word's lookup over the video. */
+private val LINE_ACTIONS = setOf(
+    PlayerAction.PreviousLineAsSet, PlayerAction.NextLineAsSet, PlayerAction.PreviousLine, PlayerAction.NextLine,
+    PlayerAction.PreviousLineStop, PlayerAction.NextLineStop, PlayerAction.ReplayLine,
+)
 
 private val ANIME4K_KEYS = listOf(Key.Zero, Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six)
 

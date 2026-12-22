@@ -196,6 +196,8 @@ class PlayerKeys {
     var onPlayNext: (() -> Unit)? = null
     /** Closes what's open over the video (a word's lookup), if anything is: Esc does this first. */
     var onDismiss: (() -> Unit)? = null
+    /** A key moves to a line: a word's lookup over the video closes, leaving playback to the key. */
+    var onLineKey: () -> Unit = {}
     /** What a key just changed, said briefly over the video. */
     var notice by mutableStateOf<Notice?>(null)
     /** Takes every key while the first-play tutorial is up, so none reaches the player. */
@@ -651,6 +653,15 @@ internal fun PlayerScreen(
     DisposableEffect(keys, closePopup != null) {
         keys.onDismiss = closePopup
         onDispose { keys.onDismiss = null }
+    }
+    // the line may not change at once (↓ while paused carries on first), so it closes here
+    DisposableEffect(keys) {
+        keys.onLineKey = {
+            popupOpen = false
+            openedByKey = false
+            resumeAfterPopup = false
+        }
+        onDispose { keys.onLineKey = {} }
     }
 
     val rounded = settings.roundedCorners
