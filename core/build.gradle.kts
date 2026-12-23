@@ -37,7 +37,30 @@ kotlin {
         generateTypeScriptDefinitions()
     }
 
+    // Keep native tooling and SDK downloads out of desktop and Android builds.
+    val apple = providers.gradleProperty("ios").isPresent
+    if (apple) {
+        applyDefaultHierarchyTemplate()
+        listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+            target.binaries.framework {
+                baseName = "MizuneCore"
+                isStatic = true
+            }
+        }
+    }
+
     sourceSets {
+        // Exercise the Swift-facing study logic with the desktop SQLite driver as well.
+        jvmTest.get().kotlin.srcDir("../ios/Study")
+        if (apple) {
+            val iosMain by getting {
+                kotlin.srcDir("../ios/Study")
+                dependencies {
+                    implementation("androidx.sqlite:sqlite-bundled:2.6.2")
+                    implementation("com.squareup.okio:okio:3.16.4")
+                }
+            }
+        }
         commonMain.dependencies {
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
         }
