@@ -34,6 +34,7 @@ private struct Picture: UIViewRepresentable {
 private struct JapaneseLine: UIViewRepresentable {
     let text: String
     let size: Double
+    let overlay: Bool
     let result: Lookup?
     let known: Set<String>
     let colour: Bool
@@ -63,7 +64,13 @@ private struct JapaneseLine: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
-        guard let width = proposal.width else { return nil }
+        guard var width = proposal.width else { return nil }
+        if overlay {
+            let bounds = uiView.attributedText.boundingRect(
+                with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            width = min(width, ceil(bounds.width))
+        }
         let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         return CGSize(width: width, height: height)
     }
@@ -447,7 +454,7 @@ struct PlayerView: View {
 
     private func subtitle(_ line: Line, overlay: Bool) -> some View {
         ZStack {
-            JapaneseLine(text: line.text, size: size, result: player.result, known: player.known, colour: colour,
+            JapaneseLine(text: line.text, size: size, overlay: overlay, result: player.result, known: player.known, colour: colour,
                 ink: overlay ? .white : palette.ink, highlight: overlay ? .white : palette.ink,
                 showSelection: !overlay || lookupSheet, blank: { videoTap() },
                 action: { offset, length in
