@@ -8,7 +8,25 @@ plugins {
 // jsMain the browser's.
 kotlin {
     jvmToolchain(17)
-    jvm()
+    val jvm = jvm()
+    // The Android runner can use commonTest compiled for the JVM, including its
+    // access to internal APIs. Leave JDBC and the other host-only tests behind.
+    val androidTests = configurations.consumable("androidCoreTests")
+    val sharedTests = tasks.register<Jar>("androidCoreTestsJar") {
+        archiveClassifier.set("android-tests")
+        val sources = file("src/commonTest/kotlin")
+        val classes = sources.walkTopDown().filter { it.extension == "kt" }
+            .map { it.relativeTo(sources).invariantSeparatorsPath.removeSuffix(".kt") }
+            .toList()
+        from(jvm.compilations["test"].output.classesDirs) {
+            for (name in classes) {
+                include("$name.class", "$name\$*.class", "${name}Kt.class", "${name}Kt\$*.class")
+            }
+            include("app/mizune/TestResources_jvmKt.class")
+        }
+        from("src/commonTest/resources")
+    }
+    artifacts.add(androidTests.name, sharedTests)
     js {
         // the extension's worker; the tests run under Node, which needs no browser installed
         browser { testTask { enabled = false } }

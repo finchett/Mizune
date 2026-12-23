@@ -100,7 +100,21 @@ and made-up shows. Give it a folder to write to, as a full path:
 MIZUNE_TEST_SERVER_SHOTS="$PWD/shots" ./gradlew :desktop:test --tests '*ServerScreenshots'
 ```
 
-On-device Android tests are in `app/src/androidTest` and are run by hand, as described there.
+Run the Android unit tests with `./gradlew :app:test`. For the release variant,
+run `./gradlew -PtestBuildType=release :app:test`.
+
+The Android test APK runs the tests from `core/src/commonTest` on the device
+alongside the media and subtitle tests in `app/src/androidTest`. For a dedicated
+emulator, build and install both debug APKs as described in `LineFramesTest.kt`.
+Use `adb shell run-as app.mizune` to put two fixtures in the app's internal
+`files` directory. Supply a moving clip with audio at least 304 seconds long as
+`test-video.mp4` and the bilingual picture subtitles described in
+`MlKitRecognizerTest.kt` as `pgs-test.mkv`. The following command requires both
+fixtures and leaves the video library alone.
+
+```sh
+adb shell am instrument -w -e syntheticMedia true app.mizune.test/androidx.test.runner.AndroidJUnitRunner
+```
 
 ## Debugging
 
