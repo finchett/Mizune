@@ -34,6 +34,48 @@ The native libraries aren't committed. `app/src/main/java/is/xyz/mpv/MPVLib.kt` 
 unchanged from the same mpv-android tag, because the prebuilt `libplayer.so` binds to that exact
 class. Update the two together.
 
+## Build iOS
+
+Use an Apple Silicon Mac with Xcode, iOS platform support, JDK 17 and XcodeGen
+(`brew install xcodegen`). Open Xcode once to finish installing the development tools.
+If the command line tools point to a different installation, set
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in the build environment.
+
+```sh
+ios/build.sh             # unsigned iPhone and iPad build
+ios/build.sh simulator   # arm64 simulator build
+ios/build.sh device Release  # optimised unsigned build
+```
+
+The scripts generate `ios/Mizune.xcodeproj` from `ios/project.yml`. To run on a phone,
+run `ios/generate.sh`, open the project, select your development team under Signing &
+Capabilities, then choose the phone and run the Mizune scheme. Regenerate the project
+after adding source files or changing the app version. Generated project changes are
+local and are replaced on regeneration.
+
+The app requires iOS 17 or later. The Xcode build phase runs Gradle with `-Pios` to
+build MizuneCore for the selected destination. The SwiftUI player uses a separate
+dynamic framework, MizuneMedia, for libmpv and FFmpeg. The build checks the linked
+framework for the expected LGPL configuration. On first use, `ios/media.py` downloads
+the pinned MPVKit manifest and the iOS dependencies of its LGPL product. It verifies
+the manifest and archive checksums and creates a local Swift package in `ios/build`.
+
+`ios/Tests/run.sh` runs the Swift and media reader tests on the Mac with Homebrew
+FFmpeg and mpv headers installed. The server and attachment tests use fixtures and
+temporary local connections. They do not require Anki or a media server.
+With an iPhone simulator running, `ios/Tests/native.sh` runs the shared Kotlin tests
+on iOS. It then imports the bundled dictionary and checks lookup, card fields and
+Japanese subtitles through the Swift interface.
+Pass the simulator UUID as an argument if more than one simulator is running.
+
+For the playback test, use a dedicated, booted iPhone simulator with its default
+Documents library. Run `ios/Tests/playback.sh UUID` with that simulator's UUID.
+The script installs the app and supplies a short synthetic MKV. The UI tests
+open library settings and switch between the Jellyfin and Plex forms without
+signing in. During playback they check word lookup, the full dictionary,
+subtitle settings and line swipes. In landscape they drag the study panel
+away, look up a word over the video and pull the panel back.
+
 ## Release
 
 ```sh
@@ -138,7 +180,11 @@ core/       Kotlin Multiplatform, shared by every platform. commonMain also buil
   library/     natural sort, video names
   servers/     Jellyfin and Plex clients, sign-in, and the loopback stream proxy
   update/      the signed update feed
-shared-ui/  Compose shared by both apps: dictionary panel, glossary renderer, themes
+ios/        SwiftUI for iPhone and iPad
+  App/         library, playback, settings, subtitle sources and AnkiMobile
+  Media/       dynamic framework for playback, extraction and picture subtitles
+  Study/       Kotlin entry points shared by the iOS framework and JVM tests
+shared-ui/  Compose shared by Android and desktop: dictionary panel, glossary renderer, themes
 app/        Android
   player/      MpvView (libmpv surface), PlayerSession (playback state, line stepping)
   subs/        sidecar and embedded subtitle loading via SAF
