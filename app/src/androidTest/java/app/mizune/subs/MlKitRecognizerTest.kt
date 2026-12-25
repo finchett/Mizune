@@ -36,10 +36,14 @@ import java.util.concurrent.TimeUnit
 class MlKitRecognizerTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    private val synthetic = InstrumentationRegistry.getArguments().getString("syntheticMedia") == "true"
+    private val directory get() = if (synthetic) context.filesDir else context.getExternalFilesDir(null)
+
     @Test
     fun readsAVideosPictureTracks() {
-        val video = File(context.getExternalFilesDir(null), "pgs-test.mkv")
-        assumeTrue("no ${video.path}", video.isFile)
+        val video = File(directory, "pgs-test.mkv")
+        if (synthetic) check(video.isFile) { "Supply a bilingual pgs-test.mkv" }
+        else assumeTrue("no ${video.path}", video.isFile)
         val (_, images) = RandomAccessFile(video, "r").use { MatroskaSubtitleExtractor(it.channel).extractAll() }
         val expected = mapOf("ja" to JAPANESE, "en" to ENGLISH)
         assertEquals(expected.keys, images.mapNotNull { SubtitleFiles.codeForTag(it.language) }.toSet())
@@ -63,7 +67,7 @@ class MlKitRecognizerTest {
     /** Logcat drops this app's info lines on some phones: the readings go to files/ocr-test.txt too. */
     private fun report(line: String) {
         Log.i("MlKitRecognizerTest", line)
-        File(context.getExternalFilesDir(null), "ocr-test.txt").appendText(line + "\n")
+        File(directory, "ocr-test.txt").appendText(line + "\n")
     }
 
     /** Full- and half-width question and exclamation marks look alike drawn small. */

@@ -4,6 +4,7 @@ import app.mizune.dictionary.Definition
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.GlossaryHtml
 import app.mizune.dictionary.TermEntry
+import app.mizune.subs.scriptRegex
 import kotlin.math.roundToLong
 
 /**
@@ -63,8 +64,10 @@ data class MinedWord(
 
     /** "Show 01_02m23s765ms_02m25s345ms", mpvacious's naming, safe as a file name everywhere. */
     fun mediaBaseName(): String {
-        val name = videoName.replace(Regex("""[\s　]+"""), "_").replace(Regex("""[^\p{L}\p{N}_\-]"""), "")
-            .take(60).ifEmpty { "clip" }
+        val spaced = videoName.replace(Regex("""[\s　]+"""), "_")
+        // Kotlin/Native drops literals mixed with Unicode categories in a negated class.
+        val name = Regex("""\p{L}+|\p{N}+|[-_]+""").findAll(spaced)
+            .joinToString("") { it.value }.take(60).ifEmpty { "clip" }
         return "${name}_${timestamp(start)}_${timestamp(end)}"
     }
 
@@ -126,7 +129,7 @@ object Furigana {
     fun anki(expression: String, reading: String): String {
         if (reading.isEmpty() || reading == expression) return expression
         // runs of kanji and of kana; the kana have to appear in the reading as they are
-        val runs = Regex("""[^\p{sc=Hiragana}\p{sc=Katakana}ー]+|[\p{sc=Hiragana}\p{sc=Katakana}ー]+""").findAll(expression)
+        val runs = scriptRegex("""[^\p{sc=Hiragana}\p{sc=Katakana}ー]+|[\p{sc=Hiragana}\p{sc=Katakana}ー]+""").findAll(expression)
             .map { it.value }.toList()
         val pattern = runs.joinToString("", "^", "$") { run ->
             if (isKana(run)) Regex.escape(DictionaryLookup.katakanaToHiragana(run)) else "(.+?)"
