@@ -196,6 +196,8 @@ class PlayerKeys {
     var onPlayNext: (() -> Unit)? = null
     /** Closes what's open over the video (a word's lookup), if anything is: Esc does this first. */
     var onDismiss: (() -> Unit)? = null
+    /** A key moves to a line: a word's lookup over the video closes, leaving playback to the key. */
+    var onLineKey: () -> Unit = {}
     /** What a key just changed, said briefly over the video. */
     var notice by mutableStateOf<Notice?>(null)
     /** Takes every key while the first-play tutorial is up, so none reaches the player. */
@@ -590,7 +592,14 @@ internal fun PlayerScreen(
     var resumeAfterPopup by remember { mutableStateOf(false) }
     // opened from the keyboard, the entries over the video stay up with the pointer elsewhere
     var openedByKey by remember { mutableStateOf(false) }
+    // the line a word key is taking them on to, where what's open over the video stays open
+    var carryPopupTo by remember { mutableIntStateOf(-1) }
     LaunchedEffect(lineIndex, panelHidden) {
+        if (lineIndex == carryPopupTo) {
+            carryPopupTo = -1
+            return@LaunchedEffect
+        }
+        carryPopupTo = -1
         popupOpen = false
         openedByKey = false
         resumeAfterPopup = false
@@ -609,7 +618,69 @@ internal fun PlayerScreen(
     }
     // the word a key press last asked for, so that presses faster than their lookups still move on
     var stepped by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    /**
+     * On from a line's last word: to the line after, with its first word looked up; or back from
+     * its first word ([forward] false) to the line before, at its last. Going on, the line plays,
+     * stopping at its end as ↓ would; going back, it waits paused at the line's start. What's open
+     * over the video stays open.
+     */
+    fun stepIntoLine(target: Int, forward: Boolean) {
+        val track = session.primary.value ?: return
+        val cue = track.cues.getOrNull(target)?.takeIf { it.text.isNotEmpty() } ?: return
+        val text = cue.text
+        jumpJob?.cancel()
+        val mine = ++generation
+        jumpingTo = target
+        jumpJob = scope.launch {
+            val (found, words) = withContext(Dispatchers.IO) {
+                val words = splitLines[text] ?: runCatching { lineWords(app, text) }
+                    .onFailure { app.logError("split '$text'", it) }.getOrNull()
+                val word = words?.step(null, 0, forward)
+                val result = word?.let { start ->
+                    runCatching { SubtitleLookup(app.lookup, text).at(start) }
+                        .onFailure { app.logError("lookup '$text' @$start", it) }
+                        .getOrNull()?.let { ActiveLookup(target, text, start, it) }
+                }
+                result to words
+            }
+            keep(words)
+            // overtaken meanwhile, by a click or another key
+            if (mine != generation) {
+                jumpingTo = -1
+                return@launch
+            }
+            if (found != null) {
+                lookup = found
+                stepped = generation to found.start
+            }
+            // as a word key does, over the video the word opens there (and stays, into the line); it
+            // plays or waits with it open, so closing it doesn't play again
+            if (settings.panelHidden || settings.simpleLookup) {
+                if (!popupOpen) openedByKey = true
+                popupOpen = true
+                resumeAfterPopup = false
+                carryPopupTo = target
+            }
+            if (forward) {
+                session.playLine(target, stopAtEnd = settings.autoPause && !session.stopsHeld.value)
+            } else {
+                session.pause()
+                // just into the line, so the frame shown isn't the one before it starts
+                session.seekTo(cue.start + session.offset.value + LAND_MARGIN_S)
+            }
+            withTimeoutOrNull(JUMP_WAIT_MS) {
+                session.position.first { position ->
+                    val offset = session.offset.value
+                    track.indexAt(position - offset) == target && (!forward || position > cue.start + offset)
+                }
+                session.lineIndex.first { it == target }
+            }
+            jumpingTo = -1
+        }
+    }
     fun stepWord(forward: Boolean) {
+        // still on the way to a line: the next press waits until it's there
+        if (jumpingTo >= 0) return
         val line = lookedUpLine
         val playing = lineIndex
         val text = primary?.cues?.getOrNull(line)?.text?.takeIf { it.isNotEmpty() } ?: return
@@ -627,7 +698,12 @@ internal fun PlayerScreen(
             val pending = stepped?.takeIf { showing && it.first == generation }?.second
             val start = pending ?: current?.start
             val length = if (pending != null) 1 else current?.result?.matchLength ?: 0
-            val next = words.step(start, length, forward) ?: return@launch
+            val next = words.step(start, length, forward)
+            if (next == null) {
+                // on from the last word: the next line's first; back from the first, the last line's last
+                if (line == playing) stepIntoLine(if (forward) line + 1 else line - 1, forward)
+                return@launch
+            }
             if (settings.panelHidden || settings.simpleLookup) {
                 if (!popupOpen) openedByKey = true
                 openPopup()
@@ -651,6 +727,15 @@ internal fun PlayerScreen(
     DisposableEffect(keys, closePopup != null) {
         keys.onDismiss = closePopup
         onDispose { keys.onDismiss = null }
+    }
+    // the line may not change at once (↓ while paused carries on first), so it closes here
+    DisposableEffect(keys) {
+        keys.onLineKey = {
+            popupOpen = false
+            openedByKey = false
+            resumeAfterPopup = false
+        }
+        onDispose { keys.onLineKey = {} }
     }
 
     val rounded = settings.roundedCorners
@@ -1567,6 +1652,8 @@ private const val SPLIT_LINES_KEPT = 1_000
 
 /** The longest the panel waits on a transcript click's jump before looking lines up again. */
 private const val JUMP_WAIT_MS = 2_000L
+/** How far into a line a paused jump lands, so the frame shown is the line's own. */
+private const val LAND_MARGIN_S = 0.05
 
 internal const val PEEK_OFF = "Peeking is off. Choose a peek language in Settings, or a translation track under ⚙."
 
@@ -1727,8 +1814,8 @@ private const val POPUP_SWITCH_MS = 300
 private const val GROW_MS = 420
 
 /**
- * Back a line, replay it, on a line. Back and on keep to what the stop button says, so they never
- * change whether playback stops; replay stops at the line's end, as ; does.
+ * Back a line, replay it, on a line. Back and on keep to what the stop button says, as ↑ and ↓ do,
+ * so they never change whether playback stops; replay stops at the line's end, as ; does.
  */
 @Composable
 private fun LineButtons(
@@ -1739,14 +1826,14 @@ private fun LineButtons(
 ) {
     val stopping = lineStop(app, session) == LineStop.EVERY_LINE
     val keyMap = app.settings.keyMap
-    /** "H, or J to stop at its end", with whichever of the two actions have keys. */
+    /** "↑, or J to stop at its end", with whichever of the two actions have keys. */
     fun lineKeys(move: PlayerAction, stop: PlayerAction): String? {
         val keys = keyMap.label(move)
         val stopKeys = keyMap.label(stop)?.let { "$it to stop at its end" }
         return if (keys != null && stopKeys != null) "$keys, or $stopKeys" else keys ?: stopKeys
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Hint("Previous line", lineKeys(PlayerAction.PreviousLine, PlayerAction.PreviousLineStop)) {
+        Hint("Previous line", lineKeys(PlayerAction.PreviousLineAsSet, PlayerAction.PreviousLineStop)) {
             IconAction({ session.previousLine(stopAtEnd = stopping) }, color = color, hoverColor = hoverColor) {
                 LineSkipIcon(it, forward = false)
             }
@@ -1754,7 +1841,7 @@ private fun LineButtons(
         Hint("Replay this line", keyMap.label(PlayerAction.ReplayLine)) {
             IconAction({ session.replayLine(stopAtEnd = true) }, color = color, hoverColor = hoverColor) { ReplayIcon(it) }
         }
-        Hint("Next line", lineKeys(PlayerAction.NextLine, PlayerAction.NextLineStop)) {
+        Hint("Next line", lineKeys(PlayerAction.NextLineAsSet, PlayerAction.NextLineStop)) {
             IconAction({ session.nextLine(stopAtEnd = stopping) }, color = color, hoverColor = hoverColor) {
                 LineSkipIcon(it, forward = true)
             }

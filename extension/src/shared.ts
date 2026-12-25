@@ -222,17 +222,19 @@ export const DEFAULT_SETTINGS: Settings = {
   imageHeight: 360,
   imageAnimated: true,
   keys: {
-    PreviousLine: ['H', 'Left'],
-    NextLine: ['L', 'Right'],
+    PreviousLineAsSet: ['Up'],
+    NextLineAsSet: ['Down'],
+    PreviousLine: ['H'],
+    NextLine: ['L'],
     PreviousLineStop: ['J'],
     NextLineStop: ['K'],
-    ReplayLine: [';', 'Down'],
-    PreviousWord: [','],
-    NextWord: ['.'],
-    Peek: ['I'],
+    ReplayLine: [';'],
+    PreviousWord: [',', 'Left'],
+    NextWord: ['.', 'Right'],
+    Peek: ['I', '/'],
     SubtitlesEarlier: ['N'],
     SubtitlesLater: ['M'],
-    StopEveryLine: ['U'],
+    StopEveryLine: ["'", 'U'],
     Panel: ['S'],
     AddCard: ['A'],
     FillFit: ['Z'],
@@ -252,9 +254,34 @@ export function withDefaultKeys(keys: Record<string, string[]>): Record<string, 
   return { ...Object.fromEntries(defaults), ...keys };
 }
 
+/**
+ * Default keys that have since changed, as they were (KeyMap.kt): before ↑ and ↓ took over moving
+ * between lines, ← and → went to the words, ' to stopping at every line and / to peeking.
+ */
+const DEFAULTS_BEFORE: Record<string, string[]>[] = [
+  {
+    PreviousLine: ['H', 'Left'], NextLine: ['L', 'Right'], ReplayLine: [';', 'Down'],
+    PreviousWord: [','], NextWord: ['.'], StopEveryLine: ['U'],
+  },
+  { Peek: ['I'] },
+];
+
+/**
+ * [keys] as saved, less each group's keys that are all still as they were (or not saved at all):
+ * every setting saved stores the keys too, so keys no one changed move to the new ones.
+ */
+function withoutOldDefaults(keys: Record<string, string[]>): Record<string, string[]> {
+  let left = keys;
+  for (const group of DEFAULTS_BEFORE) {
+    const unchanged = Object.entries(group).every(([action, before]) => !left[action] || left[action].join() === before.join());
+    if (unchanged) left = Object.fromEntries(Object.entries(left).filter(([action]) => !(action in group)));
+  }
+  return left;
+}
+
 export async function loadSettings(): Promise<Settings> {
   const stored: Partial<Settings> = (await api.storage.local.get('settings')).settings ?? {};
-  return { ...DEFAULT_SETTINGS, ...stored, keys: withDefaultKeys(stored.keys ?? {}) };
+  return { ...DEFAULT_SETTINGS, ...stored, keys: withDefaultKeys(withoutOldDefaults(stored.keys ?? {})) };
 }
 
 export async function saveSettings(changes: Partial<Settings>): Promise<Settings> {

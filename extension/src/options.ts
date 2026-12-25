@@ -1079,6 +1079,8 @@ const HEIGHTS = [240, 360, 480, 720];
 
 /** The player's actions that work in the browser, in the app's order, with its words (KeyMap.kt). */
 const ACTIONS: { name: string; label: string; note?: string }[] = [
+  { name: 'PreviousLineAsSet', label: 'Previous line', note: 'stops at its end while stopping at every line is on' },
+  { name: 'NextLineAsSet', label: 'Next line', note: 'while paused, carries on playing first' },
   { name: 'PreviousLine', label: 'Previous line, then keep playing' },
   { name: 'NextLine', label: 'Next line, then keep playing', note: 'while paused, carries on playing first' },
   { name: 'PreviousLineStop', label: 'Previous line, stop at its end' },

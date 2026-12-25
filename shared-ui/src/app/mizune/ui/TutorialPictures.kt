@@ -240,7 +240,7 @@ private val LineHeight = 38.dp
 private val LinesWidth = 230.dp
 
 /**
- * The lines moving to the next and back again: by → and ← in the panel's list, with ; replaying
+ * The lines moving to the next and back again: by ↓ and ↑ in the panel's list, with ; replaying
  * the one it's on, or with [touch] by a finger swiping across the panel, below the line.
  */
 @Composable
@@ -281,9 +281,9 @@ private fun LinesByKeys() {
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DemoKey("←", swell(t, 0.46f, 0.48f, 0.52f, 0.55f) > 0.5f)
+            DemoKey("↑", swell(t, 0.46f, 0.48f, 0.52f, 0.55f) > 0.5f)
             DemoKey(";", swell(t, 0.72f, 0.74f, 0.78f, 0.81f) > 0.5f)
-            DemoKey("→", swell(t, 0.18f, 0.20f, 0.24f, 0.27f) > 0.5f)
+            DemoKey("↓", swell(t, 0.18f, 0.20f, 0.24f, 0.27f) > 0.5f)
         }
     }
 }

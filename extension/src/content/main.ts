@@ -36,6 +36,10 @@ const PROTOCOL = 1;
 const END_MARGIN = 0.05;
 /** Paused less than this into a line counts as at its start, where "previous" goes further back. */
 const REPLAY_MARGIN = 0.5;
+/** How far into a line a paused jump lands (s). */
+const LAND_MARGIN = 0.05;
+/** The keys that move to a line. */
+const LINE_ACTIONS = new Set(['PreviousLineAsSet', 'NextLineAsSet', 'PreviousLine', 'NextLine', 'PreviousLineStop', 'NextLineStop', 'ReplayLine']);
 const SUBTITLE_FILE = /\.(srt|ass|ssa|vtt|ttml|dfxp|xml)$/i;
 
 const background = (message: ToBackground): Promise<any> => api.runtime.sendMessage(message);
@@ -140,6 +144,8 @@ class Session {
   private ahead = new Map<string, LookupResult>();
   /** A line clicked in the transcript, and the word clicked in it: looked up once it's playing. */
   private pendingWord: { line: number; index: number } | null = null;
+  /** The key holding the peek, so letting it go ends the peek whatever was held with it. */
+  private peekCode = '';
   /** The card's lookup, kept as one, so the transcript sees when it changes. */
   private cardLookup: { from: Lookup | 'none'; card: CardLookup } | null = null;
   /** The panel's line is held down, to peek. */
@@ -362,6 +368,9 @@ class Session {
     // and one from before the word keys, which keeps any of them it gives to something else
     const taken = new Set(Object.values(hello.keys).flat());
     hello.keys = { PreviousWord: [','].filter((k) => !taken.has(k)), NextWord: ['.'].filter((k) => !taken.has(k)), ...hello.keys };
+    // and one from before ↑ and ↓ moved between lines
+    const given = new Set(Object.values(hello.keys).flat());
+    hello.keys = { PreviousLineAsSet: ['Up'].filter((k) => !given.has(k)), NextLineAsSet: ['Down'].filter((k) => !given.has(k)), ...hello.keys };
     // stopping at each line starts as the setting has it, and follows the setting when that's
     // changed; other settings read again leave it as it was last turned on or off here
     if (!this.hello || hello.autoPause !== this.hello.autoPause) this.autoPause = hello.autoPause;
@@ -1016,6 +1025,13 @@ class Session {
     if (index !== this.lineIndex) this.pinned = false;
     this.lineIndex = index;
     this.lineActive = active;
+    // on from a line's last word, over the video: the next line's first word, once it's there
+    const carried = this.pendingWord;
+    if (carried && !this.panelOut && carried.line === index) {
+      this.pendingWord = null;
+      this.pinned = true;
+      void this.lookUp(carried.index, undefined, false);
+    }
     // as the app: each line to the clipboard as it starts, for other tools
     if (active && index !== this.copiedLine && this.hello.copyLines) {
       this.copiedLine = index;
@@ -1366,6 +1382,8 @@ class Session {
   private setAutoPause(on: boolean) {
     this.autoPause = on;
     this.keepPlaying = false;
+    // turned off, it doesn't stop even once
+    if (!on) this.stopAfterLine = -1;
     this.autoPausedLine = on && !this.lineActive ? this.lineIndex : -1;
     this.overlay.notice(on ? 'Stopping at the end of every line' : 'Playing on through the lines');
   }
@@ -1477,13 +1495,25 @@ class Session {
       return this.swallow(event);
     }
     if (action === 'Peek') {
-      if (!event.repeat) this.peeking = true;
+      if (!event.repeat) {
+        this.peeking = true;
+        this.peekCode = event.code;
+      }
       return this.swallow(event);
     }
     // without lines, the site keeps its keys (Netflix's arrows seek)
     if (!this.primary?.cues.length) return;
     if (event.repeat && action !== 'SubtitlesEarlier' && action !== 'SubtitlesLater') return this.swallow(event);
+    // a key moving to a line closes a word's lookup over the video, leaving playback to the key:
+    // the line may not change at once (↓ while paused carries on first)
+    if (LINE_ACTIONS.has(action) && this.overlay.lookupOpen) {
+      this.pausedForLookup = false;
+      this.closeLookup();
+    }
     switch (action) {
+      // as the panel's buttons: stopping as the stop button shows, so a hold by H or L stays
+      case 'PreviousLineAsSet': this.previousLine(this.lineStop === 'every'); break;
+      case 'NextLineAsSet': this.nextLine(this.lineStop === 'every'); break;
       case 'PreviousLine': this.previousLine(false); break;
       case 'NextLine': this.nextLine(false); break;
       case 'PreviousLineStop': this.previousLine(true); break;
@@ -1494,7 +1524,8 @@ class Session {
       case 'SubtitlesEarlier': this.shiftOffset(-0.1); break;
       case 'SubtitlesLater': this.shiftOffset(0.1); break;
       case 'StopEveryLine':
-        this.setAutoPause(!this.autoPause);
+        // as the button does: held off by H or L, stopping comes back on
+        this.setAutoPause(this.lineStop !== 'every');
         break;
       case 'Panel':
         if (this.panel) {
@@ -1545,10 +1576,6 @@ class Session {
       this.peeking = false;
       this.swallow(event);
     }
-  }
-
-  private get peekCode() {
-    return 'Key' + (this.hello?.keys.Peek?.[0] ?? 'I');
   }
 
   /**
@@ -1622,11 +1649,38 @@ class Session {
     const next = forward
       ? stops.find(([start]) => from == null || start >= from + Math.max(length, 1))
       : [...stops].reverse().find(([start]) => from == null || start < from);
-    if (!next) return;
+    if (!next) {
+      // on from the last word: the next line's first; back from the first, the last line's last
+      await this.stepIntoLine(forward ? this.lineIndex + 1 : this.lineIndex - 1, forward);
+      return;
+    }
     this.pinned = !this.panelOut;
     const looking = this.lookUp(next[0]);
     this.stepped = { serial: this.lookupSerial, start: next[0] };
     await looking;
+  }
+
+  /**
+   * On from a line's last word: to the line after, with its first word looked up as a word key
+   * would; or back from its first word ([forward] false) to the line before, at its last. Going on,
+   * the line plays, stopping at its end as ↓ would; going back, it waits paused at the line's
+   * start, as PlayerScreen.kt's does.
+   */
+  private async stepIntoLine(line: number, forward: boolean) {
+    const cue = this.primary?.cues[line];
+    if (!cue?.text || !this.hello) return;
+    const words = (await split(cue.text))?.words;
+    const stops = words?.filter(([start, end]) => /[\p{L}\p{N}]/u.test(cue.text.slice(start, end)));
+    const word = forward ? stops?.[0] : stops?.[stops.length - 1];
+    if (cue !== this.primary?.cues[line] || !this.on) return;
+    // the word's looked up without pausing, and the line plays or waits with it open, so closing
+    // it doesn't play again
+    this.pendingWord = word ? { line, index: word[0] } : null;
+    this.pausedForLookup = false;
+    if (forward) return this.playLine(line, this.lineStop === 'every');
+    this.site.pause();
+    // just into the line, so the frame shown is the line's own
+    await this.site.seek(cue.start + this.offset + LAND_MARGIN);
   }
 
   private async lookUp(start: number, length?: number, pause = true) {

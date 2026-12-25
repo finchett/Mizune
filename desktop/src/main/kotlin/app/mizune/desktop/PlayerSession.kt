@@ -317,6 +317,8 @@ class PlayerSession internal constructor(
     fun setAutoPause(enabled: Boolean) {
         settings.updateAutoPause(enabled)
         keepPlaying = false
+        // turned off, it doesn't stop even once
+        if (!enabled) stopAfterLine = -1
         autoPausedLine = _lineIndex.value.takeIf { enabled && !_lineActive.value } ?: -1
     }
 
