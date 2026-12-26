@@ -20,7 +20,8 @@ internal object VideoSpeech {
         val detector = SpeechDetector(RATE)
         try {
             listOf(
-                "config" to "no", "terminal" to "no", "idle" to "no", "keep-open" to "no",
+                // idle once: with no, mpv can find its playlist empty and quit before loadfile
+                "config" to "no", "terminal" to "no", "idle" to "once", "keep-open" to "no",
                 "load-scripts" to "no", "ytdl" to "no", "resume-playback" to "no",
                 "vid" to "no", "sid" to "no", "audio-display" to "no",
                 "alang" to languages,

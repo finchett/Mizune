@@ -14,8 +14,8 @@ their GPL parts. Everything else it bundles or downloads is listed here.
   `--enable-gpl`, `--enable-version3` or mbedtls, mpv with `-Dgpl=false`).
 - **libmpv and FFmpeg** (macOS): LGPL-2.1+, built in CI without their GPL parts
   (`desktop/scripts/build-libmpv-lgpl-macos.sh`; mpv with `-Dgpl=false`, which CI checks), with
-  Homebrew's dav1d, libass, libplacebo and the libraries they use, under their own LGPL or more
-  permissive licences. `release.sh --try` builds with Homebrew's GPL libmpv instead.
+  Homebrew's aom, dav1d, libass, libplacebo, Opus and the libraries they use, under their own LGPL
+  or more permissive licences. `release.sh --try` builds with Homebrew's GPL libmpv instead.
 - **libmpv and FFmpeg** (Windows, from
   [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild)): LGPL-2.1+, built without
   their GPL parts (`-Dgpl=false`, which CI checks).

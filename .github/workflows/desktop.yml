@@ -241,12 +241,12 @@ jobs:
           cache-provider: basic
       - name: Build FFmpeg and libmpv
         run: desktop/scripts/build-libmpv-lgpl-linux.sh "$RUNNER_TEMP/libmpv"
-      - name: libmpv plays a video
+      - name: libmpv plays a video and cuts an Anki card's media
         env:
           MIZUNE_TEST_MPV: "1"
         run: |
           export MIZUNE_TEST_RESOURCES="$RUNNER_TEMP/libmpv/lib" LD_LIBRARY_PATH="$RUNNER_TEMP/libmpv/lib"
-          ./gradlew --configure-on-demand --no-daemon :desktop:test --tests '*MpvPlaybackTest*' -i > mpv-test.log 2>&1 || { cat mpv-test.log; exit 1; }
+          ./gradlew --configure-on-demand --no-daemon :desktop:test --tests '*MpvPlaybackTest*' --tests '*VideoClipsTest*' --tests '*VideoSpeechTest*' -i > mpv-test.log 2>&1 || { cat mpv-test.log; exit 1; }
           grep -E "^\s*(mpv|ffmpeg|configuration):" mpv-test.log
           grep -q -- "-Dgpl=false" mpv-test.log
       - name: Build
@@ -339,12 +339,12 @@ jobs:
           brew install --quiet tesseract
           LIBMPV="$RUNNER_TEMP/libmpv/lib/libmpv.2.dylib" LIBMPV_PREFIX="$RUNNER_TEMP/libmpv" \
             desktop/scripts/bundle-libmpv-macos.sh "$RUNNER_TEMP/bundle"
-      - name: The bundled libmpv plays a video
+      - name: The bundled libmpv plays a video and cuts an Anki card's media
         env:
           MIZUNE_TEST_MPV: "1"
         run: |
           export MIZUNE_TEST_RESOURCES="$RUNNER_TEMP/bundle"
-          ./gradlew --configure-on-demand --no-daemon :desktop:test --tests '*MpvPlaybackTest*' -i > mpv-test.log 2>&1 || { cat mpv-test.log; exit 1; }
+          ./gradlew --configure-on-demand --no-daemon :desktop:test --tests '*MpvPlaybackTest*' --tests '*VideoClipsTest*' --tests '*VideoSpeechTest*' -i > mpv-test.log 2>&1 || { cat mpv-test.log; exit 1; }
           grep -E "^\s*(mpv|ffmpeg|configuration):" mpv-test.log
           grep -q -- "-Dgpl=false" mpv-test.log
           tar -C "$RUNNER_TEMP/bundle" -czf macos-arm64-libmpv.tar.gz .

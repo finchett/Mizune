@@ -177,7 +177,8 @@ object LineFrames {
         val lib = Mpv.INSTANCE
         val handle = lib.mpv_create() ?: error("mpv_create failed")
         try {
-            (listOf("config" to "no", "terminal" to "no", "keep-open" to "no", "idle" to "no") + options)
+            // idle once: with no, mpv can find its playlist empty and quit before loadfile gives it the video
+            (listOf("config" to "no", "terminal" to "no", "keep-open" to "no", "idle" to "once") + options)
                 .forEach { (name, value) -> lib.mpv_set_option_string(handle, name, value) }
             check(lib.mpv_initialize(handle) >= 0) { "mpv_initialize failed" }
             lib.mpv_command(handle, arrayOf("loadfile", path, null))
