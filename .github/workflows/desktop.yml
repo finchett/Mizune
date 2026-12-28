@@ -69,8 +69,8 @@ jobs:
         # so this one goes about a month after its date: then pick the newest LGPL x86_64 build
         # (not -v3) and its SHA-256, which the release's asset list gives.
         run: |
-          $url = "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-11-28-1eab28e7b5/mpv-dev-lgpl-x86_64-20261128-git-1eab28e7b5.7z"
-          $sha256 = "dea8e927e319983f6fb1d509e58816db64857addc3d4cfe8014e11d06ff3960b"
+          $url = "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-28-ec8b33a694/mpv-dev-lgpl-x86_64-20261228-git-ec8b33a694.7z"
+          $sha256 = "4cca8ed32be9eafc1228598416f5f3826aa14dabca00c9bf6d05da16b3d62423"
           Invoke-WebRequest $url -OutFile mpv-dev.7z
           $got = (Get-FileHash mpv-dev.7z -Algorithm SHA256).Hash.ToLower()
           if ($got -ne $sha256) { throw "mpv-dev.7z is $got, not the build expected ($sha256): gone, or changed" }
