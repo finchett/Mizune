@@ -21,7 +21,7 @@ export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PAT
 sudo apt-get update -q
 sudo apt-get install -yq --no-install-recommends \
     build-essential git ninja-build nasm pkg-config python3 python3-pip \
-    libdav1d-dev libva-dev libvdpau-dev libdrm-dev \
+    libaom-dev libdav1d-dev libopus-dev libva-dev libvdpau-dev libdrm-dev \
     libass-dev libfreetype-dev libfribidi-dev libharfbuzz-dev libfontconfig-dev \
     liblcms2-dev libuchardet-dev zlib1g-dev libjpeg-dev \
     libasound2-dev libpulse-dev \
@@ -48,9 +48,11 @@ curl -sSfL --retry 5 --retry-delay 10 --retry-all-errors "https://ffmpeg.org/rel
     || curl -sSfL --retry 5 --retry-delay 10 --retry-all-errors "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n$FFMPEG.tar.gz" \
         | tar xz --strip-components=1 -C "ffmpeg-$FFMPEG"
 cd "ffmpeg-$FFMPEG"
+# libopus and libaom encode the audio and pictures of Anki cards (VideoClips.kt)
 ./configure --prefix="$prefix" --enable-shared --disable-static \
     --disable-programs --disable-doc --disable-debug \
-    --enable-libdav1d --enable-vaapi --enable-vdpau
+    --enable-libdav1d --enable-vaapi --enable-vdpau \
+    --enable-libopus --enable-libaom
 # configure records whether GPL code is in; it mustn't be
 grep -q "#define CONFIG_GPL 0" config.h || { echo "error: FFmpeg was configured with GPL code" >&2; exit 1; }
 make -j"$jobs"
