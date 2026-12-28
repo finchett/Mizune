@@ -24,6 +24,10 @@ their GPL parts. Everything else it bundles or downloads is listed here.
   Tesseract and the other libraries they load come from Ubuntu 22.04's packages, gathered by
   [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy), under their own licences. The Linux
   `.deb` uses the system's own libmpv.
+- **Anki card media** (macOS and Linux AppImage): FFmpeg uses libaom (BSD-2-Clause) for AVIF
+  pictures and libopus (BSD-3-Clause) for audio. Homebrew's libaom also loads libvmaf
+  (BSD-2-Clause-Patent). The Mac app includes the notices in `Contents/app/resources/licences`.
+  The AppImage includes them in `usr/share/doc/libaom3` and `usr/share/doc/libopus0`.
 - **Tesseract on Windows** (from [UB Mannheim's build](https://github.com/UB-Mannheim/tesseract)):
   Apache-2.0, with the libraries it loads: Leptonica (BSD-2-Clause), libarchive (BSD), OpenSSL's
   libcrypto (Apache-2.0), and the zlib, bzip2, xz, zstd, lz4, libjpeg, libpng, libtiff, libwebp,

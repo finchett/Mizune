@@ -260,6 +260,8 @@ jobs:
           # the app's folder is named after the app ("Mizune"); inside, it's mizune
           cp -r desktop/build/compose/binaries/main/app/*/ AppDir/opt/mizune
           ls AppDir/opt/mizune/bin
+          # Keep the encoder notices at the same paths as in Ubuntu's packages.
+          cp --parents /usr/share/doc/{libaom3,libopus0}/copyright AppDir/
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           chmod +x linuxdeploy-x86_64.AppImage
           # libmpv and libtesseract, and every library they load that a desktop can't be counted on to have
@@ -287,6 +289,8 @@ jobs:
             # (those last three linuxdeploy leaves to the system on purpose, JACK so it matches the
             # sound server; every Fedora desktop has them, a bare container does not)
             ./dist/*.AppImage --appimage-extract > /dev/null
+            test -s squashfs-root/usr/share/doc/libaom3/copyright
+            test -s squashfs-root/usr/share/doc/libopus0/copyright
             # every bundled library finds what it needs
             missing=$(for lib in squashfs-root/usr/lib/*.so*; do LD_LIBRARY_PATH=squashfs-root/usr/lib ldd "$lib" | grep "not found" || true; done)
             if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
@@ -339,6 +343,8 @@ jobs:
           brew install --quiet tesseract
           LIBMPV="$RUNNER_TEMP/libmpv/lib/libmpv.2.dylib" LIBMPV_PREFIX="$RUNNER_TEMP/libmpv" \
             desktop/scripts/bundle-libmpv-macos.sh "$RUNNER_TEMP/bundle"
+          test -s "$RUNNER_TEMP/bundle/licences/libaom.txt"
+          test -s "$RUNNER_TEMP/bundle/licences/libopus.txt"
       - name: The bundled libmpv plays a video and cuts an Anki card's media
         env:
           MIZUNE_TEST_MPV: "1"
