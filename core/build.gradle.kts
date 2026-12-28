@@ -8,7 +8,25 @@ plugins {
 // jsMain the browser's.
 kotlin {
     jvmToolchain(17)
-    jvm()
+    val jvm = jvm()
+    // The Android runner can use commonTest compiled for the JVM, including its
+    // access to internal APIs. Leave JDBC and the other host-only tests behind.
+    val androidTests = configurations.consumable("androidCoreTests")
+    val sharedTests = tasks.register<Jar>("androidCoreTestsJar") {
+        archiveClassifier.set("android-tests")
+        val sources = file("src/commonTest/kotlin")
+        val classes = sources.walkTopDown().filter { it.extension == "kt" }
+            .map { it.relativeTo(sources).invariantSeparatorsPath.removeSuffix(".kt") }
+            .toList()
+        from(jvm.compilations["test"].output.classesDirs) {
+            for (name in classes) {
+                include("$name.class", "$name\$*.class", "${name}Kt.class", "${name}Kt\$*.class")
+            }
+            include("app/mizune/TestResources_jvmKt.class")
+        }
+        from("src/commonTest/resources")
+    }
+    artifacts.add(androidTests.name, sharedTests)
     js {
         // the extension's worker; the tests run under Node, which needs no browser installed
         browser { testTask { enabled = false } }
@@ -19,7 +37,30 @@ kotlin {
         generateTypeScriptDefinitions()
     }
 
+    // Keep native tooling and SDK downloads out of desktop and Android builds.
+    val apple = providers.gradleProperty("ios").isPresent
+    if (apple) {
+        applyDefaultHierarchyTemplate()
+        listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+            target.binaries.framework {
+                baseName = "MizuneCore"
+                isStatic = true
+            }
+        }
+    }
+
     sourceSets {
+        // Exercise the Swift-facing study logic with the desktop SQLite driver as well.
+        jvmTest.get().kotlin.srcDir("../ios/Study")
+        if (apple) {
+            val iosMain by getting {
+                kotlin.srcDir("../ios/Study")
+                dependencies {
+                    implementation("androidx.sqlite:sqlite-bundled:2.6.2")
+                    implementation("com.squareup.okio:okio:3.16.4")
+                }
+            }
+        }
         commonMain.dependencies {
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
         }

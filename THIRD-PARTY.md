@@ -1,7 +1,7 @@
 # Third-party software
 
 Mizune's own code is under the [Mozilla Public License 2.0](LICENSE). The mpv and FFmpeg it
-bundles are LGPL builds on every platform (Windows, macOS, Linux and Android), built without
+bundles are LGPL builds on every platform (Windows, macOS, Linux, Android and iOS), built without
 their GPL parts. Everything else it bundles or downloads is listed here.
 
 - **JMdict** (bundled): © Electronic Dictionary Research and Development Group, under
@@ -16,6 +16,12 @@ their GPL parts. Everything else it bundles or downloads is listed here.
   (`desktop/scripts/build-libmpv-lgpl-macos.sh`; mpv with `-Dgpl=false`, which CI checks), with
   Homebrew's dav1d, libass, libplacebo and the libraries they use, under their own LGPL or more
   permissive licences. `release.sh --try` builds with Homebrew's GPL libmpv instead.
+- **[MPVKit](https://github.com/mpvkit/MPVKit/tree/1.1.1)** (iOS) provides the LGPL-3.0
+  builds of libmpv and FFmpeg in the dynamically linked MizuneMedia framework.
+  The Xcode project selects the `MPVKit` product and checks the linked configuration.
+- **[Okio](https://github.com/square/okio)** and
+  **[AndroidX SQLite](https://developer.android.com/jetpack/androidx/releases/sqlite)**
+  (iOS) are Apache-2.0 libraries for reading ZIP files and accessing the bundled SQLite database.
 - **libmpv and FFmpeg** (Windows, from
   [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild)): LGPL-2.1+, built without
   their GPL parts (`-Dgpl=false`, which CI checks).

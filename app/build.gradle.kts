@@ -107,6 +107,8 @@ dependencies {
     // Anki cards: a second, headless libmpv for animated pictures (the player's JNI holds the first)
     implementation("net.java.dev.jna:jna:5.19.1@aar")
 
+    androidTestImplementation(project(mapOf("path" to ":core", "configuration" to "androidCoreTests")))
+    androidTestImplementation(kotlin("test-junit"))
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
 

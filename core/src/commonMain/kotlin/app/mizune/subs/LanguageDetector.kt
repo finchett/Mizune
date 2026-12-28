@@ -103,7 +103,7 @@ object LanguageDetector {
     }
 
     /** One letter of each script that counts, in the groups [scriptOf] reads (sc= is the same on the JVM and in JavaScript). */
-    private val SCRIPTS = Regex(
+    private val SCRIPTS = scriptRegex(
         """([\p{sc=Hiragana}\p{sc=Katakana}])|(\p{sc=Han})|(\p{sc=Hangul})|(\p{sc=Cyrillic})|(\p{sc=Arabic})|""" +
             """(\p{sc=Thai})|(\p{sc=Devanagari})|(\p{sc=Latin})""",
     )
@@ -141,3 +141,6 @@ object LanguageDetector {
         return if (scriptFor(tagCode) != scriptFor(detected)) detected else tagCode
     }
 }
+
+/** Kotlin/Native does not recognise Unicode script names in regular expressions. */
+internal expect fun scriptRegex(pattern: String): Regex

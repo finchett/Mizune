@@ -1,0 +1,116 @@
+name: Mizune
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  MPVKit:
+    path: build/MPVKit
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    CLANG_ENABLE_MODULES: YES
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ARCHS: arm64
+    ENABLE_DEBUG_DYLIB: NO
+    DEAD_CODE_STRIPPING: YES
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  MizuneMedia:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Media
+        headerVisibility: public
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.mizune.media
+      DEFINES_MODULE: YES
+      MACH_O_TYPE: mh_dylib
+      SKIP_INSTALL: YES
+    dependencies:
+      - package: MPVKit
+        product: MPVKit
+      - sdk: QuartzCore.framework
+      - sdk: UIKit.framework
+      - sdk: CoreText.framework
+      - sdk: Vision.framework
+      - sdk: CoreGraphics.framework
+    postBuildScripts:
+      - name: Check the media framework
+        script: bash "$SRCROOT/check-media.sh" "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
+        basedOnDependencyAnalysis: false
+  Mizune:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: ../app/src/main/assets/dictionaries/JMdict_english.zip
+        buildPhase: resources
+      - path: ../THIRD-PARTY.md
+        buildPhase: resources
+      - path: ../LICENSE
+        buildPhase: resources
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: Mizune
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationQueriesSchemes: [anki]
+        CFBundleURLTypes:
+          - CFBundleURLSchemes: [mizune]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationPortraitUpsideDown
+        NSLocalNetworkUsageDescription: Mizune connects to the media server you choose to play your videos.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Video
+            LSItemContentTypes: [public.movie, org.matroska.mkv, public.mpeg-4, com.apple.quicktime-movie]
+            LSHandlerRank: Alternate
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.mizune.ios
+        MARKETING_VERSION: ${MIZUNE_VERSION}
+        CURRENT_PROJECT_VERSION: 1
+        GENERATE_INFOPLIST_FILE: NO
+        FRAMEWORK_SEARCH_PATHS: $(inherited) "$(BUILT_PRODUCTS_DIR)/Study"
+        OTHER_LDFLAGS: $(inherited) -framework MizuneCore
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: MizuneMedia
+        embed: true
+    preBuildScripts:
+      - name: Build the shared Kotlin framework
+        script: bash "$SRCROOT/core.sh"
+        basedOnDependencyAnalysis: false
+  PlaybackTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.mizune.tests
+      TEST_TARGET_NAME: Mizune
+    dependencies:
+      - target: Mizune
+schemes:
+  Mizune:
+    build:
+      targets:
+        Mizune: all
+    test:
+      targets:
+        - PlaybackTests
+    run:
+      config: Debug
+    archive:
+      config: Release

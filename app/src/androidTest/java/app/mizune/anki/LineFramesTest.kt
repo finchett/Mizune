@@ -30,6 +30,12 @@ class LineFramesTest {
 
     /** The first video under the library folder, looking a few folders deep. */
     private fun video(): Uri? {
+        // Emulators can use a synthetic clip without granting access to a library.
+        if (InstrumentationRegistry.getArguments().getString("syntheticMedia") == "true") {
+            val clip = File(context.filesDir, "test-video.mp4")
+            check(clip.isFile) { "Supply a test-video.mp4 at least 304 seconds long" }
+            return Uri.fromFile(clip)
+        }
         val tree = Prefs(context).libraryTreeUri ?: return null
         fun find(dir: DocumentFile, depth: Int): DocumentFile? {
             for (file in dir.listFiles()) {
