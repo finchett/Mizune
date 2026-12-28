@@ -8,34 +8,62 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import java.io.File
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * A stretch of a video's audio as mono Opus in Ogg, made with Android's own codecs: the video
- * file is decoded to PCM by MediaCodec, and Android 10's Opus encoder and Ogg muxer write the
- * clip. (The app's libmpv can't encode audio, and is busy playing anyway.)
+ * A line of audio as mono Opus in Ogg. Android decodes the line where it can and mpv
+ * handles tracks Android misses. Both use Android's Opus encoder and Ogg muxer.
  */
 object AudioClipper {
     private const val RATE = 48_000
     private const val TIMEOUT_US = 10_000L
 
-    /** [start]..[end] seconds of audio track [audioIndex] (0 = the first), or the first track. */
-    fun clip(context: Context, video: Uri, start: Double, end: Double, audioIndex: Int?, out: File): Boolean {
-        val pcm = decode(context, video, start.coerceAtLeast(0.0), end, audioIndex) ?: return false
-        if (pcm.isEmpty()) return false
+    /** [audioTrack] is mpv's aid (1 = the first), [trackCount] the number of audio tracks it found. */
+    fun clip(context: Context, video: Uri, start: Double, end: Double, audioTrack: Int?, out: File, trackCount: Int? = null): Boolean {
+        val from = start.coerceAtLeast(0.0)
+        if (!from.isFinite() || !end.isFinite() || end <= from) return false
+        val aid = audioTrack ?: 1
+        val pcm = runCatching { decode(context, video, from, end, aid, trackCount) }.getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+            ?: runCatching { decodeWithMpv(context, video, from, end, aid) }.getOrNull()
+            ?: return false
         encode(pcm, out)
         return out.length() > 0
     }
 
+    internal fun decodeWithMpv(context: Context, video: Uri, start: Double, end: Double, aid: Int): FloatArray? {
+        val file = File.createTempFile("line", ".pcm", context.cacheDir)
+        try {
+            val finished = CardMpv.run(
+                context, video, start, end,
+                listOf(
+                    "aid" to aid.toString(), "vid" to "no", "sid" to "no", "audio-display" to "no",
+                    "ao" to "pcm", "ao-pcm-file" to file.path, "ao-pcm-waveheader" to "no",
+                    "audio-format" to "s16", "audio-samplerate" to RATE.toString(), "audio-channels" to "mono",
+                    "untimed" to "yes",
+                ),
+            )
+            if (!finished || file.length() < 2) return null
+            val samples = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            return FloatArray(samples.remaining()) { samples.get() / 32768f }
+        } finally {
+            file.delete()
+        }
+    }
+
     /** The audio between [start] and [end] as mono samples at [RATE]. */
-    private fun decode(context: Context, video: Uri, start: Double, end: Double, audioIndex: Int?): FloatArray? {
+    private fun decode(context: Context, video: Uri, start: Double, end: Double, aid: Int, trackCount: Int?): FloatArray? {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(context, video, null)
             val audioTracks = (0 until extractor.trackCount).filter {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")
             }
-            val track = audioTracks.getOrNull(audioIndex ?: 0) ?: audioTracks.firstOrNull() ?: return null
+            // MediaExtractor can omit a track entirely. Every index after it then refers to
+            // a different language, so let mpv select by its own track number.
+            if (trackCount != null && audioTracks.size != trackCount) return null
+            val track = audioTracks.getOrNull(aid - 1) ?: return null
             val format = extractor.getTrackFormat(track)
             extractor.selectTrack(track)
             val startUs = (start * 1_000_000).toLong()

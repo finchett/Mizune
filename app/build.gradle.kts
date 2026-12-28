@@ -104,7 +104,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.12.0-alpha03")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.12.0-alpha03")
 
-    // Anki cards: a second, headless libmpv for animated pictures (the player's JNI holds the first)
+    // A second, headless libmpv for Anki animations and audio Android can't decode.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
 
     androidTestImplementation("androidx.test:runner:1.7.0")

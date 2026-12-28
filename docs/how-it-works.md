@@ -89,7 +89,9 @@ the deck is refused before anything is cut.
   AnkiDroid's permission when cards are turned on. A second, headless libmpv (through JNA, since
   the player's JNI holds the first) decodes the line's frames, and the phone's AV1 encoder makes
   the AVIF: MediaMuxer writes an MP4, which is relabelled as an AVIF sequence. Phones without AV1
-  get an animated WebP. The audio is cut with Android's own codecs.
+  get an animated WebP. Android decodes the line's audio when it can. If Android misses a
+  track or can't decode the selected track, the second mpv reads the sound using the player's
+  track number. Android encodes the clip as Opus in either case.
 
 Any note type works: pick it, then choose what fills each field. mpvacious's *Japanese
 sentences* note type (often kept as *Japanese sentences+*) is filled in field by field. Get it

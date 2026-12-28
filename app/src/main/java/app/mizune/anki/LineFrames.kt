@@ -5,11 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Rect
 import android.net.Uri
-import com.sun.jna.Library
-import com.sun.jna.Native
-import com.sun.jna.Pointer
 import java.io.File
-import java.util.Locale
 
 /**
  * The frames of a stretch of video, decoded by a second, headless libmpv while the player keeps
@@ -32,20 +28,17 @@ object LineFrames {
         val report = StringBuilder()
         fun step(what: String) = report.append("$what at ${System.currentTimeMillis() - started} ms; ")
         try {
-            openVideo(context, video) { path ->
-                run(
-                    path,
-                    listOf(
-                        "vo" to "image", "vo-image-outdir" to dir.path,
-                        "vo-image-format" to "jpg", "vo-image-jpeg-quality" to "90",
-                        "vf" to "fps=$FPS,scale=-2:$height", "aid" to "no", "sid" to "no", "hwdec" to "no",
-                        // the same dither on every frame, so a still background stays identical
-                        // (mpv's default for 10-bit video is random)
-                        "zimg-dither" to "ordered",
-                        "hr-seek" to "yes", "start" to seconds(start), "end" to seconds(end),
-                    ),
-                )
-            }
+            CardMpv.run(
+                context, Uri.parse(video), start, end,
+                listOf(
+                    "vo" to "image", "vo-image-outdir" to dir.path,
+                    "vo-image-format" to "jpg", "vo-image-jpeg-quality" to "90",
+                    "vf" to "fps=$FPS,scale=-2:$height", "aid" to "no", "sid" to "no", "hwdec" to "no",
+                    // the same dither on every frame, so a still background stays identical
+                    // (mpv's default for 10-bit video is random)
+                    "zimg-dither" to "ordered",
+                ),
+            )
             val frames = dir.listFiles().orEmpty().filter { it.length() > 0 }.sortedBy { it.name }
             step("${frames.size} frames decoded")
             if (frames.isEmpty()) return null
@@ -158,56 +151,4 @@ object LineFrames {
     }
 
     private fun luma(p: Int) = ((p shr 16 and 0xFF) * 3 + (p shr 8 and 0xFF) * 6 + (p and 0xFF)) / 10
-
-    /** mpv gets a descriptor for content:// videos, opened here, rather than the player's content access. */
-    private fun <T> openVideo(context: Context, video: String, block: (String) -> T): T {
-        val uri = Uri.parse(video)
-        // a media server's video is read through the proxy, whose whole address mpv needs
-        if (uri.scheme == "http") return block(video)
-        if (uri.scheme != "content") return block(uri.path ?: video)
-        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: error("can't open $video")
-        return descriptor.use { block("fd://${it.fd}") }
-    }
-
-    // mpv reads a decimal point whatever the locale writes
-    private fun seconds(value: Double) = String.format(Locale.ROOT, "%.3f", value.coerceAtLeast(0.0))
-
-    /** Plays [path] headless with [options] until the file ends. */
-    private fun run(path: String, options: List<Pair<String, String>>, timeoutMs: Long = 30_000) {
-        val lib = Mpv.INSTANCE
-        val handle = lib.mpv_create() ?: error("mpv_create failed")
-        try {
-            // idle once: with no, mpv can find its playlist empty and quit before loadfile gives it the video
-            (listOf("config" to "no", "terminal" to "no", "keep-open" to "no", "idle" to "once") + options)
-                .forEach { (name, value) -> lib.mpv_set_option_string(handle, name, value) }
-            check(lib.mpv_initialize(handle) >= 0) { "mpv_initialize failed" }
-            lib.mpv_command(handle, arrayOf("loadfile", path, null))
-            val deadline = System.currentTimeMillis() + timeoutMs
-            while (System.currentTimeMillis() < deadline) {
-                when (lib.mpv_wait_event(handle, 0.25).getInt(0)) {
-                    EVENT_SHUTDOWN, EVENT_END_FILE -> break
-                }
-            }
-        } finally {
-            lib.mpv_terminate_destroy(handle)
-        }
-    }
-
-    private const val EVENT_SHUTDOWN = 1
-    private const val EVENT_END_FILE = 7
-
-    /** The few libmpv client calls a headless run needs; the library is the one the player loaded. */
-    @Suppress("FunctionName")
-    private interface Mpv : Library {
-        fun mpv_create(): Pointer?
-        fun mpv_initialize(handle: Pointer): Int
-        fun mpv_terminate_destroy(handle: Pointer)
-        fun mpv_set_option_string(handle: Pointer, name: String, value: String): Int
-        fun mpv_command(handle: Pointer, args: Array<String?>): Int
-        fun mpv_wait_event(handle: Pointer, timeout: Double): Pointer
-
-        companion object {
-            val INSTANCE: Mpv by lazy { Native.load("mpv", Mpv::class.java) }
-        }
-    }
 }

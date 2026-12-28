@@ -9,7 +9,7 @@ import `is`.xyz.mpv.MPVLib
 import java.io.File
 
 /**
- * A card's media on the phone: the line's audio cut by Android's codecs, and the line as an
+ * A card's media on the phone: the line's audio cut by [AudioClipper], and the line as an
  * animated WebP cut by a second, headless mpv ([LineFrames]); or, as a still, the frame the
  * player is showing.
  */
@@ -19,6 +19,7 @@ class PhoneCardMedia(
     private val videoUri: String,
     /** mpv's audio track number (1 = the first audio track), or null for the first. */
     private val audioTrack: Int?,
+    private val audioTrackCount: Int,
     mediaDir: File,
 ) : FileCardMedia(mediaDir) {
     private companion object {
@@ -29,7 +30,7 @@ class PhoneCardMedia(
     override fun audio(word: MinedWord, out: File): Boolean {
         val padding = prefs.ankiAudioPadding.toDouble()
         return AudioClipper.clip(
-            context, Uri.parse(videoUri), word.start - padding, word.end + padding, audioTrack?.minus(1), out,
+            context, Uri.parse(videoUri), word.start - padding, word.end + padding, audioTrack, out, audioTrackCount,
         )
     }
 
