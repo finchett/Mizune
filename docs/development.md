@@ -48,6 +48,26 @@ it. The update feed is signed with `~/.keystores/mizune-update.pem`, whose publi
 points at `mizune.properties`). Back both up: installed apps accept no other feed key, and
 Android won't update an app signed with a different key.
 
+### Building the Mac libraries locally
+
+Releases normally use the LGPL libraries from the same Desktop builds run as the Windows
+and Linux installers. If GitHub cancels the Mac job before the first step and every other
+job passes, `release.sh` builds the libraries locally. A cancelled workflow, a Mac job that
+started and failed, or a missing download still stops the release.
+
+The fallback needs an Apple Silicon Mac with Xcode and Homebrew. To test the build on its own,
+choose a new output directory and run these commands from the repository root.
+
+```sh
+brew install cmake meson ninja pkgconf
+desktop/scripts/local-libmpv-macos.sh "$PWD/desktop/build/local-lgpl"
+LIBMPV_BUNDLE="$PWD/desktop/build/local-lgpl" ./gradlew :desktop:packageMacRelease
+```
+
+The script unpacks Homebrew's macOS 15 libraries in a temporary directory and builds FFmpeg,
+mpv and Tesseract there. It checks the deployment targets and tests playback, Anki card media,
+subtitle alignment and picture subtitle recognition before moving the bundle into place.
+
 ## Tests
 
 ```sh

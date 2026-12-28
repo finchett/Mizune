@@ -1,5 +1,5 @@
 #!/bin/bash
-# build-libmpv-lgpl-macos.sh <prefix>
+# build-libmpv-lgpl-macos.sh <prefix> [--local]
 #
 # Builds FFmpeg and libmpv without their GPL parts into <prefix>, for the Mac app to bundle in place
 # of Homebrew's GPL build (bundle-libmpv-macos.sh, with LIBMPV and LIBMPV_PREFIX). The libraries
@@ -13,9 +13,13 @@ MPV=0.41.0
 
 prefix="$(mkdir -p "$1" && cd "$1" && pwd)"
 work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 jobs="$(sysctl -n hw.ncpu)"
 
-brew install --quiet meson ninja nasm pkgconf aom dav1d libass libplacebo little-cms2 opus uchardet zimg
+# The local build supplies its own macOS 15 dependencies, even on a newer host.
+if [ "${2:-}" != --local ]; then
+    brew install --quiet meson ninja nasm pkgconf aom dav1d libass libplacebo little-cms2 opus uchardet zimg
+fi
 
 cd "$work"
 # ffmpeg.org, retried, and FFmpeg's own GitHub mirror if it stays out of reach
@@ -32,7 +36,9 @@ cd "ffmpeg-$FFMPEG"
     --enable-videotoolbox --enable-audiotoolbox --enable-libdav1d \
     --enable-libopus --enable-libaom --disable-sdl2
 # configure records whether GPL code is in; it mustn't be
-grep -q "#define CONFIG_GPL 0" config.h || { echo "error: FFmpeg was configured with GPL code" >&2; exit 1; }
+for option in GPL NONFREE LIBX264 LIBX265 POSTPROC LIBRUBBERBAND; do
+    grep -qx "#define CONFIG_$option 0" config.h || { echo "error: check FFmpeg's $option setting" >&2; exit 1; }
+done
 make -j"$jobs"
 make install
 
