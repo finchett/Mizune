@@ -53,27 +53,42 @@ if [ "$try" = 1 ]; then out="dist/try-$version"; base="http://localhost:8765"; e
 rm -rf "$out"
 mkdir -p "$out"
 
-# from CI, built from this same commit: Windows and Linux, and the Mac's libmpv without GPL code
+# Take the installers and, when a runner was available, the Mac libraries from the same commit.
 msi="$out/Mizune-$version-windows-x64.msi"
 deb="$out/Mizune-$version-linux-x64.deb"
 appimage="$out/Mizune-$version-linux-x64.AppImage"
 if [ "$try" = 0 ]; then
     commit="$(git rev-parse HEAD)"
-    run="$(gh run list --repo "$repo" --workflow desktop.yml --commit "$commit" --event push --limit 1 --json databaseId -q '.[0].databaseId')"
+    run="$(gh run list --repo "$repo" --workflow desktop.yml --branch main --commit "$commit" --event push --limit 1 --json databaseId -q '.[0].databaseId')"
     [ -n "$run" ] || die "no Desktop builds run for $commit; it starts when the commit reaches main"
     echo "Waiting for the CI builds (run $run)…"
-    gh run watch "$run" --repo "$repo" --exit-status > /dev/null || die "the CI builds failed: gh run view $run --repo $repo"
+    gh run watch "$run" --repo "$repo" > /dev/null
+    # When GitHub can't allocate a Mac, the run fails with just that job cancelled
+    # and no steps. A cancelled workflow or a build that started must still stop us.
+    mac="$(gh run view "$run" --repo "$repo" --json status,conclusion,jobs --jq '
+        select(.status == "completed")
+        | if .conclusion == "success" then "ci"
+          elif .conclusion == "failure"
+            and ([.jobs[] | select(.conclusion == "success") | .name] | sort) == ["changes","linux","linux-appimage","windows"]
+            and (.jobs | length) == 5
+            and any(.jobs[]; .name == "macos-libmpv" and .conclusion == "cancelled" and .steps == [])
+          then "local" else "stop" end')"
+    [ "$mac" = ci ] || [ "$mac" = local ] || die "the CI builds failed: gh run view $run --repo $repo"
     gh run download "$run" --repo "$repo" -n windows-x64 -D "$out"
     gh run download "$run" --repo "$repo" -n linux-x64 -D "$out"
     gh run download "$run" --repo "$repo" -n linux-x64-appimage -D "$out"
     [ -f "$msi" ] && [ -f "$deb" ] && [ -f "$appimage" ] || die "the builds didn't produce $msi, $deb and $appimage (is appVersion $version on main?)"
-    gh run download "$run" --repo "$repo" -n macos-arm64-libmpv -D "$out/libmpv"
-    mkdir -p "$out/libmpv/bundle"
-    tar -xzf "$out/libmpv/macos-arm64-libmpv.tar.gz" -C "$out/libmpv/bundle"
-    # the Mac app bundles this in place of Homebrew's GPL libmpv (bundle-libmpv-macos.sh)
+    if [ "$mac" = ci ]; then
+        gh run download "$run" --repo "$repo" -n macos-arm64-libmpv -D "$out/libmpv"
+        mkdir -p "$out/libmpv/bundle"
+        tar -xzf "$out/libmpv/macos-arm64-libmpv.tar.gz" -C "$out/libmpv/bundle"
+    else
+        echo "The Mac job never started. Building and testing the LGPL libraries locally."
+        desktop/scripts/local-libmpv-macos.sh "$out/libmpv/bundle"
+    fi
     export LIBMPV_BUNDLE="$PWD/$out/libmpv/bundle"
-else
-    echo "--try: the Mac app bundles Homebrew's libmpv, a GPL build; releases take CI's LGPL one"
+elif [ -z "${LIBMPV_BUNDLE:-}" ]; then
+    echo "--try: the Mac app bundles Homebrew's GPL libmpv. Releases use the LGPL build."
 fi
 
 ./gradlew -PappVersion="$version" -PmizuneKeystore="$android_key" ${mac_signing[@]+"${mac_signing[@]}"} :app:assembleRelease :desktop:packageMacRelease
@@ -85,7 +100,7 @@ cp app/build/outputs/apk/release/app-release.apk "$apk"
 cp "desktop/build/release/Mizune-$version-macos-arm64.dmg" "$dmg"
 # (grep without -q, as below: with pipefail, stopping early can fail the pipeline on a good APK)
 "$apksigner" verify --print-certs "$apk" | grep "SHA-256 digest: $android_signer" > /dev/null || die "$apk isn't signed with the release key"
-# a release's Mac app carries CI's libmpv without GPL code, never one left from an earlier build
+# A release must carry libmpv without GPL code, never one left from an earlier build.
 if [ "$try" = 0 ]; then
     mount="$(mktemp -d)"
     hdiutil attach -noverify -nobrowse -readonly -mountpoint "$mount" "$dmg" > /dev/null 2>&1 || die "can't open $dmg"

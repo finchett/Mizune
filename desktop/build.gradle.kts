@@ -160,14 +160,15 @@ val bundleLibmpv by tasks.registering(Exec::class) {
     val out = layout.buildDirectory.dir("native/macos-arm64")
     onlyIf { System.getProperty("os.name").lowercase().contains("mac") }
     inputs.file("scripts/bundle-libmpv-macos.sh")
-    // a ready bundle to take instead (release.sh, with CI's LGPL libmpv): a different one is a rebuild
+    // release.sh can rebuild the LGPL bundle at the same path.
     inputs.property("bundle", System.getenv("LIBMPV_BUNDLE") ?: "")
+    System.getenv("LIBMPV_BUNDLE")?.takeIf { it.isNotEmpty() }?.let { inputs.dir(it) }
     outputs.dir(out)
     commandLine("scripts/bundle-libmpv-macos.sh", out.get().asFile.path)
 }
 
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(bundleLibmpv) }
-// jpackage's app doesn't notice the bundled libraries changing (Homebrew's for a try, CI's for a
+// jpackage's app doesn't notice the bundled libraries changing (Homebrew's for a try, LGPL for a
 // release), so it's packaged again whenever they do; without this a release once kept a GPL libmpv
 tasks.matching { it.name == "createDistributable" }.configureEach {
     // a tree rather than a dir: the AppImage's build has no build/native, where a tree is just empty
