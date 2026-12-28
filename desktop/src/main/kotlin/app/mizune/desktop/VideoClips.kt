@@ -98,7 +98,8 @@ object VideoClips {
         try {
             // over the network, read the seconds asked for and no further ahead
             val network = if (source.startsWith("http://")) listOf("cache" to "no") else emptyList()
-            (listOf("config" to "no", "terminal" to "no", "keep-open" to "no", "idle" to "no") + network + options)
+            // idle once: with no, mpv can find its playlist empty and quit before loadfile gives it the video
+            (listOf("config" to "no", "terminal" to "no", "keep-open" to "no", "idle" to "once") + network + options)
                 .forEach { (name, value) -> lib.mpv_set_option_string(handle, name, value) }
             if (lib.mpv_initialize(handle) < 0) return false
             lib.mpv_command(handle, arrayOf("loadfile", source, null))

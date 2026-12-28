@@ -12,14 +12,16 @@ out="$1"
 if [ -n "${LIBMPV_BUNDLE:-}" ]; then
     rm -rf "$out"
     mkdir -p "$out"
-    cp "$LIBMPV_BUNDLE"/*.dylib "$out/"
-    echo "took $(ls "$out" | wc -l | tr -d ' ') libraries from $LIBMPV_BUNDLE into $out"
+    libraries=("$LIBMPV_BUNDLE"/*.dylib)
+    cp "${libraries[@]}" "$out/"
+    cp -R "$LIBMPV_BUNDLE/licences" "$out/"
+    echo "took ${#libraries[@]} libraries from $LIBMPV_BUNDLE into $out"
     exit 0
 fi
 
 entries=("${LIBMPV:-/opt/homebrew/lib/libmpv.2.dylib}" "${LIBTESSERACT:-/opt/homebrew/lib/libtesseract.5.dylib}")
 rm -rf "$out"
-mkdir -p "$out"
+mkdir -p "$out/licences"
 
 # Homebrew libraries a library loads: by full path, or by @rpath/ (some formulae, like webp, link that way); and
 # LIBMPV_PREFIX's, when given
@@ -47,14 +49,23 @@ while [ ${#queue[@]} -gt 0 ]; do
     name=$(basename "$lib")
     case "$done_list" in *" $name "*) continue ;; esac
     done_list+="$name "
-    cp "$(realpath "$lib")" "$out/$name"
+    file=$(realpath "$lib")
+    cp "$file" "$out/$name"
     chmod u+w "$out/$name"
+    # Take each notice from the same Homebrew installation as the library. Some builds of aom load libvmaf.
+    prefix=${file%/lib/*}
+    case "$name" in
+        libaom.*)  cp "$prefix/LICENSE" "$out/licences/libaom.txt" ;;
+        libopus.*) cp "$prefix/COPYING" "$out/licences/libopus.txt" ;;
+        libvmaf.*) cp "$prefix/LICENSE" "$out/licences/libvmaf.txt" ;;
+    esac
     while read -r dep; do
         [ -n "$dep" ] && queue+=("$(resolve "$lib" "$dep")")
     done < <(homebrew_deps "$lib")
 done
 
-for f in "$out"/*.dylib; do
+libraries=("$out"/*.dylib)
+for f in "${libraries[@]}"; do
     install_name_tool -id "@loader_path/$(basename "$f")" "$f" 2>/dev/null
     while read -r dep; do
         [ -n "$dep" ] && install_name_tool -change "$dep" "@loader_path/$(basename "$dep")" "$f" 2>/dev/null
@@ -63,10 +74,10 @@ for f in "$out"/*.dylib; do
 done
 
 # nothing may still point into Homebrew, or at an @rpath the app doesn't set
-leftover=$(for f in "$out"/*.dylib; do otool -L "$f" | tail -n +2 | grep -E "/opt/homebrew|/usr/local|@rpath/$own" | sed "s|^|$(basename "$f"): |" || true; done)
+leftover=$(for f in "${libraries[@]}"; do otool -L "$f" | tail -n +2 | grep -E "/opt/homebrew|/usr/local|@rpath/$own" | sed "s|^|$(basename "$f"): |" || true; done)
 if [ -n "$leftover" ]; then
     echo "error: libraries still reference Homebrew or @rpath:" >&2
     echo "$leftover" >&2
     exit 1
 fi
-echo "bundled $(ls "$out" | wc -l | tr -d ' ') libraries ($(du -sh "$out" | cut -f1)) into $out"
+echo "bundled ${#libraries[@]} libraries ($(du -sh "$out" | cut -f1)) into $out"
