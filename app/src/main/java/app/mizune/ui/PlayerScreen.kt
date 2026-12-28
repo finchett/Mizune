@@ -1982,7 +1982,8 @@ private fun minedWord(session: PlayerSession, lookup: ActiveLookup, entry: TermE
 
 private fun addCard(app: App, session: PlayerSession, word: MinedWord) {
     val audioTrack = runCatching { MPVLib.getPropertyString("aid")?.toIntOrNull() }.getOrNull()
-    app.anki.add(word, PhoneCardMedia(app, app.prefs, session.source, audioTrack, app.anki.mediaDir))
+    val media = PhoneCardMedia(app, app.prefs, session.source, audioTrack, session.audioTracks.value.size, app.anki.mediaDir)
+    app.anki.add(word, media)
 }
 
 /**
