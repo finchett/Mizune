@@ -260,7 +260,11 @@ class PlayerSession(
     override fun retime(track: SubtitleTrack): SubtitleTrack {
         val first = original(track)
         val now = shown(first)
-        if (now === track) return track
+        // StateFlow keeps the existing instance for equal tracks. Keep its original times too.
+        if (now == track) {
+            if (now !== track) originals.remove(now)
+            return track
+        }
         originals.remove(track)
         _tracks.value = _tracks.value.map { if (it === track) now else it }
         if (_primary.value === track) _primary.value = now

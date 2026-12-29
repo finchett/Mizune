@@ -471,8 +471,9 @@ class ServerPlaybackTest {
                 val track = app.subtitleSources.choose(session.timingKey, "Lesson.ja.srt", srt.toByteArray())!!
                 val later = track.copy(cues = track.cues.map { it.copy(start = it.start + 2, end = it.end + 2) })
                 app.subtitleSources.lineUp(session.timingKey, track) { studyReference(later) }
-                runOnIdle { session.addChosen(track) }
+                val timed = runOnIdle { session.addChosen(track) }
                 assertEquals(later, session.primary.value)
+                val repeated = runOnIdle { session.retime(timed) }
                 fake.pictureGate.countDown()
                 waitUntil(timeoutMillis = 15_000) { session.tracks.value.any { it.pictures != null } }
                 if (runCatching { TesseractLib.INSTANCE }.isSuccess) {
@@ -481,6 +482,8 @@ class ServerPlaybackTest {
                     waitUntil(timeoutMillis = 10_000) { lines.readCount > 0 }
                 }
                 assertEquals(later, session.primary.value)
+                assertSame(timed, repeated)
+                assertSame(track, session.original(timed))
                 assertEquals(listOf(track.name), session.chosen.value)
                 assertSame(session.primary.value, session.tracks.value.single { it.name == track.name })
                 assertFalse(session.tracks.value.any { it.name == saved.name })
