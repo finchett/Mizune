@@ -83,6 +83,7 @@ class SettingsPreviewTest {
                 val result: Any = when (request.getString("action")) {
                     "version" -> 6
                     "deckNames" -> JSONArray(listOf("Mining", "Study", "Extra"))
+                    "findNotes" -> JSONArray()
                     "modelNames" -> JSONArray(listOf("Basic", noteType))
                     "modelFieldNames" -> JSONArray(fields)
                     "modelTemplates" -> JSONObject().put("Card 1", JSONObject().put("Front", front).put("Back", back))
@@ -133,6 +134,43 @@ class SettingsPreviewTest {
 
     private fun ComposeUiTest.has(text: String, substring: Boolean = false) =
         onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun onlyCompleteAnkiAddressesAreSaved() {
+        val dir = Files.createTempDirectory("mizune-anki").toFile()
+        val node = "app/${dir.name}"
+        val anki = FakeAnkiConnect()
+        val settings = Settings(node).apply {
+            updateAnkiEnabled(true)
+            updateAnkiUrl("http://")
+            updateAnkiNoteType(anki.noteType)
+            updateAnkiDeck("Mining")
+        }
+        val app = DesktopApp(dir, File(dir, "cache"), settings)
+        try {
+            runDesktopComposeUiTest(width = 1100, height = 760) {
+                mainClock.autoAdvance = false
+                setContent {
+                    rememberDeckWords(app, null)
+                    DesktopTheme(AppTheme.Jade) { SettingsChrome(app, SettingsPane.Anki, onPane = {}, onBack = {}) }
+                }
+                settle { has("Enter an HTTP or HTTPS address for AnkiConnect.") }
+                onNodeWithText("http://").performTextReplacement(anki.url)
+                settle(1000) { has("Connected") }
+                assertEquals(anki.url, Settings(node).ankiUrl)
+
+                onNodeWithText(anki.url).performTextReplacement("http://")
+                settle(1000)
+                assertTrue(has("Enter an HTTP or HTTPS address for AnkiConnect."))
+                assertEquals(anki.url, Settings(node).ankiUrl)
+            }
+        } finally {
+            app.close()
+            anki.stop()
+            Preferences.userRoot().node(node).removeNode()
+            dir.deleteRecursively()
+        }
+    }
 
     @Test
     fun eachPaneHasItsPreview() {

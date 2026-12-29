@@ -110,6 +110,7 @@ import app.mizune.anki.AnkiConnect
 import app.mizune.anki.CardFormats
 import app.mizune.anki.CardSource
 import app.mizune.anki.MizuneNoteType
+import app.mizune.anki.ankiConnectUri
 import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryInfo
 import app.mizune.dictionary.YomitanImporter
@@ -1219,8 +1220,10 @@ private fun AnkiPane(app: DesktopApp) {
 
     // the address is saved once typing pauses, so each keystroke isn't a connection attempt
     var typed by remember { mutableStateOf<String?>(null) }
+    val url = typed?.trim() ?: settings.ankiUrl
+    val valid = remember(url) { ankiConnectUri(url) != null }
     LaunchedEffect(typed) {
-        val url = typed?.trim()?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+        if (typed == null || !valid) return@LaunchedEffect
         delay(600)
         settings.updateAnkiUrl(url)
     }
@@ -1237,7 +1240,8 @@ private fun AnkiPane(app: DesktopApp) {
                 SettingRow(
                     "AnkiConnect",
                     detail = when {
-                        collection == null -> "Connecting…"
+                        !valid -> "Enter an HTTP or HTTPS address for AnkiConnect."
+                        url != settings.ankiUrl || collection == null -> "Connecting…"
                         connected != null -> "Connected"
                         warning != null -> warning.problem.message
                         else -> collection?.exceptionOrNull()?.message ?: "Couldn't connect"
@@ -1250,7 +1254,7 @@ private fun AnkiPane(app: DesktopApp) {
                 }
             }
         }
-        if (settings.ankiEnabled && collection?.isFailure == true) {
+        if (settings.ankiEnabled && valid && url == settings.ankiUrl && collection?.isFailure == true) {
             Text(
                 "Cards are added through Anki, so it has to be open, with the AnkiConnect add-on " +
                     "(code 2055492159, under Tools › Add-ons › Get Add-ons).",
