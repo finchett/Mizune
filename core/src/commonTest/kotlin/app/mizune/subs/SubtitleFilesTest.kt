@@ -1,6 +1,8 @@
 package app.mizune.subs
 
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.Test
 
 class SubtitleFilesTest {
@@ -9,6 +11,18 @@ class SubtitleFilesTest {
 
     private val japanese = arrayOf("今日は何を食べたい？", "食べさせられなかった。", "勉強しましょう。", "そうですね、行きましょうか。")
     private val english = arrayOf("What do you want to eat today?", "I couldn't make them eat.", "Let's study.", "Is that what you meant?")
+
+    @Test
+    fun shortFilesWithTheSameNameNeedEvidenceOfBothLanguages() {
+        val study = track("Lesson.srt", null, "今日はいい天気ですね。")
+        val english = track("Lesson.srt", null, "What do you want to eat?")
+        assertTrue(SubtitleFiles.isTranslation(english, study, "ja", "en"))
+        assertFalse(SubtitleFiles.isTranslation(english, english, "ja", "en"))
+        assertFalse(SubtitleFiles.isTranslation(study, study, "ja", "en"))
+        assertFalse(SubtitleFiles.isTranslation(track("Lesson.srt", null, "ABC"), study, "ja", "en"))
+        assertFalse(SubtitleFiles.isTranslation(english.copy(language = "fr"), study, "ja", "en"))
+        assertFalse(SubtitleFiles.isTranslation(english.copy(name = "Other.srt"), study, "ja", "en"))
+    }
 
     @Test
     fun embeddedEnglishPeeksUnderJapaneseFromAFile() {

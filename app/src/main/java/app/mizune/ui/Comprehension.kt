@@ -197,7 +197,7 @@ private suspend fun countVideo(
         } else {
             app.subtitleLoader.load(video, siblings, listOfNotNull(target, peek))
         }
-        if (saved == "") null else tracks.firstOrNull { it.name == saved }
+        if (saved == "") null else SubtitleFiles.savedTrack(tracks, saved)
             ?: SubtitleFiles.pickPrimary(tracks, target)
     }
     if (selected == null || !SubtitleFiles.isJapanese(selected)) {

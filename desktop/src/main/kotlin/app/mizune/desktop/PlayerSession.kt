@@ -200,28 +200,31 @@ class PlayerSession internal constructor(
         }
     }
 
-    /**
-     * Picks the line and peek tracks by the languages chosen in settings; a track picked for this
-     * video still wins. [chosen] names those of [all] read from files chosen for it.
-     */
-    fun setTracks(given: List<SubtitleTrack>, chosen: List<String> = _chosen.value) {
+    /** Loads the video's tracks, restoring any earlier choices for this video. */
+    fun setTracks(given: List<SubtitleTrack>) {
         val all = given.map(::shown)
         _tracks.value = all
-        _chosen.value = chosen.filter { name -> all.any { it.name == name } }
+        _chosen.value = all.filter { it.chosen }.map { it.name }
         for (track in all) {
             val pictures = track.pictures ?: continue
             pictures.onRead = { _linesRead.update { it + 1 } }
             pictures.start()
         }
+        val secondaryKey = settings.trackChoice(path, "secondary")
+        val restoredSecondary = SubtitleFiles.savedTrack(all, secondaryKey) {
+            settings.setTrackChoice(path, "secondary", it)
+        }
         val savedPrimary = settings.trackChoice(path, "primary")
-        val savedSecondary = settings.trackChoice(path, "secondary")
-        val primary = all.firstOrNull { it.name == savedPrimary } ?: SubtitleFiles.pickPrimary(all, settings.targetLanguage)
+        val primary = SubtitleFiles.savedTrack(all, savedPrimary) {
+            settings.setTrackChoice(path, "primary", it)
+        } ?: SubtitleFiles.studyFallback(all, SubtitleFiles.pickPrimary(all, settings.targetLanguage), restoredSecondary)
+        val savedSecondary = restoredSecondary?.name ?: secondaryKey
         val defaultSecondary = { SubtitleFiles.pickSecondary(all, primary, settings.peekLanguage) }
         _primary.value = primary
         _secondary.value = when (savedSecondary) {
             null -> defaultSecondary()
             "" -> null
-            else -> all.firstOrNull { it.name == savedSecondary } ?: defaultSecondary()
+            else -> restoredSecondary ?: defaultSecondary()
         }
         automaticTranslation = savedSecondary == null ||
             (savedSecondary.isNotEmpty() && _secondary.value?.name != savedSecondary)
@@ -234,15 +237,14 @@ class PlayerSession internal constructor(
      * Returns it as shown, lined up if it was.
      */
     fun addChosen(given: SubtitleTrack, asTranslation: Boolean? = null): SubtitleTrack {
-        val track = shown(given)
-        val replaced = _tracks.value.filter { it.name == track.name && it.name in _chosen.value }
+        val track = shown(if (given.chosen) given else given.copy(chosen = true))
+        val replaced = _tracks.value.filter { it.chosen && it.name == track.name }
         _tracks.value = listOf(track) + (_tracks.value - replaced.toSet())
         // StateFlow can keep an equal track. Select that instance with the new file's original timing.
         val added = _tracks.value.firstOrNull { it == track } ?: track
         if (added !== track) originals[added] = originals.remove(track) ?: track
         _chosen.value = _chosen.value.filter { it != track.name } + track.name
-        val language = SubtitleFiles.effectiveLanguage(track)
-        if (asTranslation ?: (language == settings.peekLanguage && language != settings.targetLanguage)) {
+        if (asTranslation ?: SubtitleFiles.isTranslation(track, _primary.value, settings.targetLanguage, settings.peekLanguage)) {
             if (_primary.value in replaced) _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, settings.targetLanguage)
             selectSecondary(added)
         } else {
@@ -254,14 +256,14 @@ class PlayerSession internal constructor(
 
     /** Takes away the track read from the chosen file [name]; what was studied or peeked at in it goes back to the default. */
     fun removeChosen(name: String) {
-        val gone = _tracks.value.filter { it.name == name && name in _chosen.value }.toSet()
+        val gone = _tracks.value.filter { it.chosen && it.name == name }.toSet()
         if (gone.isEmpty()) return
         _tracks.value = _tracks.value - gone
         _chosen.value = _chosen.value - name
         val all = _tracks.value
         if (_primary.value in gone) {
             _primary.value = SubtitleFiles.pickPrimary(all, settings.targetLanguage)
-            settings.setTrackChoice(path, "primary", _primary.value?.name ?: "")
+            settings.setTrackChoice(path, "primary", _primary.value?.choiceKey ?: "")
         }
         forgetRemovedTranslation(gone)
         updateAutomaticTranslation(_primary.value)
@@ -333,14 +335,14 @@ class PlayerSession internal constructor(
     fun selectPrimary(track: SubtitleTrack) {
         updateAutomaticTranslation(track)
         _primary.value = track
-        settings.setTrackChoice(path, "primary", track.name)
+        settings.setTrackChoice(path, "primary", track.choiceKey)
         updateLine(player.position.value)
     }
 
     fun selectSecondary(track: SubtitleTrack?) = synchronized(translationLock) {
         automaticTranslation = false
         _secondary.value = track
-        settings.setTrackChoice(path, "secondary", track?.name ?: "")
+        settings.setTrackChoice(path, "secondary", track?.choiceKey ?: "")
     }
 
     fun selectAudio(track: AudioTrack) {

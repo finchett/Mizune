@@ -45,8 +45,8 @@ internal fun ColumnScope.TimingItems(app: DesktopApp, session: PlayerSession, sc
     val secondary by session.secondary.collectAsState()
     val offset by session.offset.collectAsState()
     val rows = listOfNotNull(
-        primary?.let { timingRow(sources, key, session, it) },
-        secondary?.let { timingRow(sources, key, session, it, waitsFor = primary) },
+        primary?.let { timingRow(sources, key, it) },
+        secondary?.let { timingRow(sources, key, it, waitsFor = primary) },
     )
     if (rows.isEmpty()) return
     LaunchedEffect(key) { sources.seen(key) }
@@ -57,7 +57,7 @@ internal fun ColumnScope.TimingItems(app: DesktopApp, session: PlayerSession, sc
                 val study = row.track === primary
                 lineUpShown(sources, session, primary, secondary.takeIf { study || it === row.track }, speechReference(app, session), withPrimary = study)
             }
-            TimingRow.Action.Stop -> sources.stop(key, session.original(row.track).name)
+            TimingRow.Action.Stop -> sources.stop(key, row.track.key)
             TimingRow.Action.Undo -> undoLineUp(sources, session, row.track)
             null -> Unit
         }
@@ -108,7 +108,7 @@ internal fun LinedUpNote(
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.primary,
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable {
-                            session.tracks.value.firstOrNull { session.original(it).name == announcement.track }?.let { undoLineUp(sources, session, it) }
+                            session.tracks.value.firstOrNull { it.key == announcement.track }?.let { undoLineUp(sources, session, it) }
                             sources.dismiss(key)
                         }.padding(horizontal = 4.dp, vertical = 2.dp),
                     )
@@ -123,7 +123,7 @@ internal fun LinedUpNote(
 internal fun TimingCog(app: DesktopApp, session: PlayerSession, color: androidx.compose.ui.graphics.Color) {
     val sources = app.subtitleSources
     val tracks by session.tracks.collectAsState()
-    val busy = tracks.any { sources.liningUp(session.timingKey, session.original(it).name) }
+    val busy = tracks.any { sources.liningUp(session.timingKey, it.key) }
     val listening = showTimingProgress(busy, session.timingKey)
     androidx.compose.foundation.layout.Box {
         SettingsCog(color)

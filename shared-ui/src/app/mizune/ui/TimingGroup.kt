@@ -96,14 +96,13 @@ data class TimingRow(
 
 /** [track]'s row; [waitsFor] names the track lined up first, while that's being done. */
 @Composable
-fun timingRow(sources: SubtitleSources, key: String, player: TimedPlayer, track: SubtitleTrack, waitsFor: SubtitleTrack? = null): TimingRow {
+fun timingRow(sources: SubtitleSources, key: String, track: SubtitleTrack, waitsFor: SubtitleTrack? = null): TimingRow {
     val title = timingTitle(track)
-    val name = player.original(track).name
-    val busy = sources.liningUp(key, name)
+    val busy = sources.liningUp(key, track.key)
     val syncToStudy = waitsFor != null && waitsFor !== track && waitsFor.cues.isNotEmpty()
-    val waiting = waitsFor != null && sources.liningUp(key, player.original(waitsFor).name)
-    val settled = settledTimingRow(sources, key, track, name, title, actionEnabled = !busy && !waiting)
-    if (showTimingProgress(busy, key to name)) {
+    val waiting = waitsFor != null && sources.liningUp(key, waitsFor.key)
+    val settled = settledTimingRow(sources, key, track, title, actionEnabled = !busy && !waiting)
+    if (showTimingProgress(busy, key to track.key)) {
         val detail = if (syncToStudy) "Syncing to study…" else "Listening…"
         return TimingRow(track, title, detail, TimingRow.Tone.Quiet, TimingRow.Action.Stop, correction = settled.correction)
     }
@@ -115,12 +114,11 @@ private fun settledTimingRow(
     sources: SubtitleSources,
     key: String,
     track: SubtitleTrack,
-    name: String,
     title: String,
     actionEnabled: Boolean = true,
 ): TimingRow {
     if (track.pictures != null) return TimingRow(track, title, "Image-based subtitles", TimingRow.Tone.Quiet, null)
-    return when (val timing = sources.timings.get(key, name)) {
+    return when (val timing = sources.timings.get(key, track.key)) {
         TrackTimings.Timing.NotTried -> TimingRow(track, title, "Original timing", TimingRow.Tone.Quiet, TimingRow.Action.LineUp, actionEnabled)
         TrackTimings.Timing.Unsure -> TimingRow(track, title, "No clear match", TimingRow.Tone.Doubt, TimingRow.Action.TryAgain, actionEnabled)
         is TrackTimings.Timing.Moved ->
@@ -133,10 +131,10 @@ private fun settledTimingRow(
 fun timingStatus(sources: SubtitleSources, player: TimedPlayer, primary: SubtitleTrack?, secondary: SubtitleTrack?): String? {
     val tracks = listOfNotNull(primary, secondary)
     val key = player.timingKey
-    val busy = tracks.any { sources.liningUp(key, player.original(it).name) }
+    val busy = tracks.any { sources.liningUp(key, it.key) }
     if (showTimingProgress(busy, key)) return "Listening…"
     val track = tracks.firstOrNull() ?: return null
-    val row = settledTimingRow(sources, key, track, player.original(track).name, timingTitle(track))
+    val row = settledTimingRow(sources, key, track, timingTitle(track))
     return when (row.action) {
         TimingRow.Action.LineUp -> "Original"
         TimingRow.Action.TryAgain -> "Try again"
@@ -188,7 +186,7 @@ suspend fun lineUpShown(
 
 /** Undoes [track]'s lining up, so it plays as it came. */
 fun undoLineUp(sources: SubtitleSources, player: TimedPlayer, track: SubtitleTrack): SubtitleTrack {
-    sources.undoLineUp(player.timingKey, player.original(track).name)
+    sources.undoLineUp(player.timingKey, track.key)
     return player.retime(track)
 }
 
