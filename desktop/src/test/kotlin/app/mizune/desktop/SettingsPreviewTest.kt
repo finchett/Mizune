@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import app.mizune.anki.AnkiConnect
 import app.mizune.anki.CardFormat
 import app.mizune.anki.CardSource
 import app.mizune.dictionary.YomitanImporter
@@ -32,6 +35,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.prefs.Preferences
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -53,6 +57,7 @@ class SettingsPreviewTest {
     private class FakeAnkiConnect {
         val noteType = "Test sentences"
         val fields = listOf("Sentence", "Word", "Reading", "Meaning", "Picture", "Audio")
+        val versionRequests = AtomicInteger()
         private val front = """<div class="sentence">{{Sentence}}</div><script>document.body.classList.add("ran")</script>"""
         private val back = """{{FrontSide}}
             <hr id=answer>
@@ -80,9 +85,11 @@ class SettingsPreviewTest {
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { exchange ->
                 val request = JSONObject(exchange.requestBody.readBytes().toString(Charsets.UTF_8))
+                if (request.getString("action") == "version") versionRequests.incrementAndGet()
                 val result: Any = when (request.getString("action")) {
                     "version" -> 6
                     "deckNames" -> JSONArray(listOf("Mining", "Study", "Extra"))
+                    "findNotes" -> JSONArray()
                     "modelNames" -> JSONArray(listOf("Basic", noteType))
                     "modelFieldNames" -> JSONArray(fields)
                     "modelTemplates" -> JSONObject().put("Card 1", JSONObject().put("Front", front).put("Back", back))
@@ -133,6 +140,77 @@ class SettingsPreviewTest {
 
     private fun ComposeUiTest.has(text: String, substring: Boolean = false) =
         onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun shortLoopbackAddressReachesAnkiConnect() {
+        val anki = FakeAnkiConnect()
+        try {
+            val address = anki.url.replace("127.0.0.1", "127.1")
+            assertEquals(6, AnkiConnect(address).version())
+        } finally {
+            anki.stop()
+        }
+    }
+
+    @Test
+    fun onlyCompleteAnkiAddressesAreSaved() {
+        val dir = Files.createTempDirectory("mizune-anki").toFile()
+        val node = "app/${dir.name}"
+        val anki = FakeAnkiConnect()
+        val other = FakeAnkiConnect()
+        val settings = Settings(node).apply {
+            updateAnkiEnabled(true)
+            updateAnkiUrl("http://")
+            updateAnkiNoteType(anki.noteType)
+            updateAnkiDeck("Mining")
+        }
+        val app = DesktopApp(dir, File(dir, "cache"), settings)
+        try {
+            runDesktopComposeUiTest(width = 1100, height = 760) {
+                mainClock.autoAdvance = false
+                setContent {
+                    rememberDeckWords(app, null)
+                    DesktopTheme(AppTheme.Jade) { SettingsChrome(app, SettingsPane.Anki, onPane = {}, onBack = {}) }
+                }
+                settle { has("Enter an HTTP or HTTPS address for AnkiConnect.") }
+                onNodeWithText("http://").performTextReplacement(anki.url)
+                settle(1000) { has("Connected") }
+                assertEquals(anki.url, Settings(node).ankiUrl)
+                assertTrue(has("Deck"))
+                val requests = anki.versionRequests.get()
+
+                onNodeWithText(anki.url).performTextReplacement("http://")
+                settle(1000)
+                assertTrue(has("Enter an HTTP or HTTPS address for AnkiConnect."))
+                onNodeWithText("Retry").assertIsNotEnabled().performClick()
+                assertFalse(has("Deck"))
+                settle(1000)
+                assertEquals(anki.url, Settings(node).ankiUrl)
+                assertEquals(requests, anki.versionRequests.get())
+
+                // A valid edit still has to wait for the pause before it becomes the saved address.
+                onNodeWithText("http://").performTextReplacement(other.url)
+                settle(150)
+                onNodeWithText("Retry").assertIsNotEnabled().performClick()
+                assertFalse(has("Note type"))
+                assertEquals(anki.url, Settings(node).ankiUrl)
+                assertEquals(0, other.versionRequests.get())
+
+                settle(1000) { has("Connected") }
+                assertEquals(other.url, Settings(node).ankiUrl)
+                assertTrue(has("Deck"))
+                onNodeWithText("Retry").assertIsEnabled().performClick()
+                settle { other.versionRequests.get() == 2 }
+                assertEquals(requests, anki.versionRequests.get())
+            }
+        } finally {
+            app.close()
+            anki.stop()
+            other.stop()
+            Preferences.userRoot().node(node).removeNode()
+            dir.deleteRecursively()
+        }
+    }
 
     @Test
     fun eachPaneHasItsPreview() {
