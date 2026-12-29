@@ -3,11 +3,13 @@ package app.mizune.desktop
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import org.jetbrains.skia.Image
 import java.awt.Color
@@ -397,24 +399,35 @@ class ServerPlaybackTest {
     }
 
     @Test(timeout = 60_000)
-    fun aRefusalIsShownAndNothingIsLoaded() {
+    fun addingSubtitlesKeepsTheRefusalInFullLookup() = refusalWithSubtitles(simple = false)
+
+    @Test(timeout = 60_000)
+    fun addingSubtitlesKeepsTheRefusalInSimpleLookup() = refusalWithSubtitles(simple = true)
+
+    private fun refusalWithSubtitles(simple: Boolean) {
+        app.settings.updateSimpleLookup(simple)
         fake.refusal = "Remote playback isn't allowed"
-        needsMpv()
-        val player = MpvPlayer()
-        val session = app.session(player, episode)
-        try {
+        val message = "Home server wouldn't play this video: Remote playback isn't allowed"
+        withSession { session ->
             runDesktopComposeUiTest(width = 1440, height = 860) {
-                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, PlayerKeys(), {}, {}) } }
-                waitUntil(timeoutMillis = 20_000) {
-                    onAllNodesWithText("Home server wouldn't play this video: Remote playback isn't allowed")
-                        .fetchSemanticsNodes().isNotEmpty()
-                }
+                val keys = PlayerKeys()
+                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, keys, {}, {}) } }
+                waitUntil(timeoutMillis = 20_000) { onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithText(message).assertIsDisplayed()
+                onNodeWithText("Reading subtitles…").assertDoesNotExist()
+                onNodeWithText(NO_SUBTITLES).assertDoesNotExist()
+
+                val srt = "1\n00:00:00,000 --> 00:00:59,000\nこんにちは。\n"
+                val track = app.subtitleSources.choose(session.timingKey, "Lesson.ja.srt", srt.toByteArray())!!
+                runOnIdle { session.addChosen(track) }
+                assertEquals(track.name, session.primary.value?.name)
+                onNodeWithText(message).assertIsDisplayed()
+
+                runOnIdle { app.settings.updatePanelHidden(true) }
+                onNodeWithText(message).assertIsDisplayed()
             }
-            assertEquals(null, player.propertyString("path"))
+            assertEquals(null, session.player.propertyString("path"))
             assertEquals(0, fake.count("/Sessions/"))
-        } finally {
-            session.close()
-            player.destroy()
         }
     }
 

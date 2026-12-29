@@ -246,12 +246,11 @@ internal fun PlayerScreen(
     var readingNote by remember { mutableStateOf<String?>(null) }
     val opening by session.opening.collectAsState()
     val refusal = (opening as? Opening.Failed)?.message
+    // The video shows a playback refusal even when a subtitle file is added afterwards.
+    val panelStatus = if (refusal == null) subtitleStatus ?: NO_SUBTITLES else null
     LaunchedEffect(session) {
         val opened = session.opening.first { it !is Opening.Waiting }
-        if (opened is Opening.Failed) {
-            subtitleStatus = opened.message
-            return@LaunchedEffect
-        }
+        if (opened is Opening.Failed) return@LaunchedEffect
         val playback = (opened as Opening.Ready).playback
         // why some of a server video's tracks are missing
         val server = (session.video as? ServerVideo)?.account?.name
@@ -761,8 +760,7 @@ internal fun PlayerScreen(
                 keys,
                 loading = loading,
                 next = next,
-                // with the panel away, the video has to say why it isn't playing
-                refusal = refusal.takeIf { panelHidden },
+                refusal = refusal,
                 onPlayNext = { next?.let(onOpenVideo) },
                 onBack = onBack,
                 dismiss = closePopup,
@@ -832,7 +830,7 @@ internal fun PlayerScreen(
                         app = app,
                         session = session,
                         keys = keys,
-                        status = subtitleStatus,
+                        status = panelStatus,
                         note = readingNote,
                         lookup = lookup,
                         hasDictionaries = hasDictionaries,
@@ -845,7 +843,7 @@ internal fun PlayerScreen(
                         transcript = if (simple) {
                             { modifier, parting, spot ->
                                 Transcript(
-                                    app, session, keys, subtitleStatus, lookup, ahead, open = popupOpen,
+                                    app, session, keys, panelStatus, lookup, ahead, open = popupOpen,
                                     onLookup = { line, text, start -> openPopup(); startLookup(line, text, start) },
                                     onSelect = { line, text, start, end -> openPopup(); startLookup(line, text, start, end - start) },
                                     // as the line buttons do, it stops at the line's end if every line stops
@@ -1679,7 +1677,7 @@ private fun CurrentLine(
     Box(modifier, contentAlignment = Alignment.Center) {
         if (track == null || track.cues.isEmpty()) {
             Text(
-                status ?: NO_SUBTITLES,
+                status.orEmpty(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(20.dp),
