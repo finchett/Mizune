@@ -59,6 +59,17 @@ class ChosenSidecarTest {
         assertEquals(listOf(sidecar), app.loadSubtitles(session.video))
     }
 
+    @Test fun earlierFilenameChoiceKeepsTheFirstTrackAndItsTiming() = withVideo { app, session ->
+        val key = session.timingKey
+        app.subtitleSources.chosen.add(key, name, srt("選んだ字幕"))
+        app.subtitleSources.timings.set(key, name, SubtitleSync.Result(1.0, listOf(SubtitleSync.Part(0, 2.0))))
+        app.settings.setTrackChoice(key, "primary", name)
+        session.setTracks(app.loadSubtitles(session.video))
+        val line = session.primary.value!!.cues.single()
+        assertEquals("選んだ字幕", line.text)
+        assertEquals(3.0, line.start, 0.001)
+    }
+
     @Test fun existingCopiesLoadEvenWhenTimingCannotBeSaved() = withVideo { app, session ->
         app.subtitleSources.chosen.add(session.timingKey, name, srt("選んだ字幕"))
         app.dataDir.resolve("track-timings").writeText("Not a directory")

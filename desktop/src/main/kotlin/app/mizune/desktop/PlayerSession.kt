@@ -250,11 +250,11 @@ class PlayerSession internal constructor(
         val all = _tracks.value
         if (_primary.value in gone) {
             _primary.value = SubtitleFiles.pickPrimary(all, settings.targetLanguage)
-            settings.setTrackChoice(path, "primary", _primary.value?.key ?: "")
+            settings.setTrackChoice(path, "primary", _primary.value?.choiceKey ?: "")
         }
         if (_secondary.value in gone) {
             _secondary.value = SubtitleFiles.pickSecondary(all, _primary.value, settings.peekLanguage)
-            settings.setTrackChoice(path, "secondary", _secondary.value?.key ?: "")
+            settings.setTrackChoice(path, "secondary", _secondary.value?.choiceKey ?: "")
         }
         updateLine(player.position.value)
     }
@@ -290,13 +290,13 @@ class PlayerSession internal constructor(
 
     fun selectPrimary(track: SubtitleTrack) {
         _primary.value = track
-        settings.setTrackChoice(path, "primary", track.key)
+        settings.setTrackChoice(path, "primary", track.choiceKey)
         updateLine(player.position.value)
     }
 
     fun selectSecondary(track: SubtitleTrack?) {
         _secondary.value = track
-        settings.setTrackChoice(path, "secondary", track?.key ?: "")
+        settings.setTrackChoice(path, "secondary", track?.choiceKey ?: "")
     }
 
     fun selectAudio(track: AudioTrack) {

@@ -24,8 +24,11 @@ data class SubtitleTrack(
     /** True for a copy added to the video, even if it has the same name and cues as a sidecar. */
     val chosen: Boolean = false,
 ) {
-    /** A chosen file and the video's own track keep separate selections and timing corrections. */
+    /** The video's own tracks keep their original timing keys. */
     val key: String get() = if (chosen) chosenKey(name) else name
+
+    /** New selections identify both sources so a bare filename always means an earlier choice. */
+    val choiceKey: String get() = if (chosen) key else "video/$name"
 
     companion object {
         fun chosenKey(name: String) = "chosen/$name"
