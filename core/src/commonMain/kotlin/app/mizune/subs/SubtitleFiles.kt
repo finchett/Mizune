@@ -65,6 +65,15 @@ object SubtitleFiles {
     fun effectiveLanguage(track: SubtitleTrack): String? =
         LanguageDetector.effectiveLanguage(track, codeForTag(track.language))
 
+    /** A short, untagged translation can share the study file's name. Check both before switching roles. */
+    fun isTranslation(track: SubtitleTrack, study: SubtitleTrack?, target: String, peek: String?): Boolean {
+        if (peek == null || peek == target) return false
+        effectiveLanguage(track)?.let { return it == peek }
+        if (study == null || study.chosen || study.name != track.name) return false
+        return LanguageDetector.shortLanguage(track) == peek &&
+            (effectiveLanguage(study) ?: LanguageDetector.shortLanguage(study)) == target
+    }
+
     fun isJapanese(track: SubtitleTrack) = isLanguage(track, "ja")
     fun isEnglish(track: SubtitleTrack) = isLanguage(track, "en")
 
@@ -106,9 +115,17 @@ object SubtitleFiles {
         return sidecars + embedded.filter { effectiveLanguage(it) !in covered }
     }
 
-    /** Earlier versions saved just the filename and used the first track of that name. */
-    fun savedTrack(tracks: List<SubtitleTrack>, key: String?): SubtitleTrack? =
-        tracks.firstOrNull { it.choiceKey == key } ?: tracks.firstOrNull { it.name == key }
+    /**
+     * Earlier versions saved just the filename and used the first track of that name. When the
+     * match is unambiguous, keep its source before a second file can introduce the same name.
+     */
+    fun savedTrack(tracks: List<SubtitleTrack>, key: String?, saveChoice: (String) -> Unit = {}): SubtitleTrack? {
+        if (key.isNullOrEmpty()) return null
+        tracks.firstOrNull { it.choiceKey == key }?.let { return it }
+        val matches = tracks.filter { it.name == key }
+        matches.singleOrNull()?.let { saveChoice(it.choiceKey) }
+        return matches.firstOrNull()
+    }
 
     /** Track in the language being studied; falls back to the first track. */
     fun pickPrimary(tracks: List<SubtitleTrack>, target: String = "ja"): SubtitleTrack? =

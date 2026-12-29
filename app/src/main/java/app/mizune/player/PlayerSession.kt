@@ -186,12 +186,18 @@ class PlayerSession(
             pictures.start()
         }
         val savedPrimary = prefs.trackChoice(videoUri, "primary")
-        val savedSecondary = prefs.trackChoice(videoUri, "secondary")
-        _primary.value = SubtitleFiles.savedTrack(all, savedPrimary) ?: defaultPrimary
+        _primary.value = SubtitleFiles.savedTrack(all, savedPrimary) {
+            prefs.setTrackChoice(videoUri, "primary", it)
+        } ?: defaultPrimary
+        val secondaryKey = prefs.trackChoice(videoUri, "secondary")
+        val restoredSecondary = SubtitleFiles.savedTrack(all, secondaryKey) {
+            prefs.setTrackChoice(videoUri, "secondary", it)
+        }
+        val savedSecondary = restoredSecondary?.name ?: secondaryKey
         _secondary.value = when (savedSecondary) {
             null -> defaultSecondary
             "" -> null
-            else -> SubtitleFiles.savedTrack(all, savedSecondary) ?: defaultSecondary
+            else -> restoredSecondary ?: defaultSecondary
         }
         updateLine(_position.value)
     }
@@ -206,8 +212,7 @@ class PlayerSession(
         val replaced = _tracks.value.filter { it.chosen && it.name == track.name }.toSet()
         _tracks.value = listOf(track) + (_tracks.value - replaced)
         _chosen.value = _chosen.value.filter { it != track.name } + track.name
-        val language = SubtitleFiles.effectiveLanguage(track)
-        if (asTranslation ?: (language == prefs.peekLanguage && language != prefs.targetLanguage)) {
+        if (asTranslation ?: SubtitleFiles.isTranslation(track, _primary.value, prefs.targetLanguage, prefs.peekLanguage)) {
             if (_primary.value in replaced) _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, prefs.targetLanguage)
             selectSecondary(track)
         } else {
@@ -230,7 +235,7 @@ class PlayerSession(
         }
         if (_secondary.value in gone) {
             _secondary.value = SubtitleFiles.pickSecondary(all, _primary.value, prefs.peekLanguage)
-            prefs.setTrackChoice(videoUri, "secondary", _secondary.value?.choiceKey ?: "")
+            prefs.setTrackChoice(videoUri, "secondary", _secondary.value?.name ?: "")
         }
         updateLine(_position.value)
     }

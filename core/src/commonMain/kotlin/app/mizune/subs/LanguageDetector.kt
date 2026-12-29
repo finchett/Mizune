@@ -64,6 +64,15 @@ object LanguageDetector {
         else -> script
     }
 
+    /** A hint for a short file. Latin script alone is too little to assume English here. */
+    internal fun shortLanguage(track: SubtitleTrack): String? {
+        if (track.cues.size !in 1 until MIN_LINES) return null
+        val text = track.cues.joinToString(" ") { it.text }
+        val language = detect(text) ?: return null
+        val words = STOPWORDS[language] ?: return language
+        return language.takeIf { latinWords(text).distinct().count { it in words } >= 2 }
+    }
+
     private fun scriptOf(text: String): String? {
         var kana = 0
         var han = 0
@@ -108,8 +117,10 @@ object LanguageDetector {
             """(\p{sc=Thai})|(\p{sc=Devanagari})|(\p{sc=Latin})""",
     )
 
+    private fun latinWords(text: String) = text.lowercase().split(Regex("[^\\p{L}']+")).filter { it.isNotEmpty() }
+
     private fun latinLanguage(text: String): String {
-        val words = text.lowercase().split(Regex("[^\\p{L}']+")).filter { it.isNotEmpty() }
+        val words = latinWords(text)
         val scores = STOPWORDS.mapValues { (_, stop) -> words.count { it in stop } }
         return scores.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key ?: "en"
     }

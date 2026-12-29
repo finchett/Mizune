@@ -20,7 +20,7 @@ class ChosenSidecarTest {
     private val name = "Lesson.ja.srt"
     private fun srt(text: String) = "1\n00:00:01,000 --> 00:00:04,000\n$text\n".toByteArray()
 
-    private fun withVideo(block: (DesktopApp, PlayerSession) -> Unit) {
+    private fun withVideo(sidecarName: String = name, block: (DesktopApp, PlayerSession) -> Unit) {
         val loaded = runCatching { MpvLib.INSTANCE }
         if (System.getenv("MIZUNE_TEST_MPV") == null) assumeTrue("no libmpv here", loaded.isSuccess)
         loaded.getOrThrow()
@@ -30,7 +30,7 @@ class ChosenSidecarTest {
         val app = DesktopApp(dir, dir.resolve("cache"), settings, serverSecrets = MemoryServerSecrets())
         val file = dir.resolve("Lesson.mkv")
         javaClass.getResourceAsStream("/episode.mkv")!!.use { file.writeBytes(it.readBytes()) }
-        dir.resolve(name).writeBytes(srt("今日はいい天気ですね。"))
+        dir.resolve(sidecarName).writeBytes(srt("今日はいい天気ですね。"))
         val player = MpvPlayer()
         player.property("ao", "null")
         val session = app.session(player, LocalVideo(file))
@@ -68,6 +68,40 @@ class ChosenSidecarTest {
         val line = session.primary.value!!.cues.single()
         assertEquals("選んだ字幕", line.text)
         assertEquals(3.0, line.start, 0.001)
+        assertEquals(name, app.settings.trackChoice(key, "primary"))
+    }
+
+    @Test fun addingATranslationKeepsAnEarlierStudyChoiceAfterReload() = withVideo("Lesson.srt") { app, session ->
+        val key = session.timingKey
+        val name = session.primary.value!!.name
+        app.settings.setTrackChoice(key, "primary", name)
+        session.setTracks(app.loadSubtitles(session.video))
+        val study = session.primary.value!!
+        assertEquals(study.choiceKey, app.settings.trackChoice(key, "primary"))
+
+        val translation = app.subtitleSources.choose(key, name, srt("The weather is lovely today."))!!
+        session.addChosen(translation)
+        assertEquals(study, session.primary.value)
+        assertSame(translation, session.secondary.value)
+        session.setTracks(app.loadSubtitles(session.video))
+        assertEquals(study, session.primary.value)
+        assertEquals(translation, session.secondary.value)
+    }
+
+    @Test fun addingAStudyTrackKeepsAnEarlierTranslationChoiceAfterReload() = withVideo { app, session ->
+        val key = session.timingKey
+        val english = "Lesson.srt"
+        app.dataDir.resolve(english).writeBytes(srt("Lovely weather today."))
+        app.settings.setTrackChoice(key, "secondary", english)
+        session.setTracks(app.loadSubtitles(session.video))
+        val translation = session.secondary.value!!
+        assertEquals(translation.choiceKey, app.settings.trackChoice(key, "secondary"))
+
+        val study = app.subtitleSources.choose(key, english, srt("今日はいい天気ですね。"))!!
+        session.addChosen(study, asTranslation = false)
+        session.setTracks(app.loadSubtitles(session.video))
+        assertEquals(study, session.primary.value)
+        assertEquals(translation, session.secondary.value)
     }
 
     @Test fun existingCopiesLoadEvenWhenTimingCannotBeSaved() = withVideo { app, session ->

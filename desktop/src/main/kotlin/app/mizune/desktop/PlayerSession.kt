@@ -208,14 +208,20 @@ class PlayerSession internal constructor(
             pictures.start()
         }
         val savedPrimary = settings.trackChoice(path, "primary")
-        val savedSecondary = settings.trackChoice(path, "secondary")
-        val primary = SubtitleFiles.savedTrack(all, savedPrimary) ?: SubtitleFiles.pickPrimary(all, settings.targetLanguage)
+        val primary = SubtitleFiles.savedTrack(all, savedPrimary) {
+            settings.setTrackChoice(path, "primary", it)
+        } ?: SubtitleFiles.pickPrimary(all, settings.targetLanguage)
+        val secondaryKey = settings.trackChoice(path, "secondary")
+        val restoredSecondary = SubtitleFiles.savedTrack(all, secondaryKey) {
+            settings.setTrackChoice(path, "secondary", it)
+        }
+        val savedSecondary = restoredSecondary?.name ?: secondaryKey
         val defaultSecondary = { SubtitleFiles.pickSecondary(all, primary, settings.peekLanguage) }
         _primary.value = primary
         _secondary.value = when (savedSecondary) {
             null -> defaultSecondary()
             "" -> null
-            else -> SubtitleFiles.savedTrack(all, savedSecondary) ?: defaultSecondary()
+            else -> restoredSecondary ?: defaultSecondary()
         }
         updateLine(player.position.value)
     }
@@ -230,8 +236,7 @@ class PlayerSession internal constructor(
         val replaced = _tracks.value.filter { it.chosen && it.name == track.name }
         _tracks.value = listOf(track) + (_tracks.value - replaced.toSet())
         _chosen.value = _chosen.value.filter { it != track.name } + track.name
-        val language = SubtitleFiles.effectiveLanguage(track)
-        if (asTranslation ?: (language == settings.peekLanguage && language != settings.targetLanguage)) {
+        if (asTranslation ?: SubtitleFiles.isTranslation(track, _primary.value, settings.targetLanguage, settings.peekLanguage)) {
             if (_primary.value in replaced) _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, settings.targetLanguage)
             selectSecondary(track)
         } else {
@@ -254,7 +259,7 @@ class PlayerSession internal constructor(
         }
         if (_secondary.value in gone) {
             _secondary.value = SubtitleFiles.pickSecondary(all, _primary.value, settings.peekLanguage)
-            settings.setTrackChoice(path, "secondary", _secondary.value?.choiceKey ?: "")
+            settings.setTrackChoice(path, "secondary", _secondary.value?.name ?: "")
         }
         updateLine(player.position.value)
     }
