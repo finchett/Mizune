@@ -604,6 +604,7 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     /** Name of the track picked for a video; "" means "none" (translation only), null means not chosen. */
     fun trackChoice(path: String, role: String): String? = videos.get("${key(path)}.$role", null)
     fun setTrackChoice(path: String, role: String, name: String) = videos.put("${key(path)}.$role", name)
+    fun clearTrackChoice(path: String, role: String) = videos.remove("${key(path)}.$role")
 
 
     private fun key(path: String): String =

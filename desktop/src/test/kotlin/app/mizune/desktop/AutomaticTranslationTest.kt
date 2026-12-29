@@ -76,6 +76,47 @@ class AutomaticTranslationTest {
     }
 
     @Test
+    fun removingAnAddedTranslationRestoresAutomaticSelection() = withSession { settings, _ ->
+        setTracks(listOf(english))
+        val extra = addChosen(english.copy(name = "Extra.en.srt"))
+        assertSame(extra, secondary.value)
+        removeChosen(extra.name)
+        assertNull(settings.trackChoice(timingKey, "secondary"))
+        assertNull(secondary.value)
+        addChosen(japanese)
+        assertSame(english, secondary.value)
+    }
+
+    @Test
+    fun aMissingTranslationFallsBackUntilTheFileReturns() = withSession { settings, _ ->
+        setTracks(listOf(english, french))
+        selectSecondary(french)
+        val saved = settings.trackChoice(timingKey, "secondary")
+        setTracks(listOf(english))
+        assertNull(secondary.value)
+        val study = addChosen(japanese)
+        assertSame(english, secondary.value)
+        assertEquals(saved, settings.trackChoice(timingKey, "secondary"))
+        setTracks(listOf(study, english, french))
+        assertSame(french, secondary.value)
+    }
+
+    @Test
+    fun removingAFallbackKeepsTheMissingChoice() = withSession { settings, _ ->
+        setTracks(listOf(japanese, french))
+        val fallback = addChosen(english)
+        selectSecondary(french)
+        val saved = settings.trackChoice(timingKey, "secondary")
+        setTracks(listOf(japanese, fallback))
+        assertSame(fallback, secondary.value)
+        removeChosen(fallback.name)
+        assertNull(secondary.value)
+        assertEquals(saved, settings.trackChoice(timingKey, "secondary"))
+        setTracks(listOf(japanese, french))
+        assertSame(french, secondary.value)
+    }
+
+    @Test
     fun choosingNoneDuringAutomaticSelectionKeepsTranslationOff() = chooseDuringSearch(null)
 
     @Test

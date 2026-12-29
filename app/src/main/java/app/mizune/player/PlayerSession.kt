@@ -69,6 +69,8 @@ class PlayerSession(
     override val primary: StateFlow<SubtitleTrack?> = _primary.asStateFlow()
 
     private val translationLock = Any()
+    // A saved translation can be temporarily unavailable. Keep the choice for when it returns.
+    @Volatile private var automaticTranslation = prefs.trackChoice(videoUri, "secondary") == null
     private val _secondary = MutableStateFlow<SubtitleTrack?>(null)
     override val secondary: StateFlow<SubtitleTrack?> = _secondary.asStateFlow()
 
@@ -197,6 +199,8 @@ class PlayerSession(
             "" -> null
             else -> all.firstOrNull { it.name == savedSecondary } ?: defaultSecondary
         }
+        automaticTranslation = savedSecondary == null ||
+            (savedSecondary.isNotEmpty() && _secondary.value?.name != savedSecondary)
         updateLine(_position.value)
     }
 
@@ -215,9 +219,7 @@ class PlayerSession(
             if (_primary.value in replaced) _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, prefs.targetLanguage)
             selectSecondary(track)
         } else {
-            synchronized(translationLock) {
-                if (_secondary.value in replaced) _secondary.value = null
-            }
+            forgetRemovedTranslation(replaced)
             selectPrimary(track)
         }
         return track
@@ -234,10 +236,7 @@ class PlayerSession(
             _primary.value = SubtitleFiles.pickPrimary(all, prefs.targetLanguage)
             prefs.setTrackChoice(videoUri, "primary", _primary.value?.name ?: "")
         }
-        if (_secondary.value in gone) {
-            _secondary.value = SubtitleFiles.pickSecondary(all, _primary.value, prefs.peekLanguage)
-            prefs.setTrackChoice(videoUri, "secondary", _secondary.value?.name ?: "")
-        }
+        forgetRemovedTranslation(gone)
         updateAutomaticTranslation(_primary.value)
         updateLine(_position.value)
     }
@@ -273,15 +272,23 @@ class PlayerSession(
         return now
     }
 
+    // Only the user choosing None should switch off translation.
+    private fun forgetRemovedTranslation(removed: Collection<SubtitleTrack>) = synchronized(translationLock) {
+        if (!automaticTranslation && _secondary.value in removed) {
+            prefs.clearTrackChoice(videoUri, "secondary")
+            automaticTranslation = true
+        }
+    }
+
     // A fallback study track can become the translation when the study language arrives.
     private fun updateAutomaticTranslation(study: SubtitleTrack?) {
-        if (prefs.trackChoice(videoUri, "secondary") != null) return
+        if (!automaticTranslation) return
         // The user can choose a translation or adjust timing while a source search checks languages.
         while (true) {
             val available = _tracks.value
             val suggested = SubtitleFiles.pickSecondary(available, study, prefs.peekLanguage)
             synchronized(translationLock) {
-                if (prefs.trackChoice(videoUri, "secondary") != null) return
+                if (!automaticTranslation) return
                 if (_tracks.value === available) {
                     _secondary.value = suggested
                     return
@@ -298,6 +305,7 @@ class PlayerSession(
     }
 
     fun selectSecondary(track: SubtitleTrack?) = synchronized(translationLock) {
+        automaticTranslation = false
         _secondary.value = track
         prefs.setTrackChoice(videoUri, "secondary", track?.name ?: "")
     }
