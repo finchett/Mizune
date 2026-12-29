@@ -102,6 +102,22 @@ class AutomaticTranslationTest {
     }
 
     @Test
+    fun replacementKeepsItsOwnTimingWhenItMatchesACorrectedTranslation() = withSession { settings, timings ->
+        setTracks(listOf(japanese))
+        val first = addChosen(english, asTranslation = true)
+        val key = settings.trackChoice(timingKey, "secondary")!!
+        timings.set(timingKey, key, SubtitleSync.Result(1.0, listOf(SubtitleSync.Part(0, 2.0))))
+        val corrected = retime(first)
+        timings.clear(timingKey, key)
+
+        val replacement = addChosen(corrected.copy(), asTranslation = true)
+        assertSame(secondary.value, replacement)
+        assertEquals(2.0, original(replacement).cues.single().start, 0.001)
+        timings.set(timingKey, key, SubtitleSync.Result(1.0, listOf(SubtitleSync.Part(0, 1.0))))
+        assertEquals(3.0, retime(replacement).cues.single().start, 0.001)
+    }
+
+    @Test
     fun aMissingTranslationFallsBackUntilTheFileReturns() = withSession { settings, _ ->
         setTracks(listOf(english, french))
         selectSecondary(french)
