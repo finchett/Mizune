@@ -207,7 +207,7 @@ class PlayerKeys {
 /** A [PlayerKeys.notice]. Each is its own object, so saying the same thing twice shows it again. */
 class Notice(val text: String)
 
-private const val NO_SUBTITLES = "No text subtitles found for this video."
+internal const val NO_SUBTITLES = "No text subtitles found for this video."
 
 @Composable
 internal fun PlayerScreen(
@@ -1677,9 +1677,9 @@ private fun CurrentLine(
     modifier: Modifier,
 ) {
     Box(modifier, contentAlignment = Alignment.Center) {
-        if (status != null || track == null) {
+        if (track == null || track.cues.isEmpty()) {
             Text(
-                status ?: "",
+                status ?: NO_SUBTITLES,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(20.dp),

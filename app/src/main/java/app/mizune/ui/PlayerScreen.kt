@@ -340,6 +340,8 @@ private const val PANEL_DOUBLE_TAP_MS = 180L
 /** Scrub speed multiplier when the finger has moved far up or down from where the drag began. */
 private const val SCRUB_MAX_SPEED = 10.0
 
+private const val NO_SUBTITLES = "No text subtitles found for this video"
+
 @Composable
 fun PlayerScreen(
     app: App,
@@ -481,7 +483,7 @@ fun PlayerScreen(
             subtitleStatus = if (primary == null) {
                 problems.firstOrNull()?.message(server)
                     ?: remote?.let { (_, playback) -> app.serverSubtitles.pictureNote(playback, list) }
-                    ?: "No text subtitles found for this video"
+                    ?: NO_SUBTITLES
             } else {
                 null
             }
@@ -535,7 +537,7 @@ fun PlayerScreen(
                 is SubtitleSources.Finding.LiningUp -> if (none) subtitleStatus = "Lining up subtitles from ${finding.source.name}…"
                 is SubtitleSources.Finding.Found -> subtitleStatus = null
                 is SubtitleSources.Finding.Nothing ->
-                    if (none) subtitleStatus = listOfNotNull((before ?: "No text subtitles found for this video").trimEnd('.'), finding.note).joinToString(". ")
+                    if (none) subtitleStatus = listOfNotNull((before ?: NO_SUBTITLES).trimEnd('.'), finding.note).joinToString(". ")
             }
         }
     }
@@ -823,7 +825,7 @@ fun PlayerScreen(
                 StudyPanel(
                     app = app,
                     session = session,
-                    status = subtitleStatus,
+                    status = subtitleStatus ?: NO_SUBTITLES.takeIf { opening is Opening.Ready },
                     words = words?.takeIf { it.text == lineText },
                     vocabulary = vocabulary,
                     lookup = lookup,
@@ -1802,7 +1804,7 @@ private fun CurrentLine(
         modifier.background(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.Center,
     ) {
-        if (status != null || track == null) {
+        if (track == null || track.cues.isEmpty()) {
             Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
                 Text(status ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }

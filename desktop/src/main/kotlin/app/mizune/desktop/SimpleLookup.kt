@@ -480,9 +480,9 @@ internal fun Transcript(
     val lineIndex by session.lineIndex.collectAsState()
     val scheme = MaterialTheme.colorScheme
     val track = primary
-    if (status != null || track == null || track.cues.isEmpty()) {
+    if (track == null || track.cues.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
-            Text(status.orEmpty(), color = scheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(20.dp))
+            Text(status ?: NO_SUBTITLES, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(20.dp))
         }
         return
     }
