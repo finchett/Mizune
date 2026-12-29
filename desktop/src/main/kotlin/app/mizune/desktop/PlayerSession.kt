@@ -64,6 +64,7 @@ class PlayerSession internal constructor(
     private val _primary = MutableStateFlow<SubtitleTrack?>(null)
     override val primary: StateFlow<SubtitleTrack?> = _primary.asStateFlow()
 
+    private val translationLock = Any()
     private val _secondary = MutableStateFlow<SubtitleTrack?>(null)
     override val secondary: StateFlow<SubtitleTrack?> = _secondary.asStateFlow()
 
@@ -238,7 +239,9 @@ class PlayerSession internal constructor(
             if (_primary.value in replaced) _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, settings.targetLanguage)
             selectSecondary(track)
         } else {
-            if (_secondary.value in replaced) _secondary.value = null
+            synchronized(translationLock) {
+                if (_secondary.value in replaced) _secondary.value = null
+            }
             selectPrimary(track)
         }
         return track
@@ -294,8 +297,11 @@ class PlayerSession internal constructor(
 
     // A fallback study track can become the translation when the study language arrives.
     private fun updateAutomaticTranslation(study: SubtitleTrack?) {
-        if (settings.trackChoice(path, "secondary") == null) {
-            _secondary.value = SubtitleFiles.pickSecondary(_tracks.value, study, settings.peekLanguage)
+        if (settings.trackChoice(path, "secondary") != null) return
+        // A source search can be checking the tracks' languages while the user picks a translation.
+        val suggested = SubtitleFiles.pickSecondary(_tracks.value, study, settings.peekLanguage)
+        synchronized(translationLock) {
+            if (settings.trackChoice(path, "secondary") == null) _secondary.value = suggested
         }
     }
 
@@ -306,7 +312,7 @@ class PlayerSession internal constructor(
         updateLine(player.position.value)
     }
 
-    fun selectSecondary(track: SubtitleTrack?) {
+    fun selectSecondary(track: SubtitleTrack?) = synchronized(translationLock) {
         _secondary.value = track
         settings.setTrackChoice(path, "secondary", track?.name ?: "")
     }
