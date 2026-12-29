@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import app.mizune.media.AudioTrack
 import app.mizune.subs.SubtitleTrack
 import app.mizune.subs.detail
-import app.mizune.subs.shortName
+import app.mizune.subs.shortNameIn
 
 /** Video options with a compact overview and a page for each set of choices. */
 @Composable
@@ -93,7 +93,7 @@ fun PlayerOptionsCard(
             val studyChoices = tracks.map { track ->
                 val score = if (open == "study" || track === primary) studyScore?.invoke(track) else null
                 val detail = if (score == null) track.detail else "$score · ${track.detail}"
-                Choice(track.shortName, detail, track === primary) {
+                Choice(track.shortNameIn(tracks), detail, track === primary) {
                     onPrimary(track)
                     open = null
                 }
@@ -104,7 +104,7 @@ fun PlayerOptionsCard(
             }
             val translationChoices = listOf(noTranslation) +
                 tracks.filter { it !== primary }.map { track ->
-                    Choice(track.shortName, track.detail, track === secondary) {
+                    Choice(track.shortNameIn(tracks), track.detail, track === secondary) {
                         onSecondary(track)
                         open = null
                     }

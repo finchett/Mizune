@@ -795,7 +795,7 @@ fun UseSubtitleSourceDialog(
                     onAction = {
                         when {
                             running != null && pending != null -> {
-                                if (sources.stop(player.timingKey, player.original(running).name)) {
+                                if (sources.stop(player.timingKey, running.key)) {
                                     selections[pending.asTranslation] = SourceSelection(pending, running, null, choice?.signal.takeIf { choice?.url == pending.url })
                                     request = null
                                 }

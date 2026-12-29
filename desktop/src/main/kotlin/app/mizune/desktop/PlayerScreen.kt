@@ -143,7 +143,7 @@ import app.mizune.servers.SubtitleProblem
 import app.mizune.subs.SubtitleTrack
 import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.detail
-import app.mizune.subs.shortName
+import app.mizune.subs.shortNameIn
 import app.mizune.ui.FullscreenIcon
 import app.mizune.ui.FrameIcon
 import app.mizune.ui.FillIcon
@@ -265,8 +265,7 @@ internal fun PlayerScreen(
             subtitlesRead = true
             return@LaunchedEffect
         }
-        val chosen = withContext(Dispatchers.IO) { runCatching { app.subtitleSources.chosen.files(session.video.key).map { it.name } }.getOrDefault(emptyList()) }
-        session.setTracks(text, chosen)
+        session.setTracks(text)
         // a server's pictures may still be to come, so nothing is said to be missing until they've been looked for
         if (server == null) subtitleStatus = if (text.isEmpty()) NO_SUBTITLES else null
         else if (text.isNotEmpty()) subtitleStatus = null
@@ -1580,7 +1579,7 @@ private fun TrackMenu(
                             rememberComprehension(app, known, session.video, track)
                         } else null
                         val detail = if (score?.percent == null) track.detail else "${score.label} · ${track.detail}"
-                        item(track.shortName, track === primary, detail) { session.selectPrimary(track) }
+                        item(track.shortNameIn(tracks), track === primary, detail) { session.selectPrimary(track) }
                     }
                 }
                 section("translation", "Translation", secondary?.let(::timingTitle) ?: "None") {
@@ -1592,7 +1591,7 @@ private fun TrackMenu(
                         else -> 2
                     }
                     folded("translation", tracks.filter { it !== primary }.sortedBy(::rank), { rank(it) < 2 }, { it === secondary }) { track ->
-                        item(track.shortName, track === secondary, track.detail) { session.selectSecondary(track) }
+                        item(track.shortNameIn(tracks), track === secondary, track.detail) { session.selectSecondary(track) }
                     }
                 }
             }

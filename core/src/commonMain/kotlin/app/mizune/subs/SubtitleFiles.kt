@@ -65,6 +65,15 @@ object SubtitleFiles {
     fun effectiveLanguage(track: SubtitleTrack): String? =
         LanguageDetector.effectiveLanguage(track, codeForTag(track.language))
 
+    /** A short, untagged translation can share the study file's name. Check both before switching roles. */
+    fun isTranslation(track: SubtitleTrack, study: SubtitleTrack?, target: String, peek: String?): Boolean {
+        if (peek == null || peek == target) return false
+        effectiveLanguage(track)?.let { return it == peek }
+        if (study == null || study.chosen || study.name != track.name) return false
+        return LanguageDetector.shortLanguage(track) == peek &&
+            (effectiveLanguage(study) ?: LanguageDetector.shortLanguage(study)) == target
+    }
+
     fun isJapanese(track: SubtitleTrack) = isLanguage(track, "ja")
     fun isEnglish(track: SubtitleTrack) = isLanguage(track, "en")
 
@@ -104,6 +113,24 @@ object SubtitleFiles {
     fun withEmbedded(sidecars: List<SubtitleTrack>, embedded: List<SubtitleTrack>): List<SubtitleTrack> {
         val covered = sidecars.mapNotNull(::effectiveLanguage).toSet()
         return sidecars + embedded.filter { effectiveLanguage(it) !in covered }
+    }
+
+    /**
+     * Earlier versions saved just the filename and used the first track of that name. When the
+     * match is unambiguous, keep its source before a second file can introduce the same name.
+     */
+    fun savedTrack(tracks: List<SubtitleTrack>, key: String?, saveChoice: (String) -> Unit = {}): SubtitleTrack? {
+        if (key.isNullOrEmpty()) return null
+        tracks.firstOrNull { it.choiceKey == key }?.let { return it }
+        val matches = tracks.filter { it.name == key }
+        matches.singleOrNull()?.let { saveChoice(it.choiceKey) }
+        return matches.firstOrNull()
+    }
+
+    /** Added files load first. If the study fallback is the saved translation, keep its namesake beside the video. */
+    fun studyFallback(tracks: List<SubtitleTrack>, candidate: SubtitleTrack?, translation: SubtitleTrack?): SubtitleTrack? {
+        if (candidate?.chosen != true || candidate !== translation) return candidate
+        return tracks.firstOrNull { !it.chosen && it.name == candidate.name } ?: candidate
     }
 
     /** Track in the language being studied; falls back to the first track. */

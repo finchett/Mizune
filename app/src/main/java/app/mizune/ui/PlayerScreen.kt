@@ -476,10 +476,9 @@ fun PlayerScreen(
         val remote = stream?.connection
         val server = (video as? PlayerVideo.Server)?.copy?.account?.name.orEmpty()
         // the languages chosen in settings; a track picked for this video still wins
-        var chosen = emptyList<String>()
         fun useTracks(list: List<SubtitleTrack>) {
             val primary = SubtitleFiles.pickPrimary(list, app.prefs.targetLanguage)
-            session.setTracks(list, primary, SubtitleFiles.pickSecondary(list, primary, app.prefs.peekLanguage), chosen)
+            session.setTracks(list, primary, SubtitleFiles.pickSecondary(list, primary, app.prefs.peekLanguage))
             subtitleStatus = if (primary == null) {
                 problems.firstOrNull()?.message(server)
                     ?: remote?.let { (_, playback) -> app.serverSubtitles.pictureNote(playback, list) }
@@ -493,7 +492,6 @@ fun PlayerScreen(
         val chosenTracks = withContext(Dispatchers.IO) {
             runCatching { app.subtitleSources.tracks(video.key) }.onFailure { app.logError("chosen subtitles ${video.key}", it) }.getOrDefault(emptyList())
         }
-        chosen = chosenTracks.map { it.name }
         val own = withContext(Dispatchers.IO) {
             runCatching {
                 when {

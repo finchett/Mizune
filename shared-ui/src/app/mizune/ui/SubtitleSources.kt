@@ -122,10 +122,10 @@ class SubtitleSources(
         val filename = if (language != null && SubtitleFiles.codeForTag(SubtitleFiles.sidecarLanguageTag(name)) != language) {
             "${name.substringBeforeLast('.')}.$language.${name.substringAfterLast('.')}"
         } else name
-        chosen.add(videoKey, filename, bytes)
-        val kept = ChosenSubtitles.safeName(filename)
+        separateChosenTimings(videoKey)
+        val kept = chosen.add(videoKey, filename, bytes).name
         // how a file of this name was lined up before isn't how this one is
-        timings.clear(videoKey, kept)
+        timings.clear(videoKey, SubtitleTrack.chosenKey(kept))
         return track.copy(name = kept, language = language ?: track.language)
     }
 
@@ -142,14 +142,14 @@ class SubtitleSources(
     /** Takes away the file [name] chosen for the video, with how it was lined up. */
     fun unchoose(videoKey: String, name: String) {
         chosen.remove(videoKey, name)
-        timings.clear(videoKey, name)
+        timings.clear(videoKey, SubtitleTrack.chosenKey(name))
     }
 
     private val working = mutableStateMapOf<String, Any>()
     private val lineUpLock = Any()
 
-    /** Whether the video's track [name] is being lined up now. */
-    fun liningUp(videoKey: String, name: String): Boolean = working.containsKey("$videoKey|$name")
+    /** Whether the video's track [track] is being lined up now. */
+    fun liningUp(videoKey: String, track: String): Boolean = working.containsKey("$videoKey|$track")
 
     /**
      * Lines [track] (as it came, not as it was lined up before) up with [reference], the video's
@@ -157,7 +157,7 @@ class SubtitleSources(
      * Listening to a video's sound for the first time takes a while: call it off the UI thread.
      */
     fun lineUp(videoKey: String, track: SubtitleTrack, reference: () -> SyncReference.Timing?): TrackTimings.Timing? {
-        val key = "$videoKey|${track.name}"
+        val key = "$videoKey|${track.key}"
         val attempt = Any()
         synchronized(lineUpLock) {
             if (working.containsKey(key)) return null
@@ -173,8 +173,8 @@ class SubtitleSources(
                 val sync = alignment?.copy(against = timing.against)
                 synchronized(lineUpLock) {
                     if (working[key] !== attempt) return null
-                    timings.set(videoKey, track.name, sync)
-                    timings.get(videoKey, track.name).also { working.remove(key) }
+                    timings.set(videoKey, track.key, sync)
+                    timings.get(videoKey, track.key).also { working.remove(key) }
                 }
             }.onFailure { logError("subtitle line-up", it) }.getOrNull()
         } finally {
@@ -184,9 +184,9 @@ class SubtitleSources(
         }
     }
 
-    /** Stops lining up the video's track [name]: it stays as it was. */
-    fun stop(videoKey: String, name: String): Boolean {
-        val key = "$videoKey|$name"
+    /** Stops lining up the video's track [track]: it stays as it was. */
+    fun stop(videoKey: String, track: String): Boolean {
+        val key = "$videoKey|$track"
         return synchronized(lineUpLock) { working.remove(key) != null }
     }
 
@@ -221,11 +221,18 @@ class SubtitleSources(
         fresh[videoKey] = true
     }
 
-    /** Puts the video's track [name] back as it came. */
-    fun undoLineUp(videoKey: String, name: String) = timings.clear(videoKey, name)
+    /** Puts the video's track [track] back as it came. */
+    fun undoLineUp(videoKey: String, track: String) = timings.clear(videoKey, track)
+
+    // A failed timing update must not prevent a subtitle file from loading.
+    private fun separateChosenTimings(videoKey: String) {
+        runCatching { timings.separateChosen(videoKey, chosen) }.onFailure { logError("subtitle timing", it) }
+    }
 
     /** The files chosen for the video, as tracks. */
-    fun tracks(videoKey: String): List<SubtitleTrack> = chosen.tracks(videoKey, languages())
+    fun tracks(videoKey: String): List<SubtitleTrack> = chosen.tracks(videoKey, languages()).also {
+        if (it.isNotEmpty()) separateChosenTimings(videoKey)
+    }
 
     /** What [find] tells as it goes and when it's done. */
     sealed interface Finding {
@@ -263,8 +270,8 @@ class SubtitleSources(
                     timing?.signal
                 }
                 val kept = choose(videoKey, found.name, found.bytes) ?: throw SourceLookup.NothingThere("Mizune couldn't read ${found.name}.")
-                timings.set(videoKey, kept.name, found.sync?.copy(against = timing?.against.orEmpty()))
-                announce(videoKey, kept.name, found.sync)
+                timings.set(videoKey, kept.key, found.sync?.copy(against = timing?.against.orEmpty()))
+                announce(videoKey, kept.key, found.sync)
                 chosen.markLooked(videoKey)
                 tell(Finding.Found(source, kept))
                 return
