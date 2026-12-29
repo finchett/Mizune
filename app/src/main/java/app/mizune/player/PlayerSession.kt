@@ -201,6 +201,11 @@ class PlayerSession(
         }
         automaticTranslation = savedSecondary == null ||
             (savedSecondary.isNotEmpty() && _secondary.value?.name != savedSecondary)
+        // The suggested translation was picked before the saved study track was restored.
+        val study = _primary.value
+        if (study != defaultPrimary && automaticTranslation) {
+            updateAutomaticTranslation(_tracks.value.firstOrNull { it == study })
+        }
         updateLine(_position.value)
     }
 
@@ -213,16 +218,18 @@ class PlayerSession(
         val track = shown(given)
         val replaced = _tracks.value.filter { it.name == track.name && it.name in _chosen.value }.toSet()
         _tracks.value = listOf(track) + (_tracks.value - replaced)
+        // StateFlow keeps the old list when the same file is picked again. Selection uses identity.
+        val added = _tracks.value.firstOrNull { it == track } ?: track
         _chosen.value = _chosen.value.filter { it != track.name } + track.name
         val language = SubtitleFiles.effectiveLanguage(track)
         if (asTranslation ?: (language == prefs.peekLanguage && language != prefs.targetLanguage)) {
             if (_primary.value in replaced) _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, prefs.targetLanguage)
-            selectSecondary(track)
+            selectSecondary(added)
         } else {
             forgetRemovedTranslation(replaced)
-            selectPrimary(track)
+            selectPrimary(added)
         }
-        return track
+        return added
     }
 
     /** Takes away the track read from the chosen file [name]; what was studied or peeked at in it goes back to the default. */

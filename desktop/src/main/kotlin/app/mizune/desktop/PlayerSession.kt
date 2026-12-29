@@ -237,16 +237,18 @@ class PlayerSession internal constructor(
         val track = shown(given)
         val replaced = _tracks.value.filter { it.name == track.name && it.name in _chosen.value }
         _tracks.value = listOf(track) + (_tracks.value - replaced.toSet())
+        // StateFlow keeps the old list when the same file is picked again. Selection uses identity.
+        val added = _tracks.value.firstOrNull { it == track } ?: track
         _chosen.value = _chosen.value.filter { it != track.name } + track.name
         val language = SubtitleFiles.effectiveLanguage(track)
         if (asTranslation ?: (language == settings.peekLanguage && language != settings.targetLanguage)) {
             if (_primary.value in replaced) _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, settings.targetLanguage)
-            selectSecondary(track)
+            selectSecondary(added)
         } else {
             forgetRemovedTranslation(replaced)
-            selectPrimary(track)
+            selectPrimary(added)
         }
-        return track
+        return added
     }
 
     /** Takes away the track read from the chosen file [name]; what was studied or peeked at in it goes back to the default. */

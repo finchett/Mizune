@@ -88,6 +88,20 @@ class AutomaticTranslationTest {
     }
 
     @Test
+    fun pickingTheSameFileForStudyDoesNotTranslateItWithItself() = withSession { _, _ ->
+        setTracks(listOf(japanese))
+        addChosen(english, asTranslation = true)
+        val study = addChosen(english.copy(), asTranslation = false)
+        assertNull(secondary.value)
+        assertSame(tracks.value.first(), primary.value)
+        assertSame(primary.value, study)
+
+        setTracks(listOf(study.copy(), japanese))
+        assertSame(tracks.value.first(), primary.value)
+        assertNull(secondary.value)
+    }
+
+    @Test
     fun aMissingTranslationFallsBackUntilTheFileReturns() = withSession { settings, _ ->
         setTracks(listOf(english, french))
         selectSecondary(french)
