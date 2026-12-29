@@ -525,7 +525,18 @@ fun PlayerScreen(
                 }
             }
         }
-            .onSuccess { if (it.isNotEmpty() || problems.isNotEmpty()) useTracks(text + it) }
+            .onSuccess { pictures ->
+                // Files may have been added or removed while the picture tracks were being read.
+                val current = session.tracks.value
+                if (pictures.isNotEmpty()) {
+                    val all = current + pictures
+                    val primary = SubtitleFiles.pickPrimary(all, app.prefs.targetLanguage)
+                    session.setTracks(all, primary, SubtitleFiles.pickSecondary(all, primary, app.prefs.peekLanguage))
+                    subtitleStatus = null
+                } else if (current.isEmpty() && problems.isNotEmpty()) {
+                    subtitleStatus = problems.first().message(server)
+                }
+            }
             .onFailure { app.logError("picture subtitles ${video.key}", it) }
 
         // none in the language studied: the subtitle sources may have some

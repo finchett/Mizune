@@ -278,18 +278,19 @@ internal fun PlayerScreen(
         }
         pictures.onSuccess { list ->
             if (list.isEmpty()) return@onSuccess
-            session.setTracks(text + list)
-            if (text.isEmpty()) subtitleStatus = null
+            // Files may have been added or removed while the picture tracks were being read.
+            session.setTracks(session.tracks.value + list)
+            subtitleStatus = null
         }.onFailure {
             app.logError("picture subtitles ${session.video.key}", it)
             if (server == null) readingNote = "Couldn't read picture subtitles" else problems += SubtitleProblem.of(it)
         }
         if (server != null && playback != null) {
-            val all = text + pictures.getOrNull().orEmpty()
+            val all = session.tracks.value
             val note = problems.firstOrNull()?.message(server) ?: app.pictureSubtitleNote(playback, all)
-            if (all.isEmpty()) subtitleStatus = note ?: NO_SUBTITLES
+            subtitleStatus = if (all.isEmpty()) note ?: NO_SUBTITLES else null
             // with other subtitles to show, only a missing study or peek language is worth a note
-            else if (listOfNotNull(settings.targetLanguage, settings.peekLanguage).any { code -> all.none { SubtitleFiles.isLanguage(it, code) } }) {
+            if (all.isNotEmpty() && listOfNotNull(settings.targetLanguage, settings.peekLanguage).any { code -> all.none { SubtitleFiles.isLanguage(it, code) } }) {
                 readingNote = note
             }
         }

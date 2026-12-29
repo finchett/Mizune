@@ -268,6 +268,8 @@ class PlayerSession internal constructor(
 
     /** [track] as it was lined up with this video, if it was, remembering it as it came. */
     private fun shown(track: SubtitleTrack): SubtitleTrack {
+        // Late picture tracks arrive alongside the current tracks. Keep any already timed copy.
+        if (original(track) !== track) return track
         val timed = timings?.timed(path, track) ?: track
         originals[timed] = track
         return timed

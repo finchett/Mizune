@@ -29,6 +29,7 @@ import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerItem
 import app.mizune.servers.ServerKind
 import app.mizune.ui.AppTheme
+import app.mizune.ui.studyReference
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
@@ -36,6 +37,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
@@ -62,6 +64,8 @@ private class FakePlayingJellyfin : AutoCloseable {
     @Volatile var position = 0.0
     /** The codec of the only subtitle track, or null for the usual two text tracks. */
     @Volatile var pictureTrack: String? = null
+    val pictureRequested = CountDownLatch(1)
+    @Volatile var pictureGate = CountDownLatch(0)
     /** The test resource every episode streams. */
     @Volatile var file = "/episode.mkv"
     /** Whether the server has made preview sheets: six thumbnails, one every ten seconds, four to a sheet. */
@@ -164,6 +168,11 @@ private class FakePlayingJellyfin : AutoCloseable {
 
     private fun stream(exchange: HttpExchange, range: String?) {
         refusal?.let { return send(exchange, 403, JSONObject().put("message", it).toString().toByteArray()) }
+        // Hold the index read without blocking the opening probe or mpv's open-ended requests.
+        if (pictureTrack != null && range != null && range != "bytes=0-0" && !range.endsWith("-")) {
+            pictureRequested.countDown()
+            pictureGate.await(20, TimeUnit.SECONDS)
+        }
         exchange.responseHeaders.add("Accept-Ranges", "bytes")
         val bounds = range?.removePrefix("bytes=")?.split('-') ?: return send(exchange, 200, video)
         val from = bounds[0].toInt()
@@ -186,14 +195,13 @@ private class FakePlayingJellyfin : AutoCloseable {
 /** A media server's video in the player: the real client and proxy against a fake Jellyfin. */
 @OptIn(ExperimentalTestApi::class)
 class ServerPlaybackTest {
-    private val node = "app/mizune-test-server-playback"
     private val dir = Files.createTempDirectory("mizune-playback").toFile()
+    private val node = "app/${dir.name}"
     private val fake = FakePlayingJellyfin()
     private val account = ServerAccount("one", ServerKind.Jellyfin, "Home server", "server-1", listOf(fake.url), "user-1", "aki")
     private val app: DesktopApp
 
     init {
-        Preferences.userRoot().node(node).removeNode()
         val settings = Settings(node).apply {
             updatePlayerTutorialSeen(true)
             updateAnkiEnabled(false)
@@ -440,6 +448,46 @@ class ServerPlaybackTest {
         assertEquals("ja", app.settings.targetLanguage)
         assertTrue(session.primary.value!!.cues.single().text == "今日は勉強")
         assertEquals("Today", session.secondary.value!!.cues.single().text)
+    }
+
+    @Test(timeout = 60_000)
+    fun latePictureTracksKeepTheChosenFileAndItsTiming() {
+        fake.file = "/pictures.mkv"
+        fake.pictureTrack = "PGSSUB"
+        fake.pictureGate = CountDownLatch(1)
+        val old = "1\n00:00:00,000 --> 00:00:02,000\nHello.\n"
+        val saved = app.subtitleSources.choose(episode.key, "Lesson.en.srt", old.toByteArray())!!
+        withSession { session ->
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                val keys = PlayerKeys()
+                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, keys, {}, {}) } }
+                waitUntil(timeoutMillis = 10_000) { fake.pictureRequested.count == 0L }
+                assertEquals(listOf(saved.name), session.chosen.value)
+                runOnIdle { session.removeChosen(saved.name) }
+                app.subtitleSources.unchoose(session.timingKey, saved.name)
+
+                val srt = "1\n00:00:01,000 --> 00:00:02,000\nこんにちは。\n\n" +
+                    "2\n00:00:05,000 --> 00:00:06,000\n元気？\n\n3\n00:00:12,000 --> 00:00:13,000\nはい。\n"
+                val track = app.subtitleSources.choose(session.timingKey, "Lesson.ja.srt", srt.toByteArray())!!
+                val later = track.copy(cues = track.cues.map { it.copy(start = it.start + 2, end = it.end + 2) })
+                app.subtitleSources.lineUp(session.timingKey, track) { studyReference(later) }
+                runOnIdle { session.addChosen(track) }
+                assertEquals(later, session.primary.value)
+                fake.pictureGate.countDown()
+                waitUntil(timeoutMillis = 15_000) { session.tracks.value.any { it.pictures != null } }
+                if (runCatching { TesseractLib.INSTANCE }.isSuccess) {
+                    val lines = session.tracks.value.firstNotNullOf { it.pictures }
+                    lines.want(0, ahead = 0)
+                    waitUntil(timeoutMillis = 10_000) { lines.readCount > 0 }
+                }
+                assertEquals(later, session.primary.value)
+                assertEquals(listOf(track.name), session.chosen.value)
+                assertSame(session.primary.value, session.tracks.value.single { it.name == track.name })
+                assertFalse(session.tracks.value.any { it.name == saved.name })
+                runOnIdle { session.seekTo(3.5) }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("こんにちは。").fetchSemanticsNodes().isNotEmpty() }
+            }
+        }
     }
 
     @Test
