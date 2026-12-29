@@ -158,7 +158,7 @@ exported as a file to keep or share, or imported from one.
 | h / l | previous / next line, and keep playing |
 | j / k | previous / next line, and stop at its end |
 | ; | replay this line and stop at its end |
-| , / . or ← / → | look up the previous / next word in the line |
+| , / . or ← / → | look up the previous / next word, even across line breaks |
 | hold i or /, or hold the line | show the line in the peek language |
 | y / o | 5 s back / forward |
 | n / m | subtitles 0.1 s earlier / later |
