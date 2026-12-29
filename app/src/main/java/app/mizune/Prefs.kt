@@ -390,6 +390,8 @@ class Prefs(context: Context) : ServerStore, KeptProgress, SourceStore {
     fun setTrackChoice(uri: String, role: String, name: String) =
         perVideo.edit { putString("$role:$uri", name) }
 
+    fun clearTrackChoice(uri: String, role: String) = perVideo.edit { remove("$role:$uri") }
+
     override fun position(path: String): Double = positions.getFloat(path, 0f).toDouble()
 
     /** Length of a video, once it has been opened at least once (0 if unknown). */
