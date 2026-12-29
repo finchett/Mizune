@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -164,8 +166,8 @@ private fun StepText(step: TutorialStep, ankiEnabled: Boolean, keyMap: KeyMap) {
     Column(Modifier.fillMaxWidth().heightIn(min = 214.dp)) {
         val (title, body) = when (step) {
             TutorialStep.Words -> "Look up any word" to buildString {
-                append("Click a word to see its meaning beside the video, or drag to look up a selection.")
-                append(" Mizune looks up a word on each new line.")
+                append("Click a word to see its meaning, or drag to look up a selection.")
+                append(" When the panel is open, Mizune looks up a word on each new line.")
                 if (previousWord.isNotEmpty() || nextWord.isNotEmpty()) {
                     append(" You can move word by word across line breaks.")
                 }
@@ -214,11 +216,20 @@ private fun StepText(step: TutorialStep, ankiEnabled: Boolean, keyMap: KeyMap) {
 }
 
 /** A key and what it does; nothing, if no key does it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Hint(caps: List<String>, text: String) {
     if (caps.isEmpty()) return
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.widthIn(min = 52.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { caps.forEach { Keycap(it) } }
+    // Long custom shortcuts can take up a whole column on the playback step.
+    val gap = Arrangement.spacedBy(4.dp)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = gap,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        FlowRow(Modifier.widthIn(min = 52.dp), horizontalArrangement = gap, verticalArrangement = gap) {
+            caps.forEach { Keycap(it) }
+        }
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }

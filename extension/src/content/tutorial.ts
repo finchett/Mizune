@@ -13,7 +13,7 @@ export interface TutorialOptions {
   /** Key names as the app writes them ("Shift+Left", ";"), by player action. */
   keys: Record<string, string[]>;
   anki: boolean;
-  /** Whether there's a study panel beside the video, or the meaning opens over it. */
+  /** Whether the site supports the study panel, even if the user has hidden it. */
   panel: boolean;
   light: boolean;
   /** The site's name, whose subtitles the ⚙ menu has. */
@@ -452,8 +452,8 @@ export class Tutorial {
     const peekKey = keys.Peek?.[0] ? capLabel(keys.Peek[0]) : null;
     const [title, body] = {
       words: ['Look up any word',
-        `Click a word to see its meaning ${panel ? 'beside' : 'over'} the video, or drag to look up a selection.` +
-        (panel ? ' Mizune looks up a word on each new line.' : '') +
+        'Click a word to see its meaning, or drag to look up a selection.' +
+        (panel ? ' When the panel is open, Mizune looks up a word on each new line.' : '') +
         (previousWord.length || nextWord.length ? ' You can move word by word across line breaks.' : '')],
       lines: ['Move line by line', 'Missed something? Jump straight back to the line instead of hunting for it.'],
       peek: ['Peek at the translation',
@@ -546,9 +546,9 @@ export const TUTORIAL_STYLES = `
 .tutorial .hints { display: flex; flex-direction: column; gap: 9px; }
 .tutorial .step-text > .hints { margin-top: 16px; }
 .tutorial .hints.two { flex-direction: row; gap: 16px; }
-.tutorial .hints.two > .hints { flex: 1; }
-.tutorial .hint-row { display: flex; align-items: center; gap: 10px; }
-.tutorial .caps { min-width: 52px; flex: none; display: flex; gap: 4px; }
+.tutorial .hints.two > .hints { flex: 1; min-width: 0; }
+.tutorial .hint-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.tutorial .caps { min-width: 52px; display: flex; flex-wrap: wrap; gap: 4px; }
 .tutorial .keycap {
   min-width: 22px; box-sizing: border-box; padding: 3px 6px; border-radius: 5px; text-align: center; white-space: nowrap;
   font-size: 11px; line-height: 14px; font-weight: 500;
