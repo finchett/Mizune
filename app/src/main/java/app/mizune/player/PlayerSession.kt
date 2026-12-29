@@ -185,14 +185,14 @@ class PlayerSession(
             pictures.onRead = { _linesRead.update { it + 1 } }
             pictures.start()
         }
-        val savedPrimary = prefs.trackChoice(videoUri, "primary")
-        _primary.value = SubtitleFiles.savedTrack(all, savedPrimary) {
-            prefs.setTrackChoice(videoUri, "primary", it)
-        } ?: defaultPrimary
         val secondaryKey = prefs.trackChoice(videoUri, "secondary")
         val restoredSecondary = SubtitleFiles.savedTrack(all, secondaryKey) {
             prefs.setTrackChoice(videoUri, "secondary", it)
         }
+        val savedPrimary = prefs.trackChoice(videoUri, "primary")
+        _primary.value = SubtitleFiles.savedTrack(all, savedPrimary) {
+            prefs.setTrackChoice(videoUri, "primary", it)
+        } ?: SubtitleFiles.studyFallback(all, defaultPrimary, restoredSecondary)
         val savedSecondary = restoredSecondary?.name ?: secondaryKey
         _secondary.value = when (savedSecondary) {
             null -> defaultSecondary

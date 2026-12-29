@@ -127,6 +127,12 @@ object SubtitleFiles {
         return matches.firstOrNull()
     }
 
+    /** Added files load first. If the study fallback is the saved translation, keep its namesake beside the video. */
+    fun studyFallback(tracks: List<SubtitleTrack>, candidate: SubtitleTrack?, translation: SubtitleTrack?): SubtitleTrack? {
+        if (candidate?.chosen != true || candidate !== translation) return candidate
+        return tracks.firstOrNull { !it.chosen && it.name == candidate.name } ?: candidate
+    }
+
     /** Track in the language being studied; falls back to the first track. */
     fun pickPrimary(tracks: List<SubtitleTrack>, target: String = "ja"): SubtitleTrack? =
         // the fullest matching track: dialogue over signs-and-songs

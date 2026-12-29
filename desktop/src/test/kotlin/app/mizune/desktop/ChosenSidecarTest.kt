@@ -10,6 +10,7 @@ import java.nio.file.Files
 import java.util.prefs.Preferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -78,8 +79,25 @@ class ChosenSidecarTest {
         session.setTracks(app.loadSubtitles(session.video))
         val study = session.primary.value!!
         assertEquals(study.choiceKey, app.settings.trackChoice(key, "primary"))
+        addTranslationAndReload(app, session)
+    }
 
-        val translation = app.subtitleSources.choose(key, name, srt("The weather is lovely today."))!!
+    @Test fun addingATranslationKeepsTheAutomaticStudyTrackAfterReload() = withVideo("Lesson.srt") { app, session ->
+        addTranslationAndReload(app, session)
+        assertNull(app.settings.trackChoice(session.timingKey, "primary"))
+    }
+
+    @Test fun addingATranslationPreservesAMissingStudyChoice() = withVideo("Lesson.srt") { app, session ->
+        val missing = "video/Lesson.ja.srt"
+        app.settings.setTrackChoice(session.timingKey, "primary", missing)
+        session.setTracks(app.loadSubtitles(session.video))
+        addTranslationAndReload(app, session)
+        assertEquals(missing, app.settings.trackChoice(session.timingKey, "primary"))
+    }
+
+    private fun addTranslationAndReload(app: DesktopApp, session: PlayerSession) {
+        val study = session.primary.value!!
+        val translation = app.subtitleSources.choose(session.timingKey, study.name, srt("The weather is lovely today."))!!
         session.addChosen(translation)
         assertEquals(study, session.primary.value)
         assertSame(translation, session.secondary.value)

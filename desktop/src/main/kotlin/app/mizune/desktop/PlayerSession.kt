@@ -207,14 +207,14 @@ class PlayerSession internal constructor(
             pictures.onRead = { _linesRead.update { it + 1 } }
             pictures.start()
         }
-        val savedPrimary = settings.trackChoice(path, "primary")
-        val primary = SubtitleFiles.savedTrack(all, savedPrimary) {
-            settings.setTrackChoice(path, "primary", it)
-        } ?: SubtitleFiles.pickPrimary(all, settings.targetLanguage)
         val secondaryKey = settings.trackChoice(path, "secondary")
         val restoredSecondary = SubtitleFiles.savedTrack(all, secondaryKey) {
             settings.setTrackChoice(path, "secondary", it)
         }
+        val savedPrimary = settings.trackChoice(path, "primary")
+        val primary = SubtitleFiles.savedTrack(all, savedPrimary) {
+            settings.setTrackChoice(path, "primary", it)
+        } ?: SubtitleFiles.studyFallback(all, SubtitleFiles.pickPrimary(all, settings.targetLanguage), restoredSecondary)
         val savedSecondary = restoredSecondary?.name ?: secondaryKey
         val defaultSecondary = { SubtitleFiles.pickSecondary(all, primary, settings.peekLanguage) }
         _primary.value = primary
