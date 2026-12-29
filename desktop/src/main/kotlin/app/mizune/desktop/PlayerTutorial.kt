@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -157,12 +158,18 @@ fun PlayerTutorial(
 @Composable
 private fun StepText(step: TutorialStep, ankiEnabled: Boolean, keyMap: KeyMap) {
     val scheme = MaterialTheme.colorScheme
+    val previousWord = keyMap.keysFor(PlayerAction.PreviousWord).map { it.label }
+    val nextWord = keyMap.keysFor(PlayerAction.NextWord).map { it.label }
     // as tall as the tallest step, so the buttons stay put from one to the next
     Column(Modifier.fillMaxWidth().heightIn(min = 214.dp)) {
         val (title, body) = when (step) {
-            TutorialStep.Words -> "Look up any word" to
-                "Click a word in the line and its meaning opens beside the video. Drag across a few " +
-                "characters to look up exactly those. Every new line arrives with a word looked up already."
+            TutorialStep.Words -> "Look up any word" to buildString {
+                append("Click a word to see its meaning beside the video, or drag to look up a selection.")
+                append(" Mizune looks up a word on each new line.")
+                if (previousWord.isNotEmpty() || nextWord.isNotEmpty()) {
+                    append(" You can move word by word across line breaks.")
+                }
+            }
             TutorialStep.Lines -> "Move line by line" to
                 "Missed something? Jump straight back to the line instead of hunting for it."
             TutorialStep.Peek -> "Peek at the translation" to
@@ -178,7 +185,8 @@ private fun StepText(step: TutorialStep, ankiEnabled: Boolean, keyMap: KeyMap) {
         Spacer(Modifier.height(16.dp))
         when (step) {
             TutorialStep.Words -> Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Hint(keyMap.caps(PlayerAction.PreviousWord) + keyMap.caps(PlayerAction.NextWord), "The previous or next word")
+                Hint(previousWord, PlayerAction.PreviousWord.label)
+                Hint(nextWord, PlayerAction.NextWord.label)
                 if (ankiEnabled) Hint(keyMap.caps(PlayerAction.AddCard), "Save the word as an Anki card")
             }
             TutorialStep.Lines -> Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -210,7 +218,7 @@ private fun StepText(step: TutorialStep, ankiEnabled: Boolean, keyMap: KeyMap) {
 private fun Hint(caps: List<String>, text: String) {
     if (caps.isEmpty()) return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.width(52.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { caps.forEach { Keycap(it) } }
+        Row(Modifier.widthIn(min = 52.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { caps.forEach { Keycap(it) } }
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }

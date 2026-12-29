@@ -447,11 +447,14 @@ export class Tutorial {
   private stepText(step: Step): HTMLElement {
     const { keys, anki, panel, site } = this.options!;
     const caps = (action: string) => (keys[action]?.[0] ? [capLabel(keys[action][0])] : []);
+    const previousWord = (keys.PreviousWord ?? []).map(capLabel);
+    const nextWord = (keys.NextWord ?? []).map(capLabel);
     const peekKey = keys.Peek?.[0] ? capLabel(keys.Peek[0]) : null;
     const [title, body] = {
       words: ['Look up any word',
-        `Click a word in the line and its meaning opens ${panel ? 'beside' : 'over'} the video. Drag across a few ` +
-        'characters to look up exactly those.' + (panel ? ' Every new line arrives with a word looked up already.' : '')],
+        `Click a word to see its meaning ${panel ? 'beside' : 'over'} the video, or drag to look up a selection.` +
+        (panel ? ' Mizune looks up a word on each new line.' : '') +
+        (previousWord.length || nextWord.length ? ' You can move word by word across line breaks.' : '')],
       lines: ['Move line by line', 'Missed something? Jump straight back to the line instead of hunting for it.'],
       peek: ['Peek at the translation',
         (peekKey ? `Hold ${peekKey}, or press and hold the line` : 'Press and hold the line') +
@@ -475,7 +478,8 @@ export class Tutorial {
     };
     switch (step) {
       case 'words':
-        hint(hints, [...caps('PreviousWord'), ...caps('NextWord')], 'The previous or next word');
+        hint(hints, previousWord, 'Look up the previous word');
+        hint(hints, nextWord, 'Look up the next word');
         if (anki) hint(hints, caps('AddCard'), 'Save the word as an Anki card');
         break;
       case 'lines':
@@ -544,7 +548,7 @@ export const TUTORIAL_STYLES = `
 .tutorial .hints.two { flex-direction: row; gap: 16px; }
 .tutorial .hints.two > .hints { flex: 1; }
 .tutorial .hint-row { display: flex; align-items: center; gap: 10px; }
-.tutorial .caps { width: 52px; flex: none; display: flex; gap: 4px; }
+.tutorial .caps { min-width: 52px; flex: none; display: flex; gap: 4px; }
 .tutorial .keycap {
   min-width: 22px; box-sizing: border-box; padding: 3px 6px; border-radius: 5px; text-align: center; white-space: nowrap;
   font-size: 11px; line-height: 14px; font-weight: 500;

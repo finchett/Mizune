@@ -84,6 +84,33 @@ class PlayerTutorialTest {
     }
 
     @Test
+    fun wordHintsFollowTheKeyMap() = runDesktopComposeUiTest(width = 1100, height = 720) {
+        mainClock.autoAdvance = false
+        var keyMap by mutableStateOf(KeyMap.DEFAULT)
+        setContent {
+            DesktopTheme(AppTheme.Celadon) {
+                PlayerTutorial(PlayerKeys(), ankiEnabled = false, onFinish = {}, keyMap = keyMap)
+            }
+        }
+        mainClock.advanceTimeBy(700)
+        for (key in listOf(",", "←", ".", "→")) onNodeWithText(key).assertExists()
+        onNodeWithText("across line breaks", substring = true).assertExists()
+
+        keyMap = KeyMap.fromJson("""{"keys":{"PreviousWord":["B"],"NextWord":[]}}""").map
+        mainClock.advanceTimeBy(700)
+        onNodeWithText("B").assertExists()
+        onNodeWithText("←").assertDoesNotExist()
+        onNodeWithText("→").assertDoesNotExist()
+        onNodeWithText(PlayerAction.NextWord.label).assertDoesNotExist()
+        onNodeWithText("across line breaks", substring = true).assertExists()
+
+        keyMap = keyMap.unbind(PlayerAction.PreviousWord, 0)
+        mainClock.advanceTimeBy(700)
+        onNodeWithText(PlayerAction.PreviousWord.label).assertDoesNotExist()
+        onNodeWithText("across line breaks", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun buttonsStepThrough() = runDesktopComposeUiTest(width = 1100, height = 720) {
         mainClock.autoAdvance = false
         var finished = false
