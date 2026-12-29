@@ -235,6 +235,7 @@ class PlayerSession(
             _secondary.value = SubtitleFiles.pickSecondary(all, _primary.value, prefs.peekLanguage)
             prefs.setTrackChoice(videoUri, "secondary", _secondary.value?.name ?: "")
         }
+        updateAutomaticTranslation(_primary.value)
         updateLine(_position.value)
     }
 
@@ -267,7 +268,15 @@ class PlayerSession(
         return now
     }
 
+    // A fallback study track can become the translation when the study language arrives.
+    private fun updateAutomaticTranslation(study: SubtitleTrack?) {
+        if (prefs.trackChoice(videoUri, "secondary") == null) {
+            _secondary.value = SubtitleFiles.pickSecondary(_tracks.value, study, prefs.peekLanguage)
+        }
+    }
+
     fun selectPrimary(track: SubtitleTrack) {
+        updateAutomaticTranslation(track)
         _primary.value = track
         prefs.setTrackChoice(videoUri, "primary", track.name)
         updateLine(_position.value)

@@ -259,6 +259,7 @@ class PlayerSession internal constructor(
             _secondary.value = SubtitleFiles.pickSecondary(all, _primary.value, settings.peekLanguage)
             settings.setTrackChoice(path, "secondary", _secondary.value?.name ?: "")
         }
+        updateAutomaticTranslation(_primary.value)
         updateLine(player.position.value)
     }
 
@@ -291,7 +292,15 @@ class PlayerSession internal constructor(
         return now
     }
 
+    // A fallback study track can become the translation when the study language arrives.
+    private fun updateAutomaticTranslation(study: SubtitleTrack?) {
+        if (settings.trackChoice(path, "secondary") == null) {
+            _secondary.value = SubtitleFiles.pickSecondary(_tracks.value, study, settings.peekLanguage)
+        }
+    }
+
     fun selectPrimary(track: SubtitleTrack) {
+        updateAutomaticTranslation(track)
         _primary.value = track
         settings.setTrackChoice(path, "primary", track.name)
         updateLine(player.position.value)
