@@ -128,6 +128,6 @@ internal fun AnkiBanner(warning: AnkiWarning, onSettings: (() -> Unit)? = null) 
     ) {
         Text(warning.problem.message, Modifier.weight(1f).padding(end = 8.dp), color = ink, fontSize = 13.sp)
         if (onSettings != null) Text("›", color = ink, fontSize = 18.sp)
-        else SmallButton(warning.action, warning.retry)
+        else SmallButton(warning.action, onClick = warning.retry)
     }
 }
