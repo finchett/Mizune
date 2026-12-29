@@ -1182,17 +1182,28 @@ private fun presetDetail(preset: Anime4K.Preset): String = when (preset) {
 @Composable
 private fun AnkiPane(app: DesktopApp) {
     val settings = app.settings
+    // The address is saved once typing pauses. Until then the controls mustn't use the old collection.
+    var typed by remember { mutableStateOf<String?>(null) }
+    val url = typed?.trim() ?: settings.ankiUrl
+    val valid = remember(url) { ankiConnectUri(url) != null }
+    LaunchedEffect(typed) {
+        if (typed == null || !valid) return@LaunchedEffect
+        delay(600)
+        settings.updateAnkiUrl(url)
+    }
+
+    val activeUrl = url.takeIf { settings.ankiEnabled && valid && it == settings.ankiUrl }
     var refresh by remember { mutableIntStateOf(0) }
-    var collection by remember { mutableStateOf<Result<AnkiCollection>?>(null) }
+    var collection by remember(activeUrl) { mutableStateOf<Result<AnkiCollection>?>(null) }
     val facts = LocalPaneFacts.current
     val warning = LocalAnkiWarning.current
-    LaunchedEffect(settings.ankiEnabled, settings.ankiUrl, refresh, warning != null) {
-        facts.ankiConnected = null
-        if (!settings.ankiEnabled) return@LaunchedEffect
+    LaunchedEffect(activeUrl, valid, refresh, warning != null) {
+        facts.ankiConnected = if (valid) null else false
+        if (activeUrl == null) return@LaunchedEffect
         collection = null
         val result = withContext(Dispatchers.IO) {
             runCatching {
-                val anki = AnkiConnect(settings.ankiUrl)
+                val anki = AnkiConnect(activeUrl)
                 anki.version()
                 // Mizune's own note type and deck, when they're the ones chosen and Anki hasn't got them
                 runCatching { MizuneNoteType.ensure(anki, settings.ankiNoteType, settings.ankiDeck) }
@@ -1209,24 +1220,14 @@ private fun AnkiPane(app: DesktopApp) {
     LaunchedEffect(connected, settings.ankiNoteType) {
         fields = emptyList()
         val noteType = settings.ankiNoteType
-        if (connected == null) return@LaunchedEffect
+        if (activeUrl == null || connected == null) return@LaunchedEffect
         val names = withContext(Dispatchers.IO) {
-            runCatching { AnkiConnect(settings.ankiUrl).fieldNames(noteType) }.getOrNull()
+            runCatching { AnkiConnect(activeUrl).fieldNames(noteType) }.getOrNull()
         } ?: return@LaunchedEffect
         settings.fillCardFormat(noteType, names)
         fields = names
     }
     LaunchedEffect(fields) { facts.ankiFields = fields }
-
-    // the address is saved once typing pauses, so each keystroke isn't a connection attempt
-    var typed by remember { mutableStateOf<String?>(null) }
-    val url = typed?.trim() ?: settings.ankiUrl
-    val valid = remember(url) { ankiConnectUri(url) != null }
-    LaunchedEffect(typed) {
-        if (typed == null || !valid) return@LaunchedEffect
-        delay(600)
-        settings.updateAnkiUrl(url)
-    }
 
     Section("Anki cards") {
         Card {
@@ -1241,7 +1242,7 @@ private fun AnkiPane(app: DesktopApp) {
                     "AnkiConnect",
                     detail = when {
                         !valid -> "Enter an HTTP or HTTPS address for AnkiConnect."
-                        url != settings.ankiUrl || collection == null -> "Connecting…"
+                        collection == null -> "Connecting…"
                         connected != null -> "Connected"
                         warning != null -> warning.problem.message
                         else -> collection?.exceptionOrNull()?.message ?: "Couldn't connect"
@@ -1249,12 +1250,12 @@ private fun AnkiPane(app: DesktopApp) {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextInput(typed ?: settings.ankiUrl, { typed = it }, width = 190.dp, placeholder = AnkiConnect.DEFAULT_URL)
-                        SmallButton("Retry") { refresh++ }
+                        SmallButton("Retry", enabled = activeUrl != null) { refresh++ }
                     }
                 }
             }
         }
-        if (settings.ankiEnabled && valid && url == settings.ankiUrl && collection?.isFailure == true) {
+        if (collection?.isFailure == true) {
             Text(
                 "Cards are added through Anki, so it has to be open, with the AnkiConnect add-on " +
                     "(code 2055492159, under Tools › Add-ons › Get Add-ons).",
@@ -1760,22 +1761,22 @@ internal fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-internal fun SmallButton(text: String, onClick: () -> Unit) {
+internal fun SmallButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val scheme = MaterialTheme.colorScheme
     Text(
         text,
         style = MaterialTheme.typography.bodySmall,
-        color = scheme.onSurface,
+        color = if (enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.35f),
         maxLines = 1,
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (hovered) scheme.onSurface.copy(alpha = 0.06f).compositeOver(scheme.control) else scheme.control)
+            .background(if (hovered && enabled) scheme.onSurface.copy(alpha = 0.06f).compositeOver(scheme.control) else scheme.control)
             .border(1.dp, scheme.controlLine, RoundedCornerShape(8.dp))
-            .hoverable(interaction)
-            .clickable(interaction, indication = null, onClick = onClick)
-            .pointerHoverIcon(PointerIcon.Hand)
+            .hoverable(interaction, enabled)
+            .clickable(interaction, indication = null, enabled = enabled, onClick = onClick)
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .padding(horizontal = 12.dp, vertical = 5.dp),
     )
 }

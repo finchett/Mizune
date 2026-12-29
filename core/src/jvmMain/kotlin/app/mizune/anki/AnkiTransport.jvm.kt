@@ -9,8 +9,21 @@ import java.net.URI
 fun ankiConnectUri(address: String): URI? {
     val uri = runCatching { URI(address) }.getOrNull() ?: return null
     if (!uri.scheme.equals("http", true) && !uri.scheme.equals("https", true)) return null
-    if (uri.host == null || uri.rawAuthority.endsWith(':')) return null
-    if (uri.port != -1 && uri.port !in 1..65535) return null
+    // HttpURLConnection accepts short IPv4 addresses and names with underscores that URI.host misses.
+    val url = runCatching { uri.toURL() }.getOrNull() ?: return null
+    val host = url.host
+    if (host.isNullOrEmpty()) return null
+    if (uri.host == null) {
+        for (label in host.removeSuffix(".").split('.')) {
+            if (label.isEmpty() || label.startsWith('-') || label.endsWith('-')) return null
+            if (label.any { !it.isLetterOrDigit() && it != '-' && it != '_' }) return null
+        }
+    }
+    // URL also accepts an empty or signed port, treating a trailing colon as the default port.
+    val server = url.authority.substringAfterLast('@')
+    if (server != host) {
+        if (url.port !in 1..65535 || server.substringAfterLast(':').any { it !in '0'..'9' }) return null
+    }
     return uri
 }
 
