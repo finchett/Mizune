@@ -63,7 +63,7 @@ class ChosenSubtitles(private val folder: File) {
 
         /** [bytes] of a file called [name] as a track, or null when there's nothing in it to show. */
         fun read(name: String, bytes: ByteArray, languages: List<String>): SubtitleTrack? =
-            SubtitleFiles.parseSidecar(name, SubtitleEncoding.decode(bytes, name, languages))
+            SubtitleFiles.parseSidecar(name, SubtitleEncoding.decode(bytes, name, languages))?.copy(chosen = true)
 
         /** Whether [name] is a subtitle file Mizune can read, by its extension. */
         fun readable(name: String) = name.substringAfterLast('.', "").lowercase() in SubtitleFiles.SUBTITLE_EXTENSIONS

@@ -150,7 +150,7 @@ private suspend fun countVideo(
     counting()
     val selected = track ?: (if (remote == null) loaders else serverLoader).take({ scoringRank(visible(), true, order) }) {
         val tracks = app.loadSubtitles(video, playback)
-        tracks.firstOrNull { it.name == saved } ?: SubtitleFiles.pickPrimary(tracks, target)
+        SubtitleFiles.savedTrack(tracks, saved) ?: SubtitleFiles.pickPrimary(tracks, target)
     }
     if (selected == null || !SubtitleFiles.isJapanese(selected)) {
         publish(Counted(null))

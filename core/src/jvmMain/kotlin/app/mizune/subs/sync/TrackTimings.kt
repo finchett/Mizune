@@ -1,11 +1,12 @@
 package app.mizune.subs.sync
 
+import app.mizune.subs.ChosenSubtitles
 import app.mizune.subs.SubtitleTrack
 import java.io.File
 import java.security.MessageDigest
 
 /**
- * How each of a video's subtitle tracks was lined up with it, by the track's name: an embedded
+ * How each of a video's subtitle tracks was lined up with it, by the track's key: an embedded
  * track, a file beside the video or one chosen for it alike. Kept in [folder], apart from the
  * tracks, which stay as they are, so lining one up can be undone.
  */
@@ -42,13 +43,27 @@ class TrackTimings(private val folder: File) {
      */
     fun timed(videoKey: String, track: SubtitleTrack): SubtitleTrack {
         if (track.pictures != null) return track
-        val moved = get(videoKey, track.name) as? Timing.Moved ?: return track
+        val moved = get(videoKey, track.key) as? Timing.Moved ?: return track
         return track.copy(cues = moved.result.apply(track.cues))
+    }
+
+    /** Older versions kept a chosen file's correction under its filename. Move it before adding any new files. */
+    @Synchronized
+    fun separateChosen(videoKey: String, chosen: ChosenSubtitles) {
+        val done = File(dir(videoKey), ".chosen")
+        if (done.exists()) return
+        for (track in chosen.files(videoKey)) {
+            val old = file(videoKey, track.name)
+            val target = file(videoKey, SubtitleTrack.chosenKey(track.name))
+            if (old.exists() && !target.exists() && !old.renameTo(target)) return
+        }
+        done.parentFile.mkdirs()
+        done.createNewFile()
     }
 
     /** What the video's tracks' timings are, which changes when any is lined up or undone. */
     fun identities(videoKey: String): List<String> =
-        dir(videoKey).listFiles().orEmpty().sortedBy { it.name }.map { "${it.name}|${it.lastModified()}" }
+        dir(videoKey).listFiles().orEmpty().filter { it.extension == "sync" }.sortedBy { it.name }.map { "${it.name}|${it.lastModified()}" }
 
     private fun dir(videoKey: String) = File(folder, hash(videoKey))
 

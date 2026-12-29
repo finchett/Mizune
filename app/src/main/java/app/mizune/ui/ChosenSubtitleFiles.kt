@@ -58,7 +58,7 @@ internal fun videoQuery(video: PlayerVideo, duration: Double): VideoQuery = when
  * the first time a video's sound is listened to: call it off the main thread.
  */
 internal fun syncReference(app: App, session: PlayerSession, video: PlayerVideo): () -> SyncReference.Timing? = {
-    SyncReference.of(session.tracks.value, session.chosen.value) { app.videoSpeech(video, session.source) }
+    SyncReference.of(session.tracks.value) { app.videoSpeech(video, session.source) }
 }
 
 /**
@@ -161,8 +161,8 @@ internal fun timingChoices(app: App, session: PlayerSession, video: PlayerVideo,
     val primary by session.primary.collectAsState()
     val secondary by session.secondary.collectAsState()
     val rows = listOfNotNull(
-        primary?.let { timingRow(sources, key, session, it) },
-        secondary?.let { timingRow(sources, key, session, it, waitsFor = primary) },
+        primary?.let { timingRow(sources, key, it) },
+        secondary?.let { timingRow(sources, key, it, waitsFor = primary) },
     )
     if (rows.isEmpty()) return null
     val study = rows.first()
@@ -176,7 +176,7 @@ internal fun timingChoices(app: App, session: PlayerSession, video: PlayerVideo,
                     val withStudy = row.track === primary
                     lineUpShown(sources, session, primary, secondary.takeIf { withStudy || it === row.track }, speechReference(app, session, video), withPrimary = withStudy)
                 }
-                TimingRow.Action.Stop -> sources.stop(key, session.original(row.track).name)
+                TimingRow.Action.Stop -> sources.stop(key, row.track.key)
                 TimingRow.Action.Undo -> undoLineUp(sources, session, row.track)
                 null -> Unit
             }
@@ -222,7 +222,7 @@ internal fun LinedUpNote(app: App, session: PlayerSession, modifier: Modifier = 
                     Text(announcement.text, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
                     if (announcement.canUndo) {
                         androidx.compose.material3.TextButton(onClick = {
-                            session.tracks.value.firstOrNull { session.original(it).name == announcement.track }?.let { undoLineUp(sources, session, it) }
+                            session.tracks.value.firstOrNull { it.key == announcement.track }?.let { undoLineUp(sources, session, it) }
                             sources.dismiss(key)
                         }) { Text("Undo") }
                     }

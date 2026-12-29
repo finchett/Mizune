@@ -21,7 +21,16 @@ data class SubtitleTrack(
     val language: String?,
     val cues: List<Cue>,
     val pictures: PictureLines? = null,
+    /** True for a copy added to the video, even if it has the same name and cues as a sidecar. */
+    val chosen: Boolean = false,
 ) {
+    /** A chosen file and the video's own track keep separate selections and timing corrections. */
+    val key: String get() = if (chosen) chosenKey(name) else name
+
+    companion object {
+        fun chosenKey(name: String) = "chosen/$name"
+    }
+
     /**
      * Index of the cue that is showing at [time], or else the last cue that started before it.
      * Returns -1 when [time] is before the first cue.

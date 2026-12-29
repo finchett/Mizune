@@ -106,6 +106,10 @@ object SubtitleFiles {
         return sidecars + embedded.filter { effectiveLanguage(it) !in covered }
     }
 
+    /** Earlier versions saved just the filename, including for added files. */
+    fun savedTrack(tracks: List<SubtitleTrack>, key: String?): SubtitleTrack? =
+        tracks.firstOrNull { it.key == key } ?: tracks.firstOrNull { it.name == key }
+
     /** Track in the language being studied; falls back to the first track. */
     fun pickPrimary(tracks: List<SubtitleTrack>, target: String = "ja"): SubtitleTrack? =
         // the fullest matching track: dialogue over signs-and-songs

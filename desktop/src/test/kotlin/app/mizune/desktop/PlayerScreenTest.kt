@@ -1260,7 +1260,7 @@ class PlayerScreenTest {
                     waitUntil(timeoutMillis = 5_000) { shows("Lined up · 2.0 s earlier") }
                     assertEquals(otherFile, session.primary.value!!.name)
                     assertEquals(translationFile, session.secondary.value!!.name)
-                    val timing = app.subtitleSources.timings.get(session.timingKey, translationFile)
+                    val timing = app.subtitleSources.timings.get(session.timingKey, session.secondary.value!!.key)
                     assertEquals(otherFile, (timing as TrackTimings.Timing.Moved).result.against)
                     assertEquals(reference.first().start, session.secondary.value!!.cues.first().start, 0.05)
                     assertTrackStatus("Study · Japanese", "Track added")

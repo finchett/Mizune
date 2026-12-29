@@ -8,12 +8,12 @@ import java.security.MessageDigest
 /** What a chosen subtitle file is lined up against: the video's own timing, from a track of its own, or else its sound. */
 object SyncReference {
     /**
-     * The video's own track to time against, of [tracks]: not one of the files [chosen] for it,
+     * The video's own track to time against, of [tracks]: excluding files added to it,
      * not signs and songs, and with enough lines; the fullest. Its language doesn't matter, as a
      * track in another language is timed to the same speech.
      */
-    fun track(tracks: List<SubtitleTrack>, chosen: Collection<String>): SubtitleTrack? = tracks
-        .filter { it.name !in chosen }
+    fun track(tracks: List<SubtitleTrack>): SubtitleTrack? = tracks
+        .filterNot { it.chosen }
         .filter { track -> SIGNS.none { track.name.contains(it, ignoreCase = true) } }
         .map { it to it.cues.count { cue -> !cue.sign } }
         .filter { (_, lines) -> lines >= MIN_LINES }
@@ -24,8 +24,8 @@ object SyncReference {
     class Timing(val signal: FloatArray, val against: String = "", val studyCues: List<Cue>? = null)
 
     /** The video's timing: from [track] when there is one, or else from [speech], its sound (which may be slow). */
-    fun of(tracks: List<SubtitleTrack>, chosen: Collection<String>, speech: () -> FloatArray?): Timing? =
-        track(tracks, chosen)?.let { Timing(SubtitleSync.timing(it.cues), it.name) } ?: speech()?.let(::Timing)
+    fun of(tracks: List<SubtitleTrack>, speech: () -> FloatArray?): Timing? =
+        track(tracks)?.let { Timing(SubtitleSync.timing(it.cues), it.name) } ?: speech()?.let(::Timing)
 
     private val SIGNS = listOf("sign", "song", "forced")
     private const val MIN_LINES = 40

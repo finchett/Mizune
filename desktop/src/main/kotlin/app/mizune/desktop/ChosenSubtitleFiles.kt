@@ -45,7 +45,7 @@ internal fun videoQuery(app: DesktopApp, video: Video, duration: Double): VideoQ
  * sound. Slow the first time a video's sound is listened to: call it off the UI thread.
  */
 internal fun syncReference(app: DesktopApp, session: PlayerSession): () -> SyncReference.Timing? = {
-    SyncReference.of(session.tracks.value, session.chosen.value) {
+    SyncReference.of(session.tracks.value) {
         (session.opening.value as? Opening.Ready)?.source?.let { app.videoSpeech(session.video, it) }
     }
 }

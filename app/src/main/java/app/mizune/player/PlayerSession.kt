@@ -172,17 +172,14 @@ class PlayerSession(
     /** The names of the tracks read from files chosen for this video, in the order chosen. */
     val chosen: StateFlow<List<String>> = _chosen.asStateFlow()
 
-    /**
-     * Loads a video's tracks, restoring the user's earlier choices for this video if any. [chosen]
-     * names those of [all] read from files chosen for it.
-     */
-    fun setTracks(given: List<SubtitleTrack>, givenPrimary: SubtitleTrack?, givenSecondary: SubtitleTrack?, chosen: List<String> = _chosen.value) {
+    /** Loads the video's tracks, restoring any earlier choices for this video. */
+    fun setTracks(given: List<SubtitleTrack>, givenPrimary: SubtitleTrack?, givenSecondary: SubtitleTrack?) {
         val all = given.map(::shown)
         fun same(track: SubtitleTrack?) = track?.let { all.getOrNull(given.indexOfFirst { g -> g === it }) }
         val defaultPrimary = same(givenPrimary)
         val defaultSecondary = same(givenSecondary)
         _tracks.value = all
-        _chosen.value = chosen.filter { name -> all.any { it.name == name } }
+        _chosen.value = all.filter { it.chosen }.map { it.name }
         for (track in all) {
             val pictures = track.pictures ?: continue
             pictures.onRead = { _linesRead.update { it + 1 } }
@@ -190,11 +187,11 @@ class PlayerSession(
         }
         val savedPrimary = prefs.trackChoice(videoUri, "primary")
         val savedSecondary = prefs.trackChoice(videoUri, "secondary")
-        _primary.value = all.firstOrNull { it.name == savedPrimary } ?: defaultPrimary
+        _primary.value = SubtitleFiles.savedTrack(all, savedPrimary) ?: defaultPrimary
         _secondary.value = when (savedSecondary) {
             null -> defaultSecondary
             "" -> null
-            else -> all.firstOrNull { it.name == savedSecondary } ?: defaultSecondary
+            else -> SubtitleFiles.savedTrack(all, savedSecondary) ?: defaultSecondary
         }
         updateLine(_position.value)
     }
@@ -205,8 +202,8 @@ class PlayerSession(
      * Returns it as shown, lined up if it was.
      */
     fun addChosen(given: SubtitleTrack, asTranslation: Boolean? = null): SubtitleTrack {
-        val track = shown(given)
-        val replaced = _tracks.value.filter { it.name == track.name && it.name in _chosen.value }.toSet()
+        val track = shown(if (given.chosen) given else given.copy(chosen = true))
+        val replaced = _tracks.value.filter { it.chosen && it.name == track.name }.toSet()
         _tracks.value = listOf(track) + (_tracks.value - replaced)
         _chosen.value = _chosen.value.filter { it != track.name } + track.name
         val language = SubtitleFiles.effectiveLanguage(track)
@@ -222,18 +219,18 @@ class PlayerSession(
 
     /** Takes away the track read from the chosen file [name]; what was studied or peeked at in it goes back to the default. */
     fun removeChosen(name: String) {
-        val gone = _tracks.value.filter { it.name == name && name in _chosen.value }.toSet()
+        val gone = _tracks.value.filter { it.chosen && it.name == name }.toSet()
         if (gone.isEmpty()) return
         _tracks.value = _tracks.value - gone
         _chosen.value = _chosen.value - name
         val all = _tracks.value
         if (_primary.value in gone) {
             _primary.value = SubtitleFiles.pickPrimary(all, prefs.targetLanguage)
-            prefs.setTrackChoice(videoUri, "primary", _primary.value?.name ?: "")
+            prefs.setTrackChoice(videoUri, "primary", _primary.value?.key ?: "")
         }
         if (_secondary.value in gone) {
             _secondary.value = SubtitleFiles.pickSecondary(all, _primary.value, prefs.peekLanguage)
-            prefs.setTrackChoice(videoUri, "secondary", _secondary.value?.name ?: "")
+            prefs.setTrackChoice(videoUri, "secondary", _secondary.value?.key ?: "")
         }
         updateLine(_position.value)
     }
@@ -269,13 +266,13 @@ class PlayerSession(
 
     fun selectPrimary(track: SubtitleTrack) {
         _primary.value = track
-        prefs.setTrackChoice(videoUri, "primary", track.name)
+        prefs.setTrackChoice(videoUri, "primary", track.key)
         updateLine(_position.value)
     }
 
     fun selectSecondary(track: SubtitleTrack?) {
         _secondary.value = track
-        prefs.setTrackChoice(videoUri, "secondary", track?.name ?: "")
+        prefs.setTrackChoice(videoUri, "secondary", track?.key ?: "")
     }
 
     fun selectAudio(track: AudioTrack) {

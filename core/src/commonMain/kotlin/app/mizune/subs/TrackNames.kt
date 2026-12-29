@@ -14,6 +14,10 @@ val SubtitleTrack.shortName: String
         return if (same) name.removeRange(tag.range).ifBlank { name } else name
     }
 
+/** Only an added file that shares its name with the video's own track needs a label. */
+fun SubtitleTrack.shortNameIn(tracks: List<SubtitleTrack>): String =
+    if (chosen && tracks.any { !it.chosen && it.name == name }) "$shortName (added)" else shortName
+
 /** What tells it apart beside [shortName]: its language by name, unless the name says it, then how many lines it has. */
 val SubtitleTrack.detail: String
     get() {
