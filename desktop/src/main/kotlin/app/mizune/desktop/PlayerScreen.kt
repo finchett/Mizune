@@ -207,7 +207,7 @@ class PlayerKeys {
 /** A [PlayerKeys.notice]. Each is its own object, so saying the same thing twice shows it again. */
 class Notice(val text: String)
 
-private const val NO_SUBTITLES = "No text subtitles found for this video."
+internal const val NO_SUBTITLES = "No text subtitles found for this video."
 
 @Composable
 internal fun PlayerScreen(
@@ -246,12 +246,11 @@ internal fun PlayerScreen(
     var readingNote by remember { mutableStateOf<String?>(null) }
     val opening by session.opening.collectAsState()
     val refusal = (opening as? Opening.Failed)?.message
+    // The video shows a playback refusal even when a subtitle file is added afterwards.
+    val panelStatus = if (refusal == null) subtitleStatus ?: NO_SUBTITLES else null
     LaunchedEffect(session) {
         val opened = session.opening.first { it !is Opening.Waiting }
-        if (opened is Opening.Failed) {
-            subtitleStatus = opened.message
-            return@LaunchedEffect
-        }
+        if (opened is Opening.Failed) return@LaunchedEffect
         val playback = (opened as Opening.Ready).playback
         // why some of a server video's tracks are missing
         val server = (session.video as? ServerVideo)?.account?.name
@@ -279,18 +278,19 @@ internal fun PlayerScreen(
         }
         pictures.onSuccess { list ->
             if (list.isEmpty()) return@onSuccess
-            session.setTracks(text + list)
-            if (text.isEmpty()) subtitleStatus = null
+            // Files may have been added or removed while the picture tracks were being read.
+            session.setTracks(session.tracks.value + list)
+            subtitleStatus = null
         }.onFailure {
             app.logError("picture subtitles ${session.video.key}", it)
             if (server == null) readingNote = "Couldn't read picture subtitles" else problems += SubtitleProblem.of(it)
         }
         if (server != null && playback != null) {
-            val all = text + pictures.getOrNull().orEmpty()
+            val all = session.tracks.value
             val note = problems.firstOrNull()?.message(server) ?: app.pictureSubtitleNote(playback, all)
-            if (all.isEmpty()) subtitleStatus = note ?: NO_SUBTITLES
+            subtitleStatus = if (all.isEmpty()) note ?: NO_SUBTITLES else null
             // with other subtitles to show, only a missing study or peek language is worth a note
-            else if (listOfNotNull(settings.targetLanguage, settings.peekLanguage).any { code -> all.none { SubtitleFiles.isLanguage(it, code) } }) {
+            if (all.isNotEmpty() && listOfNotNull(settings.targetLanguage, settings.peekLanguage).any { code -> all.none { SubtitleFiles.isLanguage(it, code) } }) {
                 readingNote = note
             }
         }
@@ -761,8 +761,7 @@ internal fun PlayerScreen(
                 keys,
                 loading = loading,
                 next = next,
-                // with the panel away, the video has to say why it isn't playing
-                refusal = refusal.takeIf { panelHidden },
+                refusal = refusal,
                 onPlayNext = { next?.let(onOpenVideo) },
                 onBack = onBack,
                 dismiss = closePopup,
@@ -832,7 +831,7 @@ internal fun PlayerScreen(
                         app = app,
                         session = session,
                         keys = keys,
-                        status = subtitleStatus,
+                        status = panelStatus,
                         note = readingNote,
                         lookup = lookup,
                         hasDictionaries = hasDictionaries,
@@ -845,7 +844,7 @@ internal fun PlayerScreen(
                         transcript = if (simple) {
                             { modifier, parting, spot ->
                                 Transcript(
-                                    app, session, keys, subtitleStatus, lookup, ahead, open = popupOpen,
+                                    app, session, keys, panelStatus, lookup, ahead, open = popupOpen,
                                     onLookup = { line, text, start -> openPopup(); startLookup(line, text, start) },
                                     onSelect = { line, text, start, end -> openPopup(); startLookup(line, text, start, end - start) },
                                     // as the line buttons do, it stops at the line's end if every line stops
@@ -1677,9 +1676,9 @@ private fun CurrentLine(
     modifier: Modifier,
 ) {
     Box(modifier, contentAlignment = Alignment.Center) {
-        if (status != null || track == null) {
+        if (track == null || track.cues.isEmpty()) {
             Text(
-                status ?: "",
+                status.orEmpty(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(20.dp),
