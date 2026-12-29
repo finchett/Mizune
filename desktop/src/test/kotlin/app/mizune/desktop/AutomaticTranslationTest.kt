@@ -4,6 +4,9 @@ import app.mizune.desktop.mpv.MpvLib
 import app.mizune.desktop.mpv.MpvPlayer
 import app.mizune.subs.Cue
 import app.mizune.subs.SubtitleTrack
+import app.mizune.subs.sync.SubtitleSync
+import app.mizune.subs.sync.TrackTimings
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -20,7 +23,7 @@ class AutomaticTranslationTest {
     private val japanese = SubtitleTrack("Lesson.ja.srt", "ja", listOf(Cue(0.0, 3.0, "こんにちは。")))
     private val french = SubtitleTrack("Lesson.fr.srt", "fr", listOf(Cue(0.0, 3.0, "Bonjour.")))
 
-    private fun withSession(block: PlayerSession.(Settings) -> Unit) {
+    private fun withSession(block: PlayerSession.(Settings, TrackTimings) -> Unit) {
         assumeTrue("no libmpv here", runCatching { MpvLib.INSTANCE }.isSuccess)
         val dir = Files.createTempDirectory("mizune-translation").toFile()
         val video = dir.resolve("Lesson.mkv")
@@ -29,9 +32,10 @@ class AutomaticTranslationTest {
         val settings = Settings(node)
         val player = MpvPlayer()
         player.property("ao", "null")
-        val session = PlayerSession(settings, player, LocalVideo(video))
+        val timings = TrackTimings(dir.resolve("timings"))
+        val session = PlayerSession(settings, player, LocalVideo(video), timings = timings)
         try {
-            session.block(settings)
+            session.block(settings, timings)
         } finally {
             session.close()
             player.destroy()
@@ -41,7 +45,7 @@ class AutomaticTranslationTest {
     }
 
     @Test
-    fun englishMovesBetweenStudyAndTranslationWhenJapaneseIsAddedAndRemoved() = withSession { settings ->
+    fun englishMovesBetweenStudyAndTranslationWhenJapaneseIsAddedAndRemoved() = withSession { settings, _ ->
         setTracks(listOf(english))
         assertSame(english, primary.value)
         assertNull(secondary.value)
@@ -58,7 +62,7 @@ class AutomaticTranslationTest {
     }
 
     @Test
-    fun aTranslationPickedByHandOrNoneStaysSelected() = withSession {
+    fun aTranslationPickedByHandOrNoneStaysSelected() = withSession { _, _ ->
         setTracks(listOf(english, french))
         selectSecondary(french)
         val study = addChosen(japanese)
@@ -77,33 +81,55 @@ class AutomaticTranslationTest {
     @Test
     fun choosingFrenchDuringAutomaticSelectionKeepsFrench() = chooseDuringSearch(french)
 
-    private fun chooseDuringSearch(choice: SubtitleTrack?) = withSession {
+    private fun chooseDuringSearch(choice: SubtitleTrack?) = withSession { _, _ ->
+        duringSearch { selectSecondary(choice) }
+        assertSame(choice, secondary.value)
+        setTracks(tracks.value)
+        assertSame(choice, secondary.value)
+    }
+
+    @Test
+    fun liningUpEnglishDuringAutomaticSelectionKeepsTheCorrection() = changeTimingDuringSearch(undo = false)
+
+    @Test
+    fun undoingTimingDuringAutomaticSelectionKeepsTheOriginal() = changeTimingDuringSearch(undo = true)
+
+    private fun changeTimingDuringSearch(undo: Boolean) = withSession { _, timings ->
+        fun shift() = timings.set(timingKey, english.name, SubtitleSync.Result(1.0, listOf(SubtitleSync.Part(0, 2.0))))
+        if (undo) shift()
+        duringSearch {
+            if (undo) timings.clear(timingKey, english.name) else shift()
+            retime(primary.value!!)
+        }
+        assertSame(tracks.value.single { it.name == english.name }, secondary.value)
+        assertEquals(if (undo) 0.0 else 2.0, secondary.value!!.cues.single().start, 0.001)
+    }
+
+    private fun PlayerSession.duringSearch(change: () -> Unit) {
         val reading = CountDownLatch(1)
         val resume = CountDownLatch(1)
         val result = FutureTask { addChosen(japanese) }
         val search = Thread(result)
-        // Pause the search while it checks the language of the fallback study track.
+        // Pause while checking Spanish so the player can replace the English cues during the search.
+        val spanish = listOf(Cue(0.0, 3.0, "Hola."))
         val cues = object : AbstractList<Cue>() {
-            override val size = english.cues.size
+            override val size = spanish.size
             override fun get(index: Int): Cue {
                 if (Thread.currentThread() === search) {
                     reading.countDown()
                     check(resume.await(5, TimeUnit.SECONDS))
                 }
-                return english.cues[index]
+                return spanish[index]
             }
         }
-        setTracks(listOf(english.copy(cues = cues), french))
+        setTracks(listOf(english, french, SubtitleTrack("Lesson.es.srt", "es", cues)))
         search.start()
         try {
             assertTrue(reading.await(5, TimeUnit.SECONDS))
-            selectSecondary(choice)
+            change()
         } finally {
             resume.countDown()
             result.get(5, TimeUnit.SECONDS)
         }
-        assertSame(choice, secondary.value)
-        setTracks(tracks.value)
-        assertSame(choice, secondary.value)
     }
 }

@@ -264,9 +264,11 @@ class PlayerSession(
         val now = shown(first)
         if (now === track) return track
         originals.remove(track)
-        _tracks.value = _tracks.value.map { if (it === track) now else it }
-        if (_primary.value === track) _primary.value = now
-        if (_secondary.value === track) _secondary.value = now
+        synchronized(translationLock) {
+            _tracks.value = _tracks.value.map { if (it === track) now else it }
+            if (_primary.value === track) _primary.value = now
+            if (_secondary.value === track) _secondary.value = now
+        }
         updateLine(_position.value)
         return now
     }
@@ -274,10 +276,17 @@ class PlayerSession(
     // A fallback study track can become the translation when the study language arrives.
     private fun updateAutomaticTranslation(study: SubtitleTrack?) {
         if (prefs.trackChoice(videoUri, "secondary") != null) return
-        // A source search can be checking the tracks' languages while the user picks a translation.
-        val suggested = SubtitleFiles.pickSecondary(_tracks.value, study, prefs.peekLanguage)
-        synchronized(translationLock) {
-            if (prefs.trackChoice(videoUri, "secondary") == null) _secondary.value = suggested
+        // The user can choose a translation or adjust timing while a source search checks languages.
+        while (true) {
+            val available = _tracks.value
+            val suggested = SubtitleFiles.pickSecondary(available, study, prefs.peekLanguage)
+            synchronized(translationLock) {
+                if (prefs.trackChoice(videoUri, "secondary") != null) return
+                if (_tracks.value === available) {
+                    _secondary.value = suggested
+                    return
+                }
+            }
         }
     }
 
