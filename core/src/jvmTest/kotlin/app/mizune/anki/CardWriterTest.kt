@@ -17,6 +17,7 @@ class CardWriterTest {
         val types = mutableListOf("Japanese sentences+")
         val deckNames = mutableListOf("Mining")
         val made = mutableListOf<String>()
+        var noteCss: String? = null
         override fun noteTypes() = types.toList()
         override fun fieldNames(noteType: String) = when (noteType) {
             "Japanese sentences+" -> CardFormats.JapaneseSentencesPlus.fields.keys.toList()
@@ -26,6 +27,7 @@ class CardWriterTest {
         override fun decks() = deckNames.toList()
         override fun createNoteType(name: String, fields: List<String>, css: String, templates: List<CardTemplate>) {
             types += name
+            noteCss = css
             made += "note type $name"
         }
         override fun createDeck(name: String) {
@@ -136,12 +138,34 @@ class CardWriterTest {
         assertEquals("\"SentKanji:a\\*b\\_c\\\"d\"", AnkiBackend.quote("SentKanji:a*b_c\"d"))
     }
 
+    @Test fun onlyTheFirstCardSetsTheTranslationHint() {
+        val anki = FakeAnki()
+        val writer = CardWriter(anki)
+        val target = CardTarget(MizuneNoteType.FORMAT, MizuneNoteType.DECK, emptyList(), translationHint = "Mostrar traducción")
+        writer.check(word, target)
+        val css = MizuneNoteType.css.replace("Show translation", "Mostrar traducción")
+        assertTrue("content: \"Mostrar traducción\"" in css)
+        assertEquals(css, anki.noteCss)
+        writer.check(word, target.copy(translationHint = "Afficher la traduction"))
+        assertEquals(css, anki.noteCss)
+        assertEquals(2, anki.made.size)
+    }
+
+    @Test fun translationHintsStayInsideTheCssStringAndStyleElement() {
+        assertEquals(MizuneNoteType.css, MizuneNoteType.css(""))
+        assertEquals(MizuneNoteType.css, MizuneNoteType.css("Show translation"))
+        assertEquals(MizuneNoteType.css, MizuneNoteType.css("a".repeat(129)))
+        val css = MizuneNoteType.css("A\"\\\n</style>")
+        assertEquals(MizuneNoteType.css.replace("Show translation", "A\\22 \\5c \\a \\3c /style>"), css)
+    }
+
     @Test fun mizunesOwnNoteTypeAndDeckAreMadeForTheFirstCard() {
         val anki = FakeAnki()
         val writer = CardWriter(anki)
         val mizune = CardTarget(MizuneNoteType.FORMAT, MizuneNoteType.DECK, listOf("mizune"))
         val added = writer.add(word, mizune, Media(audioWorks = true))
         assertEquals(listOf("note type Mizune", "deck Mizune"), anki.made)
+        assertEquals(MizuneNoteType.css, anki.noteCss)
         val note = anki.notes.getValue(added.noteId)
         assertEquals("初日", note["Word"])
         assertEquals("<b>初日</b>はこんなもんでしょ", note["Sentence"])

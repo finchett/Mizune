@@ -101,12 +101,6 @@ export function followInstalls(changed: (installs: Installs) => void): () => voi
 
 const asking = new BroadcastChannel(INSTALL_CHANNEL);
 
-/** [request] to the installer, started first if it isn't there (the background starts it with the engine). */
-async function ask(request: Record<string, unknown>) {
-  await api.runtime.sendMessage({ type: 'keepAlive' });
-  asking.postMessage({ to: 'installer', ...request });
-}
-
 /**
  * What's been asked for and hasn't landed, kept in storage: the installer's work stops with the
  * browser, and the background asks for these again when the browser next starts ([resumeInstalls]).
@@ -136,7 +130,8 @@ export async function requestInstalls(entries: { name: string; url: string }[]) 
     const others = (now.dictionaries ?? []).filter((d) => !asked.some((a) => a.name === d.name));
     return { wantedInstalls: { ...now, dictionaries: [...others, ...asked] } };
   });
-  await ask({ kind: 'install', entries: asked });
+  // Let the background wait for the engine. Setup can close while a previous import is busy.
+  await api.runtime.sendMessage({ type: 'installDictionaries', names: asked.map(entry => entry.name) });
 }
 
 /** The background forgets each requested download as it completes. */
@@ -148,14 +143,16 @@ export async function landed(name: string) {
  * What was asked for and never landed, asked for again: for the background, as the browser
  * starts. [start] has the engine and the installer running; it's only called if there's something to do.
  */
-export async function resumeInstalls(start: () => Promise<void>) {
+export async function resumeInstalls(start: () => Promise<void>, names?: string[]) {
   const now = await wanted();
   // (GitHub may have been disallowed since: then they wait for a Download in the settings)
   const allowed = now.dictionaries?.length ? await api.permissions.contains({ origins: DOWNLOAD_ORIGINS }).catch(() => false) : false;
   const dictionaries = allowed ? now.dictionaries! : [];
   if (!dictionaries.length) return;
   await start();
-  asking.postMessage({ to: 'installer', kind: 'install', entries: dictionaries });
+  // A previous request may have completed while we were waiting for the engine.
+  const entries = (await wanted()).dictionaries?.filter(item => !names || names.includes(item.name));
+  if (entries?.length) asking.postMessage({ to: 'installer', kind: 'install', entries });
 }
 
 // ---- the installer -------------------------------------------------------------------------------

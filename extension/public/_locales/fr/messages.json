@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Sur Netflix, YouTube et ailleurs, cherchez les mots des sous-titres japonais et ajoutez-les à Anki, avec ou sans l’appli Mizune."
+  },
+  "title": {
+    "message": "Mizune : cliquez pour l’activer dans cet onglet"
+  },
+  "toggle": {
+    "message": "Activer ou désactiver Mizune dans cet onglet"
+  }
+}

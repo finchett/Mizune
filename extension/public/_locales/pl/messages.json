@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Sprawdzaj słowa w japońskich napisach na Netflixie, YouTube i innych stronach. Zapisuj je w Anki z aplikacją Mizune lub bez niej."
+  },
+  "title": {
+    "message": "Mizune: kliknij, aby włączyć na tej karcie"
+  },
+  "toggle": {
+    "message": "Włącz lub wyłącz Mizune na tej karcie"
+  }
+}

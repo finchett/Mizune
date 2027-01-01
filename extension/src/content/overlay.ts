@@ -1,7 +1,7 @@
 // What Mizune draws over the site's video: the line, the lookup above it, a notice, and a
 // prompt. It lives in a shadow root, so the site's styles can't reach it, and sits in the
 // full-screen element when there is one, so it stays in view.
-import { tr } from '../language';
+import { localise, tr } from '../language';
 import { paintWords } from './vocabulary';
 import { origin, placeInPage, placingInPage } from './origin';
 import { Colors, Entry } from '../shared';
@@ -103,6 +103,10 @@ export class Overlay {
   private overStack = false;
 
   constructor(private events: OverlayEvents) {
+    // The video, timeline and Japanese word hit targets use physical left-to-right geometry.
+    this.host.dir = 'ltr';
+    this.localise();
+    this.line.lang = 'ja';
     const style = document.createElement('style');
     style.textContent = STYLES + CONTROL_STYLES + PANEL_STYLES + TRANSCRIPT_STYLES + SIMPLE_STYLES + MENU_STYLES + TUTORIAL_STYLES + EPISODE_STYLES + MAKING_STYLES;
     // the switch, one for both, pinned to the corner, so it goes with it as the box changes size
@@ -161,6 +165,10 @@ export class Overlay {
       else this.events.point(from);
     });
     this.lookup.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+  }
+
+  localise() {
+    for (const element of [this.noticeEl, this.promptEl, this.lookup, this.drop]) localise(element);
   }
 
   // ---- placement ----------------------------------------------------------------------------
@@ -324,9 +332,13 @@ export class Overlay {
       this.lineText = '';
       this.chars = [];
       const span = typeof peek === 'string' ? h('div', 'peek', peek) : h('div', 'peek none', peek.none);
+      if (typeof peek === 'string') span.dir = 'auto';
+      else localise(span);
+      this.line.removeAttribute('lang');
       this.line.replaceChildren(span);
       return;
     }
+    this.line.lang = 'ja';
     if (text !== this.lineText) {
       this.lineText = text;
       this.hovered = null;

@@ -30,26 +30,6 @@ import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
 
 class BrowserHostTest {
-    @Test fun firefoxIsInReviewOnlyWhileFirefoxAddOnsSaysSo() {
-        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
-        var status = 401
-        server.createContext("/addon/") { exchange ->
-            exchange.sendResponseHeaders(status, -1)
-            exchange.close()
-        }
-        server.start()
-        try {
-            val api = "http://127.0.0.1:${server.address.port}/addon/"
-            assertTrue(BrowserHost.firefoxInReview(api))
-            status = 200
-            assertFalse(BrowserHost.firefoxInReview(api))
-        } finally {
-            server.stop(0)
-        }
-        // nobody to ask: as if it were listed, since the link works either way
-        assertFalse(BrowserHost.firefoxInReview("http://127.0.0.1:1/addon/"))
-    }
-
     private val dir: File = Files.createTempDirectory("browser-host").toFile()
     private val node = "app/mizune-test-browser-host"
 
@@ -69,7 +49,11 @@ class BrowserHostTest {
         override fun fieldNames(noteType: String) =
             if (noteType == MizuneNoteType.NAME) MizuneNoteType.fields else CardFormats.JapaneseSentencesPlus.fields.keys.toList()
         override fun decks() = if (closed) throw app.mizune.anki.AnkiUnreachable() else deckNames.toList()
-        override fun createNoteType(name: String, fields: List<String>, css: String, templates: List<app.mizune.anki.CardTemplate>) { types += name }
+        var noteCss: String? = null
+        override fun createNoteType(name: String, fields: List<String>, css: String, templates: List<app.mizune.anki.CardTemplate>) {
+            types += name
+            noteCss = css
+        }
         override fun createDeck(name: String) { deckNames += name }
         override fun findNotes(deck: String, field: String, value: String) = notes.filterValues { it[field] == value }.keys.toList()
         override fun updateFields(noteId: Long, fields: Map<String, String>) { notes[noteId] = notes.getValue(noteId) + fields }
@@ -166,6 +150,19 @@ class BrowserHostTest {
         assertEquals(MizuneNoteType.css, drawn.getString("css"))
         assertEquals(MizuneNoteType.templates.size, drawn.getJSONArray("templates").length())
         assertTrue(drawn.getJSONObject("fields").toString().contains("天気"))
+    }
+
+    @Test fun browserHintMatchesTheNewNoteTypeAndLeavesTheSampleTranslationAlone() {
+        val host = host()
+        Settings(node).updateAnkiNoteType(MizuneNoteType.NAME)
+        val hint = "显示翻译"
+        val message = JSONObject().put("type", "cardLook").put("translationHint", hint).put("translation", "Nice weather.")
+        val look = host.handle(message).getJSONObject("look")
+        assertEquals("Nice weather.", look.getJSONObject("fields").getString("Translation"))
+        assertEquals(MizuneNoteType.css(hint), look.getString("css"))
+        assertTrue(MizuneNoteType.NAME !in anki.types)
+        assertEquals("canAdd", host.handle(cardMessage("checkCard").put("translationHint", hint)).getString("type"))
+        assertEquals(look.getString("css"), anki.noteCss)
     }
 
     @Test fun recognisesHowBrowsersStartIt() {

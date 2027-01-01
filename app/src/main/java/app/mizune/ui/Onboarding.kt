@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -221,8 +224,7 @@ private fun ColumnScope.PeekStep(app: App) {
     val peek = prefs.peekLanguage
     fun choose(code: String?) { prefs.peekLanguage = code }
     if (!prefs.peekLanguageChosen) LaunchedEffect(Unit) {
-        val suggested = prefs.uiLanguage ?: app.resources.configuration.locales[0].language
-        if (suggested != prefs.targetLanguage && SubtitleFiles.language(suggested) != null) choose(suggested)
+        prefs.displayLanguage.takeUnless { it == prefs.targetLanguage }?.let(::choose)
     }
     Eyebrow(tr("Step 2 of 6"))
     Headline(tr("Peek in your language"))
@@ -235,10 +237,10 @@ private fun ColumnScope.PeekStep(app: App) {
         val columns = if (maxWidth >= 480.dp) 4 else 2
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SubtitleFiles.LANGUAGES.filter { it.code != prefs.targetLanguage }.chunked(columns).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { language ->
                         val label = languageLabel(language.code)
-                        LanguageTile(label, language.native.takeIf { it != label }, peek == language.code, Modifier.weight(1f)) {
+                        LanguageTile(label, language.native.takeIf { it != label }, peek == language.code, Modifier.weight(1f).fillMaxHeight()) {
                             choose(language.code)
                         }
                     }
@@ -348,7 +350,7 @@ private fun ColumnScope.AnkiStep(app: App) {
         val names = withContext(Dispatchers.IO) {
             runCatching {
                 val anki = AnkiDroid(context)
-                if (MizuneNoteType.ensure(anki, name, deck)) made = true
+                if (MizuneNoteType.ensure(anki, name, deck, tr("Show translation"))) made = true
                 anki.fieldNames(name)
             }.getOrNull()
         }?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
@@ -417,7 +419,7 @@ private fun ColumnScope.AnkiStep(app: App) {
                             collection == null -> tr("Cards go straight into AnkiDroid on this phone.")
                             connected != null -> tr("Cards go straight into it as you add them.")
                             !installed -> tr("Cards go into AnkiDroid on this phone. Get it now, or later.")
-                            !AnkiDroid.permitted(context) -> tr("Allow Mizune to add cards to it.")
+                            !AnkiDroid.permitted(context) -> tr("Allow Mizune to add cards to AnkiDroid.")
                             // AnkiDroid answers other apps only with its API on, and only once it has a collection
                             else -> tr("In AnkiDroid, turn on Settings › Advanced › Enable AnkiDroid API. If it's new, opening it once sets it up.")
                         },
@@ -647,12 +649,12 @@ private fun LanguageTile(title: String, detail: String?, selected: Boolean, modi
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
     Column(
-        modifier.height(56.dp)
+        modifier.heightIn(min = 56.dp)
             .clip(shape)
             .background(if (selected) scheme.primary.copy(alpha = 0.12f) else scheme.surfaceVariant)
             .border(1.5.dp, if (selected) scheme.primary else Color.Transparent, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -660,11 +662,11 @@ private fun LanguageTile(title: String, detail: String?, selected: Boolean, modi
             title,
             style = MaterialTheme.typography.titleSmall,
             color = if (selected) scheme.primary else scheme.onSurface,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         if (detail != null) {
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

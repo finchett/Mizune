@@ -1,6 +1,8 @@
 package app.mizune.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -13,6 +15,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import app.mizune.App
 import app.mizune.dictionary.CatalogDictionaries
 import app.mizune.dictionary.DictionaryCatalog
@@ -26,10 +31,10 @@ internal fun InterfaceLanguagePicker(app: App) {
     val system = tr("System") + " · " + InterfaceLanguage.options.getValue(app.prefs.deviceLanguage)
     val options = mapOf<String?, String>(null to system) + InterfaceLanguage.options
     Box {
-        OutlinedButton(onClick = { open = true }) {
-            Text((options[app.prefs.uiLanguage] ?: system) + "  ▾")
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.widthIn(max = 184.dp)) {
+            Text((options[app.prefs.uiLanguage] ?: system) + "  ▾", maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
             options.forEach { (code, label) ->
                 DropdownMenuItem(text = { Text(label) }, onClick = {
                     open = false

@@ -13,6 +13,23 @@ class SubtitleFilesTest {
     private val english = arrayOf("What do you want to eat today?", "I couldn't make them eat.", "Let's study.", "Is that what you meant?")
 
     @Test
+    fun sameTitleTextChoicesKeepTheirLanguageWhenTracksChange() {
+        val study = track("Dialogue", "jpn", *japanese)
+        val translation = track("Dialogue", "eng", *english)
+        val tracks = listOf(study, translation)
+        val key = translation.choiceKeyIn(tracks)
+        assertEquals(translation, SubtitleFiles.savedTrack(tracks, key))
+        assertEquals(study, SubtitleFiles.savedTrack(tracks.reversed(), study.choiceKeyIn(tracks)))
+        assertEquals(translation, SubtitleFiles.savedTrack(listOf(translation), key))
+        assertEquals(null, SubtitleFiles.savedTrack(listOf(study), key))
+
+        // Earlier choices keep their first match. A unique name still uses the old key.
+        assertEquals("video/Dialogue", translation.choiceKeyIn(listOf(translation)))
+        assertEquals(study, SubtitleFiles.savedTrack(tracks, "video/Dialogue"))
+        assertEquals(study, SubtitleFiles.savedTrack(tracks, "Dialogue") { error("Ambiguous choice") })
+    }
+
+    @Test
     fun shortFilesWithTheSameNameNeedEvidenceOfBothLanguages() {
         val study = track("Lesson.srt", null, "今日はいい天気ですね。")
         val english = track("Lesson.srt", null, "What do you want to eat?")

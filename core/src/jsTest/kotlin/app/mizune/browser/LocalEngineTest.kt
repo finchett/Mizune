@@ -109,6 +109,23 @@ class LocalEngineTest {
     }
 
     @Test
+    fun localPreviewUsesTheInterfaceHintWithAnkiOffline(): Promise<Unit> = sqlite3InitModule().then<Unit> { sqlite3: dynamic ->
+        val engine = LocalEngine(js("new sqlite3.oo1.DB(':memory:')"))
+        val global = js("globalThis")
+        val original = global.XMLHttpRequest
+        try {
+            global.XMLHttpRequest = js("(function () { this.open = this.setRequestHeader = this.send = function () {}; this.status = 503; })")
+            val response = engine.handle("""{"type":"anki","settings":{"ankiUrl":"http://127.0.0.1:8766"},"translationHint":"Mostrar traducción","translation":"Nice weather."}""")
+            val look = JSON.parse<dynamic>(response).look
+            assertTrue("content: \"Mostrar traducción\"" in (look.css as String))
+            assertEquals("Nice weather.", look.fields.Translation)
+        } finally {
+            global.XMLHttpRequest = original
+        }
+        Unit
+    }
+
+    @Test
     fun subtitlesAreReadAsTheAppReadsThem(): Promise<Unit> = sqlite3InitModule().then<Unit> { sqlite3: dynamic ->
         val engine = LocalEngine(js("new sqlite3.oo1.DB(':memory:')"))
         val ttml = """<tt xmlns="http://www.w3.org/ns/ttml"><body><p begin="1s" end="2s">はい</p></body></tt>"""

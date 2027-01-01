@@ -17,6 +17,16 @@ const SAVE_MS = 420;
 const MARK_HINT_DELAY_MS = 120;
 const MARK_FADE_MS = 120;
 
+/** Only JMnedict's generated name categories are interface copy. Preserve the actual gloss. */
+export function displayMeaning({ reading, meaning }: Plain): string {
+  if (reading == null) return meaning;
+  const [label] = meaning.split(': ', 1);
+  return label.split(' or ').map((part, index) => {
+    const text = tr(part.charAt(0).toUpperCase() + part.slice(1));
+    return index ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+  }).join(tr(' or ')) + meaning.slice(label.length);
+}
+
 /** The word [result]'s simple lookup shows, and its entry; an app too old to say gets the first entry's first meaning. */
 export function plainOf(result: LookupResult): { plain: Plain; entry: Entry } | null {
   if (result.plain === null) return null;
@@ -132,6 +142,11 @@ export class SaveWord {
     this.state = state;
     this.element.disabled = !state.enabled;
     this.element.setAttribute('aria-label', state.added ? tr('Saved; take it out of Anki') : tr('Save word'));
+    if (this.save.textContent !== tr('Save word') || this.done.textContent !== tr('Saved')) {
+      this.save.textContent = tr('Save word');
+      this.done.textContent = tr('Saved');
+      this.widths = null;
+    }
     const key = state.key ? capLabel(state.key) : '';
     if (this.keyCap.textContent !== key) {
       this.keyCap.textContent = key;
@@ -356,10 +371,12 @@ export function simpleWords(found: { plain: Plain; entry: Entry }, short: boolea
   if (plain.marks.length || plain.deckWord || frequencyBand(plain.rank) != null) top.append(marksRow(plain));
   const word = h('div', 's-word', entry.expression);
   word.lang = 'ja';
-  const meaning = h('div', short ? 's-meaning short' : 's-meaning', plain.meaning);
+  const meaning = h('div', short ? 's-meaning short' : 's-meaning', displayMeaning(plain));
   box.append(top, word, meaning);
   box.lang = 'ja';
-  meaning.lang = 'en';
+  // A dictionary can provide meanings in any language, independent of the interface.
+  meaning.lang = '';
+  meaning.dir = 'auto';
   return box;
 }
 

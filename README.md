@@ -48,8 +48,8 @@ from the top to return. Choose the panel and fullscreen popup views separately i
 ### Go line by line
 
 Go back or forward a line, or replay the current one. The video can also pause at the end of
-every line. Hold **i**, or hold the line on Android, to see it in a language you know: English
-or any of eighteen others.
+every line. Hold **i**, or hold the line on Android, to see the matching subtitle in one of
+21 languages when a translation track is available.
 
 ### Make Anki cards
 
@@ -89,9 +89,11 @@ or sign in.
 - **Updates.** New versions download in the background and are checked against a signature
   before they install.
 
-The apps and browser extension have English and Spanish menus. Change the language on the
-welcome screen or in Settings. You can choose a different language for peeking, or turn peeking
-off, and set the order of your dictionaries separately.
+The website, apps and browser extension support 21 interface languages. Each uses the first
+supported language in your browser or device preferences. Choose a different language on the
+website, on the welcome screen or in Settings. The installer doesn't receive your website
+preference. You can choose another language for peeking, turn peeking off and set the order
+of your dictionaries separately.
 
 Download dictionaries and desktop picture subtitle languages before watching offline. You can
 do this during setup or in Settings. If a video needs a language you haven't downloaded yet,

@@ -93,6 +93,8 @@ function term(entry: Entry, dot: SaveDot | null): HTMLElement {
       const sense = h('div', 'sense');
       if (senses.length > 1) sense.append(h('span', 'number', String(index + 1)));
       const body = h('div', 'body');
+      body.lang = '';
+      body.dir = 'auto';
       const senseTags = [...new Set(definition.definitionTags.split(' ').filter((t) => t && !/^\d+$/.test(t)))];
       if (senseTags.length) {
         const row = h('div', 'row');

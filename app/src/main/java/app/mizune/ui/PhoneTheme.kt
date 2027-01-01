@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.sp
 
 /**
@@ -21,7 +22,7 @@ fun PhoneTheme(theme: AppTheme, content: @Composable () -> Unit) {
 // regular and medium weights only, as on the desktop: hierarchy comes from size and space
 private val PhoneTypography = Typography().let { base ->
     fun TextStyle.sized(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
-        copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
+        copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp, textDirection = TextDirection.Content)
     base.copy(
         headlineLarge = base.headlineLarge.sized(30, 36),
         headlineMedium = base.headlineMedium.sized(24, 30),

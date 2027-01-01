@@ -226,7 +226,12 @@ class PlayerSession(
         if (added !== track) originals[added] = originals.remove(track) ?: track
         _chosen.value = _chosen.value.filter { it != track.name } + track.name
         if (asTranslation ?: SubtitleFiles.isTranslation(track, _primary.value, prefs.targetLanguage, prefs.peekLanguage)) {
-            if (_primary.value in replaced) _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, prefs.targetLanguage)
+            if (_primary.value in replaced) {
+                val saved = prefs.trackChoice(videoUri, "primary")
+                if (saved == track.choiceKey || saved == track.name) prefs.clearTrackChoice(videoUri, "primary")
+                _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, prefs.targetLanguage)
+                updateLine(_position.value)
+            }
             selectSecondary(added)
         } else {
             forgetRemovedTranslation(replaced)
@@ -244,7 +249,7 @@ class PlayerSession(
         val all = _tracks.value
         if (_primary.value in gone) {
             _primary.value = SubtitleFiles.pickPrimary(all, prefs.targetLanguage)
-            prefs.setTrackChoice(videoUri, "primary", _primary.value?.choiceKey ?: "")
+            prefs.setTrackChoice(videoUri, "primary", _primary.value?.choiceKeyIn(all) ?: "")
         }
         forgetRemovedTranslation(gone)
         updateAutomaticTranslation(_primary.value)
@@ -316,14 +321,14 @@ class PlayerSession(
     fun selectPrimary(track: SubtitleTrack) {
         updateAutomaticTranslation(track)
         _primary.value = track
-        prefs.setTrackChoice(videoUri, "primary", track.choiceKey)
+        prefs.setTrackChoice(videoUri, "primary", track.choiceKeyIn(_tracks.value))
         updateLine(_position.value)
     }
 
     fun selectSecondary(track: SubtitleTrack?) = synchronized(translationLock) {
         automaticTranslation = false
         _secondary.value = track
-        prefs.setTrackChoice(videoUri, "secondary", track?.choiceKey ?: "")
+        prefs.setTrackChoice(videoUri, "secondary", track?.choiceKeyIn(_tracks.value) ?: "")
     }
 
     fun selectAudio(track: AudioTrack) {

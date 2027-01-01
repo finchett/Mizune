@@ -1,4 +1,5 @@
 // What the parts of the extension say to each other and to Mizune.
+import { normaliseLanguage } from './locales';
 import { FAMILIES, ThemeMode } from './themes';
 
 /**
@@ -10,18 +11,14 @@ export const api: typeof chrome = (globalThis as any).browser ?? (globalThis as 
 /** The languages the app offers to peek in (SubtitleFiles.LANGUAGES). */
 export const LANGUAGES: [string, string][] = [
   ['ar', 'Arabic'], ['zh', 'Chinese'], ['nl', 'Dutch'], ['en', 'English'], ['fr', 'French'], ['de', 'German'],
-  ['hi', 'Hindi'], ['id', 'Indonesian'], ['it', 'Italian'], ['ja', 'Japanese'], ['ko', 'Korean'], ['pl', 'Polish'],
-  ['pt', 'Portuguese'], ['ru', 'Russian'], ['es', 'Spanish'], ['th', 'Thai'], ['tr', 'Turkish'], ['uk', 'Ukrainian'],
-  ['vi', 'Vietnamese'],
+  ['hi', 'Hindi'], ['hu', 'Hungarian'], ['id', 'Indonesian'], ['it', 'Italian'], ['ja', 'Japanese'], ['ko', 'Korean'],
+  ['pl', 'Polish'], ['pt', 'Portuguese'], ['ru', 'Russian'], ['sl', 'Slovenian'], ['es', 'Spanish'], ['sv', 'Swedish'],
+  ['th', 'Thai'], ['tr', 'Turkish'], ['uk', 'Ukrainian'], ['vi', 'Vietnamese'],
 ];
 
-// Follow the same preferences as the website. Firefox's own menus can be in another
-// language. A subtitle language can be supported even if the interface has no translation.
-const preferred = [...(navigator.languages ?? []), navigator.language, api?.i18n?.getUILanguage?.()]
-  .filter((tag): tag is string => !!tag)
-  .map(tag => tag.toLowerCase().split('-')[0]);
-export const browserLanguage = preferred.find(code => code === 'es' || code === 'en') ?? 'en';
-const suggestedPeek = preferred.find(code => code !== 'ja' && LANGUAGES.some(([id]) => id === code));
+// Prefer the browser's ordered language preferences, also used by the website.
+export const browserLanguage = [...(navigator.languages ?? []), navigator.language, api?.i18n?.getUILanguage?.()]
+  .map(normaliseLanguage).find(code => code !== undefined) ?? 'en';
 
 export const isGecko = navigator.userAgent.includes('Firefox');
 
@@ -152,12 +149,22 @@ export interface FoundTrack {
   captions: boolean;
   /** Made by machine (YouTube's automatic captions, or its translation of a track). */
   machine?: boolean;
+  translated?: boolean;
+  /** A file the site had already loaded, useful until the preferred regional track arrives. */
+  fallbackVariant?: boolean;
   /** A file name whose extension tells Mizune how to read it. */
   name: string;
   /** Empty when the page couldn't fetch the file itself; then the background fetches [urls]. */
   text: string;
   urls?: string[];
 }
+
+/** A menu choice survives a change of video. YouTube can offer both automatic captions
+ * in a language and a translation of the Japanese into that language. */
+export const trackKey = (track: Pick<FoundTrack, 'language' | 'captions' | 'translated'>) =>
+  track.language + (track.translated ? '+translated' : track.captions ? '+cc' : '');
+
+export const sameTrack = (a: FoundTrack, b: FoundTrack) => a.videoId === b.videoId && trackKey(a) === trackKey(b);
 
 /**
  * The extension's own settings, in storage.local. Without the app they're all there is; with it,
@@ -228,7 +235,7 @@ export const DEFAULT_SETTINGS: Settings = {
   warnDuplicates: true,
   targetLanguage: 'ja',
   lineSize: 30,
-  peekLanguage: suggestedPeek ?? 'en',
+  peekLanguage: browserLanguage,
   pauseOnLookup: true,
   simpleLookup: false,
   copyLines: false,
@@ -298,7 +305,7 @@ function withoutOldDefaults(keys: Record<string, string[]>): Record<string, stri
 export async function loadSettings(): Promise<Settings> {
   const { settings, interfaceLanguage } = await api.storage.local.get(['settings', 'interfaceLanguage']);
   const stored: Partial<Settings> = settings ?? {};
-  const peekLanguage = interfaceLanguage === 'es' || interfaceLanguage === 'en' ? interfaceLanguage : DEFAULT_SETTINGS.peekLanguage;
+  const peekLanguage = normaliseLanguage(interfaceLanguage) ?? DEFAULT_SETTINGS.peekLanguage;
   return { ...DEFAULT_SETTINGS, peekLanguage, ...stored, keys: withDefaultKeys(withoutOldDefaults(stored.keys ?? {})) };
 }
 
@@ -379,8 +386,9 @@ export interface FoundShow {
 
 export interface FoundSeason {
   id: string;
-  /** "Season 1", or what the site calls it. */
+  /** What the site calls it, or empty if the list needs to label it by number. */
   title: string;
+  number?: string;
   /** "S1", where the site has a short name for it. */
   short?: string;
   episodes: FoundEpisode[];
@@ -467,6 +475,7 @@ export function isSitePage(url: string): boolean {
 
 /** Messages to the background script. */
 export type ToBackground =
+  | { type: 'localisation'; code: string }
   | { type: 'host'; message: Record<string, unknown> }
   | { type: 'engine' }
   /** Whether a dictionary's going into the extension's own engine, which answers nothing meanwhile. */
@@ -474,6 +483,7 @@ export type ToBackground =
   /** The app's version if it's on this computer, whichever engine answers lookups; null if it isn't. */
   | { type: 'appInstalled' }
   | { type: 'keepAlive' }
+  | { type: 'installDictionaries'; names: string[] }
   /** From Chrome's offscreen document, which has no storage: a dictionary has gone in. */
   | { type: 'installLanded'; name: string }
   /** The settings, at [pane] ("Anki") if it's given. */

@@ -2,14 +2,14 @@
 // when the app isn't installed; the subtitle files each tab's page found; which tabs Mizune's
 // on in, and the toolbar button that turns it on and off there; and the parts of a card only the
 // background can make (a picture of the tab, and in Chrome the tab's audio).
-import { loadLanguage, tr } from './language';
+import { loadLanguage, readCatalogue, tr } from './language';
 import { askEngine, engineReady, engineRunsHere } from './engine-client';
 import { landed, resumeInstalls, runInstaller } from './installs';
 import { family } from './themes';
 import { countUse } from './usage';
-import { api, encodeStill, ENGINE_CHANNEL, FoundShow, FoundTrack, Hello, isGecko, isSitePage, keysFor, listen, loadSettings, meanLuma, mergeShow, Settings, siteOf, SiteKind, StillFormat, TabStatus, TabVideo, ToBackground, ToContent } from './shared';
+import { api, encodeStill, ENGINE_CHANNEL, FoundShow, FoundTrack, Hello, isGecko, isSitePage, keysFor, listen, loadSettings, meanLuma, mergeShow, sameTrack, Settings, siteOf, SiteKind, StillFormat, TabStatus, TabVideo, ToBackground, ToContent } from './shared';
 
-const languageReady = loadLanguage();
+const languageReady = loadLanguage(false, () => void refreshTitles());
 const HOST = 'app.mizune.host';
 
 // ---- Mizune ---------------------------------------------------------------------------------
@@ -115,6 +115,10 @@ async function ask(message: Record<string, unknown>): Promise<any> {
   // a player or a page of the extension's is in use
   countUse();
   const settings = await loadSettings();
+  if (['cardLook', 'checkCard', 'addCard', 'addAudio'].includes(String(message.type))) {
+    await languageReady;
+    message = { ...message, translationHint: tr('Show translation') };
+  }
   if (settings.engine !== 'browser' && !appMissing) {
     const reply = await askHost(message);
     if (!(reply?.type === 'error' && reply.message === 'notInstalled')) {
@@ -190,7 +194,7 @@ const tracksByTab = new Map<number, FoundTrack[]>();
 function addTrack(tabId: number, track: FoundTrack) {
   const tracks = tracksByTab.get(tabId) ?? [];
   // the same file again (pages ask for manifests more than once) replaces the old copy
-  const kept = tracks.filter((t) => !(t.videoId === track.videoId && t.language === track.language && t.captions === track.captions));
+  const kept = tracks.filter((t) => !sameTrack(t, track));
   tracksByTab.set(tabId, [...kept, track].slice(-40));
   api.tabs.sendMessage(tabId, { type: 'tracksChanged' }).catch(() => {});
 }
@@ -324,6 +328,24 @@ const ICONS = {
   on: { 16: 'icons/16.png', 32: 'icons/32.png' },
 };
 
+function buttonTitle(on: boolean, keys: string) {
+  const action = tr(on ? 'Mizune: click to turn it off in this tab' : 'Mizune: click to turn it on in this tab');
+  return action + (keys ? ` (${keys})` : '');
+}
+
+/** Tooltips survive the background going to sleep. Refresh them on a language change
+ * without asking any players to wake or reload. */
+async function refreshTitles() {
+  await onRead;
+  const [keys, previous] = await Promise.all([shortcut(), api.action.getTitle({})]);
+  const title = buttonTitle(false, keys);
+  if (previous === title) return;
+  await api.action.setTitle({ title });
+  for (const { id } of await api.tabs.query({})) {
+    if (id != null) void api.action.setTitle({ tabId: id, title: buttonTitle(onTabs.has(id), keys) }).catch(() => {});
+  }
+}
+
 /**
  * The button as Mizune is in [tabId]: its icon, and its tooltip. The browser forgets both when
  * the tab's page changes, so they're set again for each page.
@@ -334,8 +356,7 @@ async function drawButton(tabId: number) {
   const on = onTabs.has(tabId);
   const look = on ? 'on' : status?.type === 'status' && status.watching && status.japanese ? 'can' : 'off';
   const keys = await shortcut();
-  const action = tr(on ? 'Mizune: click to turn it off in this tab' : 'Mizune: click to turn it on in this tab');
-  const title = action + (keys ? ` (${keys})` : '');
+  const title = buttonTitle(on, keys);
   await Promise.all([api.action.setIcon({ tabId, path: ICONS[look] }), api.action.setTitle({ tabId, title })]).catch(() => {});
 }
 
@@ -425,6 +446,8 @@ if (DEV_BUILD) {
 listen<ToBackground>((message, sender) => {
   const tabId = sender.tab?.id;
   switch (message.type) {
+    case 'localisation':
+      return readCatalogue(message.code);
     case 'host':
       return ask(message.message);
     case 'engine':
@@ -447,9 +470,10 @@ listen<ToBackground>((message, sender) => {
     case 'settingsChanged':
       return settingsChanged().then(() => ({ ok: true }));
     case 'keepAlive':
-      // a page waiting on the engine (Firefox): it wakes this page, and keeps it from stopping;
-      // or one about to ask the installer, which is started with the engine
+      // A page waiting on the engine (Firefox) wakes this page and keeps it from stopping.
       return startEngine().then(() => ({ ok: true }));
+    case 'installDictionaries':
+      return resumeInstalls(startEngine, message.names).then(() => ({ ok: true }));
     case 'installLanded':
       return landed(message.name).then(() => ({ ok: true }));
     case 'openOptions':

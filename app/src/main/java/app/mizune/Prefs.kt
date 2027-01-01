@@ -7,7 +7,9 @@ import android.app.LocaleManager
 import android.os.Build
 import android.os.LocaleList
 import app.mizune.ui.InterfaceLanguage
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import app.mizune.anki.AnkiException
 import app.mizune.anki.CardFormat
@@ -130,7 +132,9 @@ class Prefs(private val context: Context) : ServerStore, KeptProgress, SourceSto
         get() = prefs.getBoolean("shoulder_triggers", true)
         set(value) = prefs.edit { putBoolean("shoulder_triggers", value) }
 
-    private val appLanguage = mutableStateOf(prefs.getString("ui_language", null))
+    private var appLanguage by mutableStateOf(InterfaceLanguage.preferred(listOfNotNull(prefs.getString("ui_language", null))))
+    internal var deviceLanguage by mutableStateOf("en")
+        private set
 
     init {
         // Carry an explicit choice across a phone upgrade once. After that, the system
@@ -138,43 +142,54 @@ class Prefs(private val context: Context) : ServerStore, KeptProgress, SourceSto
         if (Build.VERSION.SDK_INT >= 33 && prefs.contains("ui_language")) {
             context.getSystemService(LocaleManager::class.java)?.let { manager ->
                 if (manager.applicationLocales.isEmpty) {
-                    appLanguage.value?.takeIf { it in InterfaceLanguage.options }?.let {
-                        manager.applicationLocales = LocaleList.forLanguageTags(it)
-                    }
+                    appLanguage?.let { manager.applicationLocales = LocaleList.forLanguageTags(InterfaceLanguage.tag(it)) }
                 }
                 prefs.edit { remove("ui_language") }
             }
         }
+        refreshLanguages()
     }
 
     // Android 13 shares this selection with Settings on the phone.
     var uiLanguage: String?
-        get() = if (Build.VERSION.SDK_INT >= 33) {
-            context.getSystemService(LocaleManager::class.java)?.applicationLocales?.takeUnless { it.isEmpty }?.get(0)?.language
-        } else appLanguage.value
+        get() = appLanguage
         set(code) {
+            require(code == null || code in InterfaceLanguage.options)
             if (Build.VERSION.SDK_INT >= 33) {
                 context.getSystemService(LocaleManager::class.java)?.applicationLocales =
-                    if (code == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(code)
+                    if (code == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(InterfaceLanguage.tag(code))
             } else {
-                appLanguage.value = code
                 prefs.edit { putString("ui_language", code) }
             }
-            InterfaceLanguage.current = InterfaceLanguage.resolve(code, deviceLanguage)
+            appLanguage = code
+            InterfaceLanguage.current = displayLanguage
         }
 
-    internal val deviceLanguage: String get() {
-        val locales = android.content.res.Resources.getSystem().configuration.locales
-        return (0 until locales.size()).map { locales[it].language }.firstOrNull { it in InterfaceLanguage.options } ?: "en"
+    /** System locales exclude the app's override and retain the user's order of preference. */
+    fun refreshLanguages() {
+        val manager = if (Build.VERSION.SDK_INT >= 33) context.getSystemService(LocaleManager::class.java) else null
+        val systemLocales = if (Build.VERSION.SDK_INT >= 33 && manager != null) manager.systemLocales
+            else android.content.res.Resources.getSystem().configuration.locales
+        deviceLanguage = InterfaceLanguage.resolve(null, systemLocales.tags())
+        if (Build.VERSION.SDK_INT >= 33 && manager != null) {
+            appLanguage = InterfaceLanguage.preferred(manager.applicationLocales.tags())
+        }
     }
 
-    val displayLanguage get() = InterfaceLanguage.resolve(uiLanguage, deviceLanguage)
+    private fun LocaleList.tags() = (0 until size()).map { get(it).toLanguageTag() }
+
+    val displayLanguage get() = uiLanguage ?: deviceLanguage
     val peekLanguageChosen get() = prefs.contains("peek_language")
+
+    private var target by mutableStateOf(prefs.getString("target_language", "ja") ?: "ja")
 
     /** The language you are studying: the line track is chosen in it. */
     var targetLanguage: String
-        get() = prefs.getString("target_language", "ja") ?: "ja"
-        set(value) = prefs.edit { putString("target_language", value) }
+        get() = target
+        set(value) {
+            target = value
+            prefs.edit { putString("target_language", value) }
+        }
 
     private val peek = mutableStateOf(prefs.getString("peek_language", "en")?.takeIf { it.isNotEmpty() })
 

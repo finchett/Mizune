@@ -123,11 +123,11 @@ export function cardsOff(word: string, o: { notNow: () => void; turnOn: () => vo
  * A note type or deck still to choose. The extension's own are in its settings; the app's in
  * its own, which the extension can't open.
  */
-export function setUp(word: string, o: { app: boolean; message: string; close: () => void; open: () => void }): DialogSpec {
+export function setUp(word: string, o: { app: boolean; close: () => void; open: () => void }): DialogSpec {
   if (o.app) {
     return {
       title: tr('Choose where cards go'),
-      body: tr("{0}, then add {1} again.", o.message.replace(tr('under Settings'), tr('under the Mizune app’s Settings')), word),
+      body: tr("Pick a note type and a deck in Mizune’s Anki settings, then add {0} again.", word),
       buttons: [{ label: tr('Close'), main: true, run: o.close }],
     };
   }

@@ -40,8 +40,9 @@ class SourceLookup(
         val sync: SubtitleSync.Result? = null,
     )
 
-    /** The source was reached and has nothing to use; the message says what. */
-    class NothingThere(message: String) : Exception(message)
+    /** Keep titles and source names separate so the UI can translate the reason and reorder arguments. */
+    class NothingThere(val reason: String, vararg val details: String) :
+        Exception(Regex("""\{(\d+)}""").replace(reason) { details[it.groupValues[1].toInt()] })
 
     /** The shows the source has by [name] ([query]'s, unless the user typed another), likeliest first, and the one to use. */
     fun shows(
@@ -101,14 +102,14 @@ class SourceLookup(
     fun find(query: VideoQuery, reference: () -> FloatArray? = { null }): Found {
         val name = source.name
         val (_, entry) = shows(query)
-        entry ?: throw NothingThere("$name has no show called \u201c${query.show}\u201d.")
+        entry ?: throw NothingThere("{0} has no show called “{1}”.", name, query.show)
         val preferred = languages()
         val target = preferred.firstOrNull()
         // Automatic study picks still need to match the target. Manual choices are unrestricted.
         val files = files(entry, query).sortedBy { it.language != target }
-        if (files.isEmpty()) throw NothingThere("$name has no subtitles for this episode.")
+        if (files.isEmpty()) throw NothingThere("{0} has no subtitles for this episode.", name)
         if (query.episode == null && !entry.movie && !query.movie && files.size > 1) {
-            throw NothingThere("Mizune can't tell which episode this is, to find it on $name.")
+            throw NothingThere("Mizune couldn't identify the episode to search for on {0}.", name)
         }
         val read = files.take(TRIED).mapNotNull { file ->
             runCatching {
@@ -130,7 +131,7 @@ class SourceLookup(
                 Triple(filename, bytes, track)
             }.getOrNull()
         }
-        if (read.isEmpty()) throw NothingThere("Mizune couldn't read the subtitles $name has for this episode.")
+        if (read.isEmpty()) throw NothingThere("Mizune couldn't read the subtitles {0} has for this episode.", name)
         fun fits(cues: List<Cue>) = ShowsAndFiles.fits(cues.maxOf { it.end }, query.duration)
 
         val timing = runCatching(reference).getOrNull()
@@ -147,7 +148,7 @@ class SourceLookup(
             }
         }
         val fitting = read.firstOrNull { (_, _, track) -> fits(track.cues) }
-            ?: throw NothingThere("The subtitles $name has for this episode seem to be for another cut of it.")
+            ?: throw NothingThere("The subtitles {0} has for this episode seem to be for another cut of it.", name)
         remember(entry, query)
         return Found(fitting.first, fitting.second, fitting.third, entry, true)
     }

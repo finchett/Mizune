@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Netflix, YouTube 등에서 일본어 자막의 단어를 찾아 Anki에 추가하세요. Mizune 앱과 함께 또는 독립적으로 작동합니다."
+  },
+  "title": {
+    "message": "Mizune: 클릭하면 이 탭에서 켭니다"
+  },
+  "toggle": {
+    "message": "이 탭에서 Mizune 켜기 또는 끄기"
+  }
+}

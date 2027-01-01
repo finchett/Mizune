@@ -309,6 +309,7 @@ export class Panel {
     // both are laid out all the time, so the box fits the bigger and peeking only fades between them
     const english = line.translation ?? (line.peeking ? line.noTranslation : '');
     if (this.en.textContent !== english) this.en.textContent = english;
+    this.en.dir = 'auto';
     this.en.classList.toggle('none', line.translation == null);
     this.stack.classList.toggle('peeking', line.peeking);
     this.fit(line.size);

@@ -1,6 +1,5 @@
 package app.mizune.desktop
 
-import java.util.Locale
 import app.mizune.ui.InterfaceLanguage
 import app.mizune.ui.FrequencyPalette
 import app.mizune.ui.comprehensionTargets
@@ -189,7 +188,8 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     /** An absent preference follows the device. It never overwrites explicit subtitle choices. */
     var uiLanguage by mutableStateOf(prefs.get("ui_language", null)?.takeIf { it in InterfaceLanguage.options })
         private set
-    val displayLanguage: String get() = InterfaceLanguage.resolve(uiLanguage, Locale.getDefault(Locale.Category.DISPLAY).language)
+    val displayLanguage: String get() = InterfaceLanguage.resolve(uiLanguage, DesktopLocales.tags)
+    val deviceLanguage: String get() = InterfaceLanguage.resolve(null, DesktopLocales.tags)
 
     fun updateUiLanguage(code: String?) {
         require(code == null || code in InterfaceLanguage.options)

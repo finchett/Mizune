@@ -20,14 +20,17 @@ object SubtitleFiles {
         Language("fr", "French", "Français", setOf("fr", "fre", "fra", "fr-fr")),
         Language("de", "German", "Deutsch", setOf("de", "ger", "deu", "de-de")),
         Language("hi", "Hindi", "हिन्दी", setOf("hi", "hin")),
-        Language("id", "Indonesian", "Indonesia", setOf("id", "ind", "in")),
+        Language("hu", "Hungarian", "Magyar", setOf("hu", "hun")),
+        Language("id", "Indonesian", "Bahasa Indonesia", setOf("id", "ind", "in")),
         Language("it", "Italian", "Italiano", setOf("it", "ita")),
         Language("ja", "Japanese", "日本語", setOf("ja", "jpn", "jp", "ja-jp")),
         Language("ko", "Korean", "한국어", setOf("ko", "kor", "ko-kr")),
         Language("pl", "Polish", "Polski", setOf("pl", "pol")),
         Language("pt", "Portuguese", "Português", setOf("pt", "por", "pt-br", "pt-pt")),
         Language("ru", "Russian", "Русский", setOf("ru", "rus")),
+        Language("sl", "Slovenian", "Slovenščina", setOf("sl", "slv")),
         Language("es", "Spanish", "Español", setOf("es", "spa", "es-es", "es-419", "es-mx")),
+        Language("sv", "Swedish", "Svenska", setOf("sv", "swe")),
         Language("th", "Thai", "ไทย", setOf("th", "tha")),
         Language("tr", "Turkish", "Türkçe", setOf("tr", "tur")),
         Language("uk", "Ukrainian", "Українська", setOf("uk", "ukr")),
@@ -122,6 +125,10 @@ object SubtitleFiles {
     fun savedTrack(tracks: List<SubtitleTrack>, key: String?, saveChoice: (String) -> Unit = {}): SubtitleTrack? {
         if (key.isNullOrEmpty()) return null
         tracks.firstOrNull { it.choiceKey == key }?.let { return it }
+        // A sidecar can hide one of the languages that originally shared this title.
+        if (key.startsWith("text/")) {
+            tracks.firstOrNull { !it.chosen && it.pictures == null && it.textChoiceKey == key }?.let { return it }
+        }
         val matches = tracks.filter {
             it.name == key || (!it.chosen && it.pictures != null && "video/${it.name}" == key)
         }
@@ -132,7 +139,7 @@ object SubtitleFiles {
     /** Added files load first. If the study fallback is the saved translation, keep its namesake beside the video. */
     fun studyFallback(tracks: List<SubtitleTrack>, candidate: SubtitleTrack?, translation: SubtitleTrack?): SubtitleTrack? {
         if (candidate?.chosen != true || candidate !== translation) return candidate
-        return tracks.firstOrNull { !it.chosen && it.name == candidate.name } ?: candidate
+        return tracks.firstOrNull { !it.chosen && it.name == candidate.name } ?: tracks.firstOrNull { it !== translation }
     }
 
     /** Track in the language being studied; falls back to the first track. */

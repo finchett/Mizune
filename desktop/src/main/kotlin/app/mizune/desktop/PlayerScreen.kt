@@ -1636,7 +1636,7 @@ private fun TrackMenu(
                 ),
             )
             if (audioTracks.isNotEmpty()) {
-                section("audio", "Audio", audioTracks.firstOrNull { it.id == audioTrack }?.audioTitle()) {
+                section("audio", tr("Audio"), audioTracks.firstOrNull { it.id == audioTrack }?.audioTitle()) {
                     folded("audio", audioTracks, { SubtitleFiles.codeForTag(it.language) == "ja" }, { it.id == audioTrack }) { track ->
                         item(track.audioTitle(), track.id == audioTrack, track.detail) { session.selectAudio(track) }
                     }

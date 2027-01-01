@@ -2,7 +2,7 @@
 // with what the browser adds (whether to use the app). With the app in use, lookups and cards
 // are its own, and the player's settings and keys are too. Without it, this is also where the
 // extension's own engine gets its dictionaries and Anki setup.
-import { interfaceLanguage, language, languageNames, languages, loadLanguage, saveLanguage, tr } from './language';
+import { language, loadLanguage, localise, saveLanguage, tr, website } from './language';
 import { bindingName, capLabel } from './content/keys';
 import { bandColour, frequencyIcon, presets } from './word-colours';
 import { host } from './content/vocabulary';
@@ -10,8 +10,8 @@ import { AnkiWarning } from './content/anki-warning';
 import { h } from './dom';
 import { appInstalled, appVersion, changePlayer as changeSettings, crossFade, drawTheme, isShared, lookOf, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
 import {
-  ANKI_CONNECTING, AnkiState, askAnki, dictionaryDetail, dictionaryName, editions, CatalogEntry, connectAnki as connect, Dictionary, DOWNLOAD_ORIGINS,
-  engine as askOwnEngine, importDictionary, LANGUAGES, themePicker as picker,
+  ANKI_CONNECTING, AnkiState, askAnki, dictionaryDetail, dictionaryName, installName, editions, CatalogEntry, connectAnki as connect, Dictionary, DOWNLOAD_ORIGINS,
+  engine as askOwnEngine, importDictionary, languagePicker, LANGUAGES, themePicker as picker,
 } from './setup';
 import { followInstalls, Installs, requestInstalls, underWay } from './installs';
 import { ANKICONNECT_CODE, api, DEFAULT_SETTINGS, Entry, loadSettings, MIZUNE_DECK, MIZUNE_NOTE_TYPE, QuietHelp, quietHelp, saveSettings, Settings, showAllHelp } from './shared';
@@ -425,11 +425,9 @@ function general(): Child[] {
   const peekKey = player.keys.Peek?.[0];
   const peekOptions = [['', tr('Off')], ...LANGUAGES.map(([code, name]) => [code, tr(name)])];
   const peek = peekOptions.find(([code]) => code === player.peekLanguage)?.[1] ?? player.peekLanguage;
-  const names = languageNames();
-  const locale = select(names[languages.indexOf(interfaceLanguage())], names, async (i) => {
-    await saveLanguage(languages[i], settings.peekLanguage);
-    location.reload();
-  }, 190);
+  const locale = languagePicker(async code => {
+    await saveLanguage(code, settings.peekLanguage);
+  });
   return [
     section(tr('App'), null,
       card(row(tr('Interface language'), null, locale), useApp),
@@ -437,7 +435,9 @@ function general(): Child[] {
     ),
     section(tr('Languages'), sharedNote(),
       card(row(tr('Peek language'),
-        peekKey ? [tr('Hold'), keycap(capLabel(peekKey)), tr('to show subtitles in this language')] : tr('Hold the line to show subtitles in this language'),
+        peekKey ? tr('Hold {0} to show subtitles in this language').split(/(\{0\})/)
+          .map(part => part === '{0}' ? keycap(capLabel(peekKey)) : part)
+          : tr('Hold the line to show subtitles in this language'),
         select(peek, peekOptions.map(([, name]) => name), (i) => changePlayer({ peekLanguage: peekOptions[i][0] }), 150))),
     ),
     section(tr('Privacy'), null,
@@ -601,7 +601,7 @@ function dictionariesPane(): Child[] {
 async function download(entry: CatalogEntry) {
   // asked for here, before anything is awaited, while the click still counts
   const allowed = await api.permissions.request({ origins: DOWNLOAD_ORIGINS });
-  if (!allowed) return failImport(tr("Mizune needs to reach GitHub to download {0}", entry.name));
+  if (!allowed) return failImport(tr("Mizune needs to reach GitHub to download {0}", dictionaryName(entry)));
   installError = null;
   await requestInstalls([entry]);
 }
@@ -613,12 +613,13 @@ function heardInstalls(said: Installs) {
   const kinds = (all: Installs) => Object.entries(all).map(([name, i]) => `${name}:${i.state}`).join();
   const landed = Object.keys(said).some((name) => said[name].state === 'done' && underWay(before[name]));
   for (const [name, i] of Object.entries(said)) {
-    if (i.state === 'failed' && underWay(before[name])) installError = tr("Couldn’t download {0}: {1}", name, i.message);
+    if (i.state === 'failed' && underWay(before[name])) installError = tr("Couldn’t download {0}: {1}", installName(catalog, name), i.message);
   }
   const going = Object.entries(said).find(([, i]) => i.state === 'downloading' || i.state === 'importing')
     ?? Object.entries(said).find(([, i]) => i.state === 'queued');
   if (going) {
-    const [name, i] = going;
+    const [key, i] = going;
+    const name = installName(catalog, key);
     installerShown = true;
     const verb = tr('Importing');
     importing = i.state === 'importing' ? { text: `${verb} ${name}…${i.terms ? tr(" {0} terms", count(i.terms)) : ''}` }
@@ -1012,8 +1013,7 @@ let quiet: QuietHelp[] = [];
 /** The hidden card dialogs back, while any are. */
 function helpSection(): Child {
   if (!quiet.length) return null;
-  const which = quiet.length === 1 ? tr('one of the dialogs') : tr("{0} of the dialogs", quiet.length);
-  return section(tr('Help with cards'), null, card(row(tr('Card help'), tr("You’ve hidden {0} that explain what a card needs", which),
+  return section(tr('Help with cards'), null, card(row(tr('Card help'), tr('Hidden messages about creating cards ({0})', quiet.length),
     smallButton(tr('Show them again'), async () => {
       await showAllHelp();
       quiet = [];
@@ -1329,7 +1329,7 @@ function about(): Child[] {
   const links = append(h('section', 'about-links'), [
     linkButton('GitHub', REPO_PAGE),
     linkButton(tr('Report an issue'), `${REPO_PAGE}/issues`),
-    app === undefined && linkButton(tr('Get the Mizune app'), 'https://mizune.app'),
+    app === undefined && linkButton(tr('Get the Mizune app'), website()),
   ]);
   links.dataset.k = 's:about-links';
   const credits = h('section', 'about-credits',
@@ -1341,8 +1341,11 @@ function about(): Child[] {
 // ---- starting ----------------------------------------------------------------------------------
 
 async function start() {
-  await loadLanguage();
-  document.documentElement.lang = language();
+  // Recreate the panes and previews for local changes and changes from other tabs.
+  let loaded = false;
+  await loadLanguage(false, () => { if (loaded) location.reload(); });
+  loaded = true;
+  localise(document.documentElement);
   document.title = tr('Mizune settings');
   document.querySelector('.head')!.textContent = tr('Settings');
   document.querySelector('.preview-pane header')!.textContent = tr('Preview');

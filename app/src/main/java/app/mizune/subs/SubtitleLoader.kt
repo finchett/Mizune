@@ -57,7 +57,7 @@ class SubtitleLoader(private val context: Context) {
                 track,
                 newRecognizer = ::MlKitRecognizer,
                 // "mlkit": lines read by the Tesseract builds before it aren't used again
-                store = cache.lineStore("${identity(video)}|mlkit|${track.name}|${track.lineCount}"),
+                store = cache.lineStore(track.cacheKey(identity(video), "mlkit")),
             )
         }
     }
@@ -69,7 +69,7 @@ class SubtitleLoader(private val context: Context) {
         ImageSubtitles.open(
             track,
             newRecognizer = ::MlKitRecognizer,
-            store = cache.lineStore("$identity|mlkit|${track.name}|${track.lineCount}"),
+            store = cache.lineStore(track.cacheKey(identity, "mlkit")),
         )
     }
 

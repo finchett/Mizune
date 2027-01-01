@@ -224,7 +224,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
 
                 MediaServersSection(app.servers, Modifier.bringIntoViewRequester(serverSection))
 
-                SettingsSection(tr("Watching")) {
+                SettingsSection(tr("Viewing progress")) {
                     SettingSwitchRow(
                         title = tr("Continue watching"),
                         description = tr("Shows the video you stopped partway at the top of the library."),
@@ -318,7 +318,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                     SettingRow(tr("Interface language")) { InterfaceLanguagePicker(app) }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     LanguageRow(
-                        title = tr("Studying"),
+                        title = tr("Study language"),
                         selected = app.prefs.targetLanguage,
                         allowNone = false,
                     ) { it?.let { code -> app.prefs.targetLanguage = code } }

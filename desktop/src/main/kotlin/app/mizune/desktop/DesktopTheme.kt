@@ -34,8 +34,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
+import app.mizune.ui.InterfaceLanguage
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -102,15 +106,23 @@ fun DesktopTheme(choice: AppTheme?, content: @Composable () -> Unit) {
         CompositionLocalProvider(
             LocalMinimumInteractiveComponentSize provides 0.dp,
             LocalContentColor provides scheme.onBackground,
+            // The physical window frame and the player use left-to-right coordinates.
+            LocalLayoutDirection provides LayoutDirection.Ltr,
             content = content,
         )
     }
 }
 
+/** Direction for translated chrome within the physical desktop window. */
+@Composable
+internal fun InterfaceLayout(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalLayoutDirection provides InterfaceLanguage.direction, content = content)
+}
+
 // regular and medium weights only: hierarchy comes from size and space
 private val DesktopTypography = Typography().let { base ->
     fun TextStyle.sized(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
-        copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
+        copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp, textDirection = TextDirection.Content)
     base.copy(
         headlineLarge = base.headlineLarge.sized(28, 34),
         headlineMedium = base.headlineMedium.sized(24, 30),

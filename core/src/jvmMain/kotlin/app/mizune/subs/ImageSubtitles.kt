@@ -49,6 +49,10 @@ class ImageSubtitleTrack internal constructor(
 
     internal val lines: List<LineSpan> by lazy { timing ?: decoder.lines(blocks) }
 
+    /** Two tracks can have the same name and cue count, even with different languages. */
+    fun cacheKey(video: String, model: String): String =
+        "$video|$model|${SubtitleFiles.codeForTag(language)}|$name|$lineCount"
+
     /** How many lines it shows, without decoding any pictures. */
     val lineCount: Int get() = lines.size
 
@@ -228,6 +232,15 @@ actual class PictureLines(
 }
 
 object ImageSubtitles {
+    /** A video can have an explicit picture track in a previously selected language. */
+    fun languages(defaults: List<String>, choice: (String) -> String?): List<String> {
+        val saved = listOf("primary", "secondary").mapNotNull { role ->
+            val key = choice(role)?.takeIf { it.startsWith("picture/") } ?: return@mapNotNull null
+            SubtitleFiles.codeForTag(key.removePrefix("picture/").substringBefore('/', ""))
+        }
+        return (defaults + saved).distinct()
+    }
+
     /** The default for the bundled ML Kit recogniser. Desktop supplies its own catalogue. */
     private val MODELS = mapOf("en" to "eng", "ja" to "jpn")
 

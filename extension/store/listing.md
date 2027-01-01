@@ -52,6 +52,8 @@ which this is, at 130):
 >
 > The screenshots use an illustrated demo scene with sample subtitles. Artwork: 彩 雅介 / Kimagure After.
 
+See [the other localised listings](translations.md) for the remaining languages.
+
 ## Spanish listing for both stores
 
 **Resumen**

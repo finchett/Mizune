@@ -67,6 +67,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -101,12 +102,14 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -199,7 +202,9 @@ internal fun PreviewBlock(label: String, caption: String?, stage: @Composable Bo
                 .padding(horizontal = 28.dp, vertical = 32.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.widthIn(max = 460.dp).fillMaxWidth(), contentAlignment = Alignment.Center, content = stage)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(Modifier.widthIn(max = 460.dp).fillMaxWidth(), contentAlignment = Alignment.Center, content = stage)
+            }
         }
         caption?.let {
             Text(
@@ -219,9 +224,10 @@ internal val PEEKS = mapOf(
     "ar" to "الطقس جميل اليوم، أليس كذلك؟", "zh" to "今天天气真好啊。", "nl" to "Mooi weer vandaag, hè?",
     "en" to "Nice weather today, isn’t it?", "fr" to "Il fait beau aujourd’hui, n’est-ce pas ?",
     "de" to "Schönes Wetter heute, nicht wahr?", "hi" to "आज मौसम अच्छा है, है ना?", "id" to "Cuacanya bagus hari ini, ya?",
-    "it" to "Che bella giornata oggi, vero?", "ja" to SAMPLE_LINE, "ko" to "오늘 날씨 좋네요.",
+    "hu" to "Szép idő van ma, ugye?", "it" to "Che bella giornata oggi, vero?", "ja" to SAMPLE_LINE, "ko" to "오늘 날씨 좋네요.",
     "pl" to "Ładna dziś pogoda, prawda?", "pt" to "Que tempo bom hoje, não é?", "ru" to "Сегодня хорошая погода, правда?",
-    "es" to "Hace buen tiempo hoy, ¿verdad?", "th" to "วันนี้อากาศดีนะ", "tr" to "Bugün hava çok güzel, değil mi?",
+    "sl" to "Danes je lepo vreme, kajne?", "es" to "Hace buen tiempo hoy, ¿verdad?",
+    "sv" to "Fint väder i dag, eller hur?", "th" to "วันนี้อากาศดีนะ", "tr" to "Bugün hava çok güzel, değil mi?",
     "uk" to "Сьогодні гарна погода, правда?", "vi" to "Hôm nay trời đẹp nhỉ.",
 )
 

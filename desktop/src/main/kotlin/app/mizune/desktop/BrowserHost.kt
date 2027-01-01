@@ -1,5 +1,7 @@
 package app.mizune.desktop
 
+import app.mizune.ui.InterfaceLanguage
+
 import app.mizune.anki.AnkiBackend
 import app.mizune.anki.AnkiConnect
 import app.mizune.anki.CardMedia
@@ -55,7 +57,7 @@ class BrowserHost(
         override fun wordField(type: String, fields: List<String>) = s.wordField(type, fields)
         override fun ankiClosed() = s.ankiUrl == AnkiConnect.DEFAULT_URL && !AnkiLauncher.running()
         override val targetLanguage get() = s.targetLanguage
-        override fun cardTarget() = s.cardTarget()
+        override fun cardTarget(translationHint: String) = s.cardTarget().copy(translationHint = translationHint)
         override fun anki() = anki(s)
         override fun media(attachments: Attachments) = media(s, attachments)
         override fun openAnki() = this@BrowserHost.openAnki()
@@ -203,30 +205,13 @@ class BrowserHost(
         /** The extension's ID in Firefox. */
         const val GECKO_ID = "extension@mizune.app"
 
-        const val CHROME_STORE = "https://chromewebstore.google.com/detail/$CHROMIUM_ID"
-        /**
-         * Our own page, which sends people on to Firefox Add-ons once the add-on is listed there.
-         * Released copies keep this link, so the website is where it changes.
-         */
-        const val FIREFOX_STORE = "https://mizune.app/firefox/"
-
-        /** Firefox Add-ons' own record of the add-on: it answers 401 until the add-on is listed, then 200. */
-        private const val FIREFOX_ADDON_API = "https://addons.mozilla.org/api/v5/addons/addon/mizune/"
-
-        /**
-         * Whether Firefox Add-ons still hasn't listed the add-on (Mozilla's review): true only when
-         * it says so. Not knowing (offline, say) counts as listed, as [FIREFOX_STORE] works either way.
-         */
-        fun firefoxInReview(api: String = FIREFOX_ADDON_API): Boolean = runCatching {
-            val connection = java.net.URI(api).toURL().openConnection() as java.net.HttpURLConnection
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
-            try {
-                connection.responseCode in 400..499
-            } finally {
-                connection.disconnect()
-            }
-        }.getOrDefault(false)
+        val CHROME_STORE: String get() {
+            val code = InterfaceLanguage.current
+            val locale = if (code == "zh") "zh-CN" else InterfaceLanguage.tag(code)
+            return "https://chromewebstore.google.com/detail/$CHROMIUM_ID?hl=$locale"
+        }
+        /** The website redirects to Firefox Add-ons in the selected language. */
+        val FIREFOX_STORE: String get() = "https://mizune.app/firefox/?lang=${InterfaceLanguage.current}"
 
         /** Left in the data folder once a browser has started the app for the extension. */
         private const val CONNECTED = "browser-connected"

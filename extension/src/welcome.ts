@@ -2,13 +2,13 @@
 // to what the browser needs. Whether the app's there to look words up; a look; a language to
 // peek in; without the app, the extension's own dictionaries and its way to Anki; then pinning
 // the button and where to watch.
-import { interfaceLanguage, language, languageNames, languages, loadLanguage, saveLanguage, tr } from './language';
+import { language, loadLanguage, localise, saveLanguage, stepKeys, tr, website } from './language';
 import { capLabel } from './content/keys';
 import { h } from './dom';
 import { appInstalled, appVersion, changePlayer, crossFade, drawTheme, lookOf, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
 import {
-  ANKI_CONNECTING, AnkiState, askAnki, dictionaryDetail, dictionaryName, editions, CatalogEntry, connectAnki, DOWNLOAD_ORIGINS,
-  Dictionary, engine, LANGUAGES, NATIVE, themePicker,
+  ANKI_CONNECTING, AnkiState, askAnki, dictionaryDetail, dictionaryName, installName, editions, CatalogEntry, connectAnki, DOWNLOAD_ORIGINS,
+  Dictionary, engine, languagePicker, LANGUAGES, NATIVE, themePicker,
 } from './setup';
 import { followInstalls, Install, Installs, requestInstalls, underWay } from './installs';
 import { ANKI_DOWNLOAD, ANKICONNECT_CODE, api, loadSettings, MIZUNE_DECK, saveSettings, Settings } from './shared';
@@ -158,19 +158,15 @@ const keyOf = (action: string, fallback: string) => capLabel(player.keys[action]
 // ---- the steps ---------------------------------------------------------------------------------
 
 function welcome(): Child[] {
-  const locale = h('select');
-  locale.setAttribute('aria-label', tr('Interface language'));
-  for (const name of languageNames()) locale.append(h('option', undefined, name));
-  locale.selectedIndex = languages.indexOf(interfaceLanguage());
-  locale.onchange = async () => {
-    await saveLanguage(languages[locale.selectedIndex]);
+  const locale = languagePicker(async code => {
+    await saveLanguage(code);
     settings = await loadSettings();
     if (app == null) {
       read = ownPlayer(settings);
       player = read.player;
     }
     draw();
-  };
+  });
   const start = h('button', 'big', tr('Let’s get started'));
   start.addEventListener('click', () => go(1));
   return [
@@ -212,7 +208,7 @@ function appStep(): Child[] {
     ),
     !looking && !found && reveal(
       h('div', 'small-note', tr('Got the app since? Open it once, then check again. If it’s still not found, turn on Browser extension in its Settings, under General.')),
-      link(tr('Get the Mizune app ↗'), 'https://mizune.app'),
+      link(tr('Get the Mizune app ↗'), website()),
     ),
   ];
 }
@@ -233,7 +229,12 @@ function peek(): Child[] {
     if (code === 'ja') continue;
     const tile = h('button', player.peekLanguage === code ? 'lang on' : 'lang');
     tile.append(h('b', undefined, tr(name)));
-    if (NATIVE[code] && NATIVE[code] !== tr(name)) tile.append(h('span', undefined, NATIVE[code]));
+    if (NATIVE[code] && NATIVE[code] !== tr(name)) {
+      const native = h('span', undefined, NATIVE[code]);
+      native.lang = code;
+      native.dir = 'auto';
+      tile.append(native);
+    }
     tile.addEventListener('click', () => change({ peekLanguage: code }));
     tiles.append(tile);
   }
@@ -579,14 +580,14 @@ function fillMeter() {
   const doing = i.state === 'downloading' ? `${tr('downloading')}${i.bytes ? `, ${(i.bytes / 1e6).toFixed(1)} MB` : ''}`
     : i.state === 'importing' ? tr("setting up{0}", i.terms ? tr(", {0} terms", i.terms.toLocaleString(language())) : '')
     : tr('starting');
-  meter.detail.textContent = tr("{0}: {1}. Keep your browser open until they’re done.", name, doing);
+  meter.detail.textContent = tr("{0}: {1}. Keep your browser open until they’re done.", installName(catalog, name), doing);
 }
 
 /** All of them as one: how many are in, a bar for how far along they are together, and what's happening now. */
 function runningBox(): HTMLElement | null {
   meter = null;
   if (!going()) {
-    const lost = [...installs].filter(([, i]) => i.state === 'failed').map(([name]) => name);
+    const lost = [...installs].filter(([, i]) => i.state === 'failed').map(([name]) => installName(catalog, name));
     if (lost.length) return box(row(tr("Couldn’t install {0}", lost.join(', ')), tr('Try again in the settings, under Dictionaries.')));
     if (hasDefinitions === false) return box(row(tr('Mizune needs a dictionary'),
       tr('Download a dictionary in the extension’s settings, import a Yomitan dictionary or use the Mizune app’s dictionaries.')));
@@ -632,7 +633,7 @@ function done(): Child[] {
 // ---- moving through ----------------------------------------------------------------------------
 
 function draw(direction: -1 | 0 | 1 = 0) {
-  document.documentElement.lang = language();
+  localise(document.documentElement);
   document.title = tr('Welcome to Mizune');
   $('back').textContent = tr('Back');
   drawTheme(read);
@@ -693,8 +694,9 @@ $('next').addEventListener('click', () => {
 
 addEventListener('keydown', (event) => {
   if (event.target instanceof HTMLSelectElement) return;
-  if (event.key === 'ArrowRight' && step !== 'done' && step !== 'welcome') $('next').click();
-  if (event.key === 'ArrowLeft' && step !== 'welcome') go(-1);
+  const { next, back } = stepKeys(document.documentElement.dir);
+  if (event.key === next && step !== 'done' && step !== 'welcome') $('next').click();
+  if (event.key === back && step !== 'welcome') go(-1);
 });
 
 // a pin made while the page is up shows on it
@@ -824,7 +826,9 @@ async function useApp(on: boolean) {
 }
 
 async function start() {
-  await loadLanguage();
+  await loadLanguage(false, () => {
+    if (settings) draw();
+  });
   settings = await loadSettings();
   counting = await usageOn();
   read = ownPlayer(settings);

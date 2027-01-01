@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Consulte palavras das legendas em japonês na Netflix, no YouTube e em outros sites e salve no Anki. Com ou sem o aplicativo Mizune."
+  },
+  "title": {
+    "message": "Mizune: clique para ativar nesta aba"
+  },
+  "toggle": {
+    "message": "Ativar ou desativar o Mizune nesta aba"
+  }
+}

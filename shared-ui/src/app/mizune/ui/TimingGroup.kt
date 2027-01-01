@@ -132,7 +132,7 @@ private fun settledTimingRow(
         TrackTimings.Timing.NotTried -> TimingRow(track, title, tr("Original timing"), TimingRow.Tone.Quiet, TimingRow.Action.LineUp, actionEnabled)
         TrackTimings.Timing.Unsure -> TimingRow(track, title, tr("No clear match"), TimingRow.Tone.Doubt, TimingRow.Action.TryAgain, actionEnabled)
         is TrackTimings.Timing.Moved ->
-            TimingRow(track, title, timing.result.describe(), TimingRow.Tone.Done, TimingRow.Action.Undo, actionEnabled, timing.result)
+            TimingRow(track, title, timing.result.describe { tr(it) }, TimingRow.Tone.Done, TimingRow.Action.Undo, actionEnabled, timing.result)
     }
 }
 

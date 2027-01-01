@@ -99,11 +99,15 @@ class AnkiCards(
     /** Adds a card of [word]; [anyway] even if Anki has it already. */
     fun add(word: MinedWord, media: CardMedia, anyway: Boolean = false) = run(word, tr("Adding {0} to Anki…", word.entry.expression)) {
         try {
-            val target = target().let { if (anyway) it.copy(allowDuplicates = true) else it }
+            val target = target().let { it.copy(allowDuplicates = anyway || it.allowDuplicates, translationHint = tr("Show translation")) }
             val added = CardWriter(connect()).add(word, target, media)
             notes[word.key] = added.noteId
             val missing = added.missing.joinToString(tr(" or ")) {
-                if (it == "screenshot") tr("screenshot") else it
+                when (it) {
+                    "screenshot" -> tr("screenshot")
+                    "audio" -> tr("Audio")
+                    else -> it
+                }
             }.ifEmpty { null }
             tr("Added {0} to Anki", word.entry.expression) +
                 (missing?.let { tr(" (no {0})", it) } ?: "")
@@ -142,6 +146,8 @@ class AnkiCards(
                 _status.value = Status.Working(working)
                 _status.value = try {
                     Status.Done(withAnkiOpen(work))
+                } catch (e: CardWriter.Duplicate) {
+                    Status.Failed(tr("{0} is already in Anki", word.entry.expression))
                 } catch (e: AnkiException) {
                     Status.Failed(e.message ?: tr("Anki refused the card"))
                 } catch (e: Exception) {

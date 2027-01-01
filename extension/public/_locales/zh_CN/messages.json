@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "在 Netflix、YouTube 等网站上查日语字幕中的单词，添加到 Anki。可配合 Mizune 应用使用，也可独立使用。"
+  },
+  "title": {
+    "message": "Mizune：点击即可在此标签页中启用"
+  },
+  "toggle": {
+    "message": "在此标签页中启用或停用 Mizune"
+  }
+}

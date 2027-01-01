@@ -309,20 +309,20 @@ class DesktopApp(
         text: List<SubtitleTrack>,
         playback: Playback? = null,
         problem: (SubtitleProblem) -> Unit = {},
-    ): List<SubtitleTrack> = when (item) {
-        is LocalVideo -> openPictureTracks(item.file, text)
-        is ServerVideo -> serverSubtitles.openPictures(item.key, text, playback ?: serverPlayback(item), problem)
+    ): List<SubtitleTrack> {
+        val defaults = listOfNotNull(settings.targetLanguage, settings.peekLanguage)
+        val wanted = ImageSubtitles.languages(defaults) { settings.trackChoice(item.key, it) }
+        return when (item) {
+            is LocalVideo -> openPictureTracks(item.file, text, wanted)
+            is ServerVideo -> serverSubtitles.openPictures(item.key, text, playback ?: serverPlayback(item), wanted, problem)
+        }
     }
 
-    /** The study and peek languages that pictures would have to supply. */
-    private fun pictureLanguages(text: List<SubtitleTrack>) =
-        listOfNotNull(settings.targetLanguage, settings.peekLanguage).filter { code ->
+    private fun openPictureTracks(video: File, text: List<SubtitleTrack>, wanted: List<String>): List<SubtitleTrack> {
+        if (!SubtitleFiles.isMatroska(video.name)) return emptyList()
+        val languages = wanted.filter { code ->
             OcrModel.supports(code) && text.none { SubtitleFiles.isLanguage(it, code) }
         }
-
-    private fun openPictureTracks(video: File, text: List<SubtitleTrack>): List<SubtitleTrack> {
-        if (!SubtitleFiles.isMatroska(video.name)) return emptyList()
-        val languages = pictureLanguages(text)
         if (languages.isEmpty()) return emptyList()
         val images = RandomAccessFile(video, "r").use { MatroskaSubtitleExtractor(it.channel).extractAll().second }
         return ocr(identity(video), ImageSubtitles.tracksToRead(text, images, languages, OcrModel.Companion::supports))
@@ -333,12 +333,10 @@ class DesktopApp(
     private fun ocr(track: ImageSubtitleTrack, identity: String): SubtitleTrack {
         val model = OcrModel.forTrack(track.language)
         ocrModels.checkInstalled()
-        // Keep the existing store for English and Japanese. Their model files haven't changed.
-        val version = if (model.code == "en" || model.code == "ja") "ocr" else "ocr|${model.blob}"
         return ImageSubtitles.open(
             track,
             newRecognizer = { TesseractRecognizer(ocrModels.directory, model.name) },
-            store = subtitleCache.lineStore("$identity|$version|${track.name}|${track.lineCount}"),
+            store = subtitleCache.lineStore(track.cacheKey(identity, model.blob)),
         )
     }
 

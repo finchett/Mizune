@@ -190,14 +190,15 @@ Other note types are matched by their field names.
 - Picture subtitles (Blu-ray PGS, DVD VobSub and broadcast DVB) inside an MKV file are decoded
   in the app and read with
   [Tesseract](https://github.com/tesseract-ocr/tesseract) on the desktop. Download the
-  models for the languages you need in setup, in Settings or when opening a video. Mizune
+  models for Japanese and any of the 21 translation languages you need in setup, in Settings
+  or when opening a video. Mizune
   checks each file against the size and checksum of a specific version before installing
   the model in its data folder. Previously cached Japanese and English models move there
   on upgrade. Clearing the cache leaves installed models in place. Remove them in Settings.
-  Android uses Google's
-  [ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2) on Android, whose
-  bundled Japanese model reads English too. Only tracks in the study or peek language that no
-  text track covers are read. Their timing comes from the file, so they can be used a second
+  Android uses Google's [ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2).
+  Its bundled Japanese model reads English too. Both apps look for pictures in the study and
+  peek languages and restore picture tracks previously chosen for the video. Text tracks
+  take priority in each language. Picture timings come from the file, so they can be used a second
   after the video opens. Each line's text is read a few lines ahead of playback and, for a file
   on this computer or phone, the rest in the background, at about 50 ms a line on an M-series Mac
   and 20–50 ms on a recent Android phone. The text is kept, so a second viewing needs no OCR.

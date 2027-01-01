@@ -2,7 +2,7 @@
 // and the episode, which opens the show's seasons and episodes to pick another from. It sits
 // over the video, whether or not the study panel's out, and comes and goes with the controls. The show
 // is the one the site's page described (page.ts); without one, it's the site's name alone.
-import { tr } from '../language';
+import { localise, tr } from '../language';
 import { FoundEpisode, FoundSeason, FoundShow } from '../shared';
 import { EASE } from './motion';
 import { h } from '../dom';
@@ -118,6 +118,18 @@ export class Episodes {
     this.show = show;
     this.videoId = videoId;
     this.fallback = fallback;
+    this.redraw();
+  }
+
+  localise() {
+    localise(this.list);
+    const top = this.list.querySelector('.ep-rows')?.scrollTop;
+    this.redraw();
+    const rows = this.list.querySelector('.ep-rows');
+    if (rows && top != null) rows.scrollTop = top;
+  }
+
+  private redraw() {
     this.pills.forEach((p) => this.drawPill(p));
     if (this.anchor) this.drawList();
   }
@@ -311,9 +323,10 @@ export class Episodes {
     if (show.seasons.length > 1) {
       head = h('div', 'ep-head');
       const seasons = h('div', 'ep-seasons');
-      for (const season of show.seasons) {
-        const chip = h('button', season === shown ? 'ep-season ep-on' : 'ep-season', season.title);
-        chip.title = season.title;
+      for (const [i, season] of show.seasons.entries()) {
+        const title = season.title || tr('Season {0}', season.number ?? i + 1);
+        const chip = h('button', season === shown ? 'ep-season ep-on' : 'ep-season', title);
+        chip.title = title;
         chip.addEventListener('click', () => this.showSeason(season));
         seasons.append(chip);
       }
@@ -362,7 +375,7 @@ export class Episodes {
       if (episode.number) still.append(h('span', 'ep-number', episode.number));
       const words = h('span', 'ep-words');
       words.append(h('span', 'ep-name', episode.title || (episode.number ? tr("Episode {0}", episode.number) : tr('Episode'))));
-      const meta = [current ? tr('Playing') : '', episode.minutes ? `${episode.minutes} min` : ''].filter(Boolean).join(' · ');
+      const meta = [current ? tr('Playing') : '', episode.minutes ? tr('{0} min', episode.minutes) : ''].filter(Boolean).join(' · ');
       if (meta) words.append(h('span', 'ep-meta', meta));
       row.append(still, words);
       if (!current) {
@@ -420,7 +433,7 @@ export const EPISODE_STYLES = `
   font: 400 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 .episode-list[hidden] { display: none; }
-.episode-list button { font: inherit; color: inherit; border: none; background: transparent; cursor: pointer; text-align: left; }
+.episode-list button { font: inherit; color: inherit; border: none; background: transparent; cursor: pointer; text-align: start; }
 .episode-list .ep-bar { flex: none; padding: ${WRAP - 1}px; }
 /* the bar, while it's in the list, is just its top: the list is its surface */
 .episode-list .ep-head { flex: none; padding: 4px 10px 10px; }

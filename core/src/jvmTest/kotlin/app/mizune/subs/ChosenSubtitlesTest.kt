@@ -33,6 +33,20 @@ class ChosenSubtitlesTest {
     }
 
     @Test
+    fun sameNameInAnotherLanguageKeepsBothCopiesAndReplacesOnlyItsOwn() {
+        val spanish = "1\n00:00:01,000 --> 00:00:02,000\n¿Qué es esto?\n".toByteArray()
+        val replacement = "1\n00:00:01,000 --> 00:00:02,000\n¿Qué es eso?\n".toByteArray()
+        chosen.add("v", "Episode.srt", srt)
+        chosen.add("v", "Episode.srt", spanish)
+        chosen.add("v", "Episode.srt", replacement)
+        val tracks = chosen.tracks("v", listOf("ja", "es"))
+        assertEquals(listOf("Episode.srt", "Episode.es.srt"), tracks.map { it.name })
+        assertEquals(listOf("こんにちは", "¿Qué es eso?"), tracks.map { it.cues.single().text })
+        chosen.remove("v", "Episode.es.srt")
+        assertEquals("Episode.srt", chosen.files("v").single().name)
+    }
+
+    @Test
     fun rememberingThatSourcesWereLookedThroughIsntAFile() {
         assertFalse(chosen.looked("v"))
         chosen.markLooked("v")

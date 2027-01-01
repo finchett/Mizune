@@ -62,7 +62,14 @@ interface CardMedia {
 class Picture(val extension: String, val data: ByteArray)
 
 /** Where new cards go and how they're filled; [allowDuplicates] adds them even if the deck has the card. */
-data class CardTarget(val format: CardFormat, val deck: String, val tags: List<String>, val allowDuplicates: Boolean = false)
+data class CardTarget(
+    val format: CardFormat,
+    val deck: String,
+    val tags: List<String>,
+    val allowDuplicates: Boolean = false,
+    /** Only used when creating the built-in note type. */
+    val translationHint: String = "",
+)
 
 /** Adds mined words to Anki: the checks first, then the media, then the note. */
 class CardWriter(private val anki: AnkiBackend) {
@@ -97,7 +104,7 @@ class CardWriter(private val anki: AnkiBackend) {
     fun check(word: MinedWord, target: CardTarget) {
         val format = target.format
         // Mizune's own note type and deck, on the first card that goes into them
-        MizuneNoteType.ensure(anki, format.noteType, target.deck)
+        MizuneNoteType.ensure(anki, format.noteType, target.deck, target.translationHint)
         val textFields = word.fields(format)
         anki.cannotAdd(target.deck, format.noteType, textFields)?.let { reason ->
             if (AnkiBackend.DUPLICATE in reason || "duplicate" in reason) {

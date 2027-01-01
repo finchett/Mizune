@@ -2,6 +2,8 @@
 // lookup through the dictionaries in their order, the player stopping (or not) at each line, the
 // player in its theme, an Anki card as it'll be made, and the keyboard with the player's keys.
 // Drawn from the settings as they are, so a change shows here as it's made.
+import { LINE, PEEKS } from './peek-example';
+export { PEEKS } from './peek-example';
 import { tr } from './language';
 import { bandFor, bandColour } from './word-colours';
 import { capLabel } from './content/keys';
@@ -72,18 +74,6 @@ function frame(label: string, caption: string | null, ...stage: HTMLElement[]): 
   return box;
 }
 
-const LINE = '今日はいい天気ですね';
-
-/** The line in each language there is to peek in. */
-export const PEEKS: Record<string, string> = {
-  ar: 'الطقس جميل اليوم، أليس كذلك؟', zh: '今天天气真好啊。', nl: 'Mooi weer vandaag, hè?', en: 'Nice weather today, isn’t it?',
-  fr: 'Il fait beau aujourd’hui, n’est-ce pas ?', de: 'Schönes Wetter heute, nicht wahr?', hi: 'आज मौसम अच्छा है, है ना?',
-  id: 'Cuacanya bagus hari ini, ya?', it: 'Che bella giornata oggi, vero?', ja: LINE, ko: '오늘 날씨 좋네요.',
-  pl: 'Ładna dziś pogoda, prawda?', pt: 'Que tempo bom hoje, não é?', ru: 'Сегодня хорошая погода, правда?',
-  es: 'Hace buen tiempo hoy, ¿verdad?', th: 'วันนี้อากาศดีนะ', tr: 'Bugün hava çok güzel, değil mi?',
-  uk: 'Сьогодні гарна погода, правда?', vi: 'Hôm nay trời đẹp nhỉ.',
-};
-
 /** A line with one of its words looked up. */
 function lookedUp(): HTMLElement {
   const line = h('div', 'pv-line');
@@ -116,10 +106,12 @@ function general(state: PreviewState): Preview {
   const lines = h('div', 'pv-peek');
   const ja = h('div', 'pv-sub', LINE);
   ja.lang = 'ja';
+  ja.dir = 'ltr';
   lines.append(ja);
   if (peek) {
     const other = h('div', 'pv-sub pv-other', PEEKS[peek] ?? '');
     other.lang = peek;
+    other.dir = 'auto';
     lines.append(other);
     lines.classList.add('peeking');
   }
@@ -471,7 +463,7 @@ function ankiCard(state: PreviewState): Preview {
   const faces = h('div', 'pv-card-sides');
   for (const side of sides(look, { Tags: tagged, Deck: deck, Type: noteType }, { dark: isDark(), animated: own ? settings.imageAnimated : state.appAnimated })) {
     const face = h('div', 'pv-card-face');
-    face.append(h('div', 'pv-card-label', side.name), sideFrame(side));
+    face.append(h('div', 'pv-card-label', tr(side.name === 'Front' ? 'Card front' : 'Card back')), sideFrame(side));
     faces.append(face);
   }
   const tags = h('div', 'pv-tags');

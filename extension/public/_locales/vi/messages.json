@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Tra từ trong phụ đề tiếng Nhật trên Netflix, YouTube và trang khác rồi lưu vào Anki. Dùng riêng hoặc cùng ứng dụng Mizune."
+  },
+  "title": {
+    "message": "Mizune: bấm để bật trong thẻ này"
+  },
+  "toggle": {
+    "message": "Bật hoặc tắt Mizune trong thẻ này"
+  }
+}

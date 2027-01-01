@@ -1,7 +1,8 @@
 // What the options page and the welcome page both set up: the theme, the languages to peek in,
 // and, without the app, the extension's own engine's dictionaries and its way to Anki.
-import { language, tr } from './language';
+import { Choice, interfaceLanguage, language, languageNames, languages, localise, tr } from './language';
 import type { CardLook } from './anki-card';
+import { nativeLanguageNames } from './locales';
 import { h } from './dom';
 import { askEngine } from './engine-client';
 import { PlayerSettings } from './player-settings';
@@ -10,12 +11,29 @@ import { family, FAMILIES, supports, ThemeMode } from './themes';
 
 export { LANGUAGES } from './shared';
 
-/** Each language's name in itself, where that's different (SubtitleFiles.LANGUAGES). */
-export const NATIVE: Record<string, string> = {
-  ar: 'العربية', zh: '中文', nl: 'Nederlands', en: 'English', fr: 'Français', de: 'Deutsch', hi: 'हिन्दी', id: 'Indonesia', it: 'Italiano',
-  ja: '日本語', ko: '한국어', pl: 'Polski', pt: 'Português', ru: 'Русский', es: 'Español', th: 'ไทย', tr: 'Türkçe',
-  uk: 'Українська', vi: 'Tiếng Việt',
-};
+export const NATIVE: Record<string, string> = { ...nativeLanguageNames, ja: '日本語' };
+
+export function languagePicker(save: (code: Choice) => Promise<void>): HTMLSelectElement {
+  const select = h('select', 'interface-language');
+  select.setAttribute('aria-label', tr('Interface language'));
+  languageNames().forEach((name, i) => {
+    const option = h('option', undefined, name);
+    const code = languages[i];
+    localise(option, code === 'auto' ? language() : code);
+    select.append(option);
+  });
+  select.selectedIndex = languages.indexOf(interfaceLanguage());
+  select.onchange = async () => {
+    select.disabled = true;
+    try {
+      await save(languages[select.selectedIndex]);
+    } finally {
+      select.disabled = false;
+    }
+  };
+  return select;
+}
+
 
 // ---- the theme -----------------------------------------------------------------------------------
 
@@ -82,6 +100,11 @@ export function editions(catalog: CatalogEntry[], preferred: string): CatalogEnt
   return [...catalog].sort((a, b) => rank(a) - rank(b));
 }
 
+export function installName(catalog: CatalogEntry[], name: string) {
+  const entry = catalog.find(item => item.name === name);
+  return entry ? dictionaryName(entry) : name;
+}
+
 export function dictionaryName(entry: CatalogEntry) {
   return entry.language ? 'JMdict · ' + tr(entry.name.split(' · ')[1]) : tr(entry.name);
 }
@@ -123,7 +146,7 @@ export const ANKI_CONNECTING: AnkiState = { connected: false, status: 'Connectin
 /** Whether AnkiConnect answers, and if so, the collection's decks and note types. */
 /** [translation] is the sample card's, in the peek language. */
 export async function connectAnki(settings: Settings, translation = ''): Promise<AnkiState> {
-  const reply = await engine(settings, { type: 'anki', noteType: settings.noteType, translation });
+  const reply = await engine(settings, { type: 'anki', noteType: settings.noteType, translation, translationHint: tr('Show translation') });
   if (reply?.type === 'anki') {
     const { decks, noteTypes, fields, format, suggested, preset, sources, look } = reply;
     return { connected: true, status: tr('Connected'), decks, noteTypes, fields, format, suggested, preset, sources, look };

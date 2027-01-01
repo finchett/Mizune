@@ -125,14 +125,23 @@ On-device Android tests are in `app/src/androidTest` and are run by hand, as des
 ## Interface translations
 
 Desktop and Android share `shared-ui/src/app/mizune/ui/Language.kt`. Call `tr` with a complete
-English message and put its Spanish translation in
-`core/src/jvmMain/resources/app/mizune/i18n/es.json`. Leave names and content from the user,
+English message and add a translation to each language file under
+`core/src/jvmMain/resources/app/mizune/i18n/`. Leave names and content from the user,
 the server or a dictionary out of the key. Use numbered placeholders such as `{0}` for values
 that can move within the sentence. Missing translations fall back to the English message.
-`InterfaceLanguageTest` checks the placeholders and language selection.
+`InterfaceLanguageTest` checks the catalogues and language selection. Set
+`MIZUNE_TEST_LOCALE_SHOTS` to a temporary directory to capture the welcome and subtitle
+screens at a small window size in each language.
 
-The browser extension has its own catalogue in `extension/src/es.json`. Its store and browser
-messages live in `extension/public/_locales`. Changes to the interface language should leave
+Set `MIZUNE_TEST_JMDICT` to a directory containing the nine JMdict zip files from
+`DictionaryCatalog.JMDICT` to run `DuplicateCardTest` against each edition. The test imports
+each file into a temporary database and checks the definition and sentence translation
+sent to a local stand-in for AnkiConnect.
+
+The browser extension has separate catalogues in `extension/src/`, named by language code.
+Its store and browser messages live in `extension/public/_locales`. Run
+`node --test test/localisation.mjs` from `extension/` to check them.
+Changes to the interface language should leave
 saved subtitle choices, dictionary order and Anki field names alone.
 
 ## Debugging

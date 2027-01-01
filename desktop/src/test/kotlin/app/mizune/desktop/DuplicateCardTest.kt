@@ -14,6 +14,8 @@ import app.mizune.anki.CardMedia
 import app.mizune.anki.MinedWord
 import app.mizune.anki.Picture
 import app.mizune.dictionary.Definition
+import app.mizune.dictionary.DictionaryCatalog
+import app.mizune.dictionary.PlainWords
 import app.mizune.dictionary.TermEntry
 import app.mizune.ui.AppTheme
 import app.mizune.ui.InterfaceLanguage
@@ -95,18 +97,30 @@ class DuplicateCardTest {
         translation = null, videoName = "Show 01", start = 1.0, end = 3.0,
     )
 
-    /** Optional test with an unmodified JMdict Spanish zip from the catalogue. */
+    /** Use the published zips without changing any dictionaries in the user's installation. */
     @Test
-    fun spanishPreviewAndCardUseTheInstalledDictionaryAndSeparatePeekTrack() {
-        val zip = System.getenv("MIZUNE_TEST_SPANISH_DICTIONARY")?.let(::File)
-        assumeTrue("set MIZUNE_TEST_SPANISH_DICTIONARY", zip?.isFile == true)
+    fun previewAndCardUseTheInstalledDictionaryAndSeparatePeekTrack() {
+        val directory = System.getenv("MIZUNE_TEST_JMDICT")?.let(::File)
+        val spanish = System.getenv("MIZUNE_TEST_SPANISH_DICTIONARY")?.let(::File)
+        assumeTrue("set MIZUNE_TEST_JMDICT or MIZUNE_TEST_SPANISH_DICTIONARY", directory != null || spanish != null)
+        for (edition in DictionaryCatalog.JMDICT) {
+            val zip = if (directory != null) File(directory, edition.url.substringAfterLast('/'))
+                else if (edition.language == "es") requireNotNull(spanish) else continue
+            check(zip.isFile) { "Missing ${zip.name}" }
+            checkCard(edition, zip)
+        }
+    }
+
+    private fun checkCard(edition: DictionaryCatalog.Entry, zip: File) {
+        val code = requireNotNull(edition.language)
+        val peek = if (code == "fr") "es" else "fr"
         val anki = FakeAnkiConnect()
         val dir = Files.createTempDirectory("mizune-card").toFile()
         val key = "app/${dir.name}"
         val old = InterfaceLanguage.current
         val settings = Settings(key).apply {
-            updateUiLanguage("es")
-            updatePeekLanguage("fr")
+            updateUiLanguage(code)
+            updatePeekLanguage(peek)
             updateAnkiUrl(anki.url)
             updateAnkiDeck("Mining")
             updateAnkiNoteType(CardFormats.JapaneseSentencesPlus.noteType)
@@ -114,18 +128,24 @@ class DuplicateCardTest {
         }
         val app = DesktopApp(dir, File(dir, "cache"), settings)
         try {
-            app.importDictionary(zip!!) {}
-            val sample = sampleWord(app, PEEKS.getValue("fr"))
-            assertTrue(sample.shortDefinition().contains("clima"))
-            settings.updateUiLanguage("en")
-            val after = sampleWord(app, PEEKS.getValue("fr"))
+            app.importDictionary(zip) {}
+            val sample = sampleWord(app, PEEKS.getValue(peek))
+            assertEquals(edition, DictionaryCatalog.jmdict(sample.entry.definitions.first().dictionaryTitle))
+            assertTrue(code, sample.shortDefinition().isNotBlank())
+            if (code == "es") assertTrue(sample.shortDefinition().contains("clima"))
+            val result = requireNotNull(app.lookup.lookup(sample.sentence, sample.wordStart))
+            val simple = requireNotNull(PlainWords.plainEntry(result, sample.translation))
+            assertTrue(code, simple.meaning.isNotBlank())
+            assertEquals(edition, DictionaryCatalog.jmdict(simple.entry.definitions.first().dictionaryTitle))
+            settings.updateUiLanguage("ar")
+            val after = sampleWord(app, PEEKS.getValue(peek))
             assertEquals(sample.shortDefinition(), after.shortDefinition())
             app.anki.add(after.copy(audioFile = null, imageFile = null), NoMedia)
             val limit = System.nanoTime() + 5_000_000_000L
             while (anki.count() == 0 && System.nanoTime() < limit) Thread.sleep(10)
             assertEquals(1, anki.count())
             assertEquals(sample.shortDefinition(), anki.savedFields!!.getString("VocabDef"))
-            assertEquals(PEEKS.getValue("fr"), anki.savedFields!!.getString("SentEng"))
+            assertEquals(PEEKS.getValue(peek), anki.savedFields!!.getString("SentEng"))
         } finally {
             InterfaceLanguage.current = old
             app.close()

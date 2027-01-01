@@ -26,12 +26,16 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -85,7 +89,6 @@ import app.mizune.subs.SubtitleFiles
 import app.mizune.ui.AppTheme
 import app.mizune.update.Updates
 import java.io.File
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
@@ -100,7 +103,7 @@ import kotlinx.coroutines.withContext
  * Settings, so every step can be skipped.
  */
 @Composable
-fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = OnboardingStep.Welcome) {
+fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = OnboardingStep.Welcome) = InterfaceLayout {
     var step by remember { mutableStateOf(start) }
     val scheme = MaterialTheme.colorScheme
     fun go(to: OnboardingStep) { step = to }
@@ -126,14 +129,15 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                 label = "onboarding",
             ) { shown ->
                 val scroll = rememberScrollState()
-                Box(Modifier.fillMaxSize()) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val compact = maxHeight < 520.dp
                     Box(Modifier.fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.Center) {
                         Column(
                             Modifier.widthIn(max = 580.dp).padding(horizontal = 32.dp, vertical = 24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             when (shown) {
-                                OnboardingStep.Welcome -> WelcomeStep(app.settings, onStart = { go(OnboardingStep.Look) })
+                                OnboardingStep.Welcome -> WelcomeStep(app.settings, compact, onStart = { go(OnboardingStep.Look) })
                                 OnboardingStep.Look -> LookStep(app)
                                 OnboardingStep.Peek -> PeekStep(app)
                                 OnboardingStep.Videos -> VideosStep(app)
@@ -176,18 +180,19 @@ enum class OnboardingStep { Welcome, Look, Peek, Videos, Dictionaries, Anki, Wor
 // ---- the steps ----
 
 @Composable
-private fun ColumnScope.WelcomeStep(settings: Settings, onStart: () -> Unit) {
-    Mascot(170.dp)
-    Spacer(Modifier.height(18.dp))
+private fun ColumnScope.WelcomeStep(settings: Settings, compact: Boolean, onStart: () -> Unit) {
+    // Keep the language selector visible before anyone has to scroll through an unfamiliar language.
+    Mascot(if (compact) 80.dp else 170.dp)
+    Spacer(Modifier.height(if (compact) 8.dp else 18.dp))
     Eyebrow("ようこそ")
     Headline(tr("Welcome to Mizune"))
     Spacer(Modifier.height(12.dp))
     Body(
         tr("Watch the shows you love in Japanese, look up any word with a click, and keep the ones you want as flashcards. A minute of setting up and you're watching."),
     )
-    Spacer(Modifier.height(30.dp))
+    Spacer(Modifier.height(if (compact) 16.dp else 30.dp))
     BigButton(tr("Let's get started"), onStart)
-    Spacer(Modifier.height(18.dp))
+    Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
     InterfaceLanguageSelect(settings)
 }
 
@@ -205,11 +210,8 @@ private fun ColumnScope.LookStep(app: DesktopApp) {
 private fun ColumnScope.PeekStep(app: DesktopApp) {
     val settings = app.settings
     LaunchedEffect(Unit) {
-        // a first guess: the computer's own language, when it's one on offer
         if (!settings.peekLanguageChosen) {
-            (settings.uiLanguage ?: SubtitleFiles.codeForTag(Locale.getDefault(Locale.Category.DISPLAY).toLanguageTag()))
-                ?.takeIf { SubtitleFiles.language(it) != null && it != settings.targetLanguage }
-                ?.let(settings::updatePeekLanguage)
+            settings.displayLanguage.takeUnless { it == settings.targetLanguage }?.let(settings::updatePeekLanguage)
         }
     }
     Eyebrow(tr("Step 2 of 7"))
@@ -221,10 +223,10 @@ private fun ColumnScope.PeekStep(app: DesktopApp) {
     Spacer(Modifier.height(24.dp))
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SubtitleFiles.LANGUAGES.filter { it.code != settings.targetLanguage }.chunked(4).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { language ->
                     val label = languageLabel(language.code)
-                    LanguageTile(label, language.native.takeIf { it != label }, settings.peekLanguage == language.code, Modifier.weight(1f)) {
+                    LanguageTile(label, language.native.takeIf { it != label }, settings.peekLanguage == language.code, Modifier.weight(1f).fillMaxHeight()) {
                         settings.updatePeekLanguage(language.code)
                     }
                 }
@@ -358,7 +360,7 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
         val names = withContext(Dispatchers.IO) {
             runCatching {
                 val anki = AnkiConnect(settings.ankiUrl)
-                if (MizuneNoteType.ensure(anki, noteType, settings.ankiDeck)) made = true
+                if (MizuneNoteType.ensure(anki, noteType, settings.ankiDeck, tr("Show translation"))) made = true
                 anki.fieldNames(noteType)
             }.getOrNull()
         } ?: return@LaunchedEffect
@@ -538,23 +540,17 @@ private fun ColumnScope.BrowserStep(onOpened: () -> Unit) {
     )
     Spacer(Modifier.height(24.dp))
     val scheme = MaterialTheme.colorScheme
-    val firefoxInReview = rememberFirefoxInReview()
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant)) {
         listOf(
             Triple("Chrome", tr("And Edge, Brave and other browsers built on Chromium."), BrowserHost.CHROME_STORE),
-            // until Firefox Add-ons lists it, nothing to get there
-            Triple("Firefox", if (firefoxInReview) tr("Waiting for Mozilla's review.") else tr("Firefox 128 or newer."), BrowserHost.FIREFOX_STORE.takeUnless { firefoxInReview }),
+            Triple("Firefox", tr("Firefox 128 or newer."), BrowserHost.FIREFOX_STORE),
         ).forEachIndexed { i, (name, detail, store) ->
             if (i > 0) Divider()
-            val open = store?.let {
-                {
-                    openInBrowser(it)
-                    onOpened()
-                }
-            }
-            DictionaryRow(name = name, detail = detail, badge = null, onClick = open) {
-                if (open != null) Text(tr("Get it ↗"), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-                else Text(tr("In review"), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+            DictionaryRow(name = name, detail = detail, badge = null, onClick = {
+                openInBrowser(store)
+                onOpened()
+            }) {
+                Text(tr("Get it ↗"), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
             }
         }
     }
@@ -788,7 +784,7 @@ private fun LanguageTile(title: String, detail: String?, selected: Boolean, modi
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
     Column(
-        modifier.height(54.dp)
+        modifier.heightIn(min = 54.dp)
             .clip(shape)
             .background(
                 when {
@@ -801,7 +797,7 @@ private fun LanguageTile(title: String, detail: String?, selected: Boolean, modi
             .hoverable(interaction)
             .clickable(interaction, indication = null, onClick = onClick)
             .pointerHoverIcon(PointerIcon.Hand)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -810,7 +806,7 @@ private fun LanguageTile(title: String, detail: String?, selected: Boolean, modi
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = if (selected) scheme.primary else scheme.onSurface,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         if (detail != null) {
@@ -818,7 +814,7 @@ private fun LanguageTile(title: String, detail: String?, selected: Boolean, modi
                 detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

@@ -18,10 +18,12 @@
 
   .stage { flex: 1; width: 100%; overflow-y: auto; display: flex; }
   .step { margin: auto; width: 100%; max-width: 580px; padding: 24px 32px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .step { --entry-shift: 72px; }
+  [dir="rtl"] .step { --entry-shift: -72px; }
   .step.in-next { animation: in-next 340ms var(--ease) both; }
   .step.in-back { animation: in-back 340ms var(--ease) both; }
-  @keyframes in-next { from { opacity: 0; transform: translateX(72px); } }
-  @keyframes in-back { from { opacity: 0; transform: translateX(-72px); } }
+  @keyframes in-next { from { opacity: 0; transform: translateX(var(--entry-shift)); } }
+  @keyframes in-back { from { opacity: 0; transform: translateX(calc(-1 * var(--entry-shift))); } }
   @media (prefers-reduced-motion: reduce) { .step.in-next, .step.in-back { animation: none; } }
 
   .eyebrow { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 1.4px; text-transform: uppercase; color: var(--primary); margin-bottom: 6px; }
@@ -45,7 +47,7 @@
   .big:active { transform: scale(0.98); }
 
   /* a card of rows, as the app's surfaceVariant boxes */
-  .box { width: 100%; text-align: left; border-radius: 14px; background: var(--card); overflow: hidden; }
+  .box { width: 100%; text-align: start; border-radius: 14px; background: var(--card); overflow: hidden; }
   .deck-list { max-height: 160px; overflow: auto; padding: 0 18px 12px; }
   .deck-list label { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 14px; overflow-wrap: anywhere; cursor: pointer; }
   .deck-list input { accent-color: var(--primary); }
@@ -93,22 +95,23 @@
   .meter i b { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--primary); transition: width 300ms linear; }
   .bar i { display: block; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--primary) 15%, transparent); overflow: hidden; }
   .bar i b { display: block; height: 100%; width: 0; background: var(--primary); transition: width 200ms linear; }
-  .box select { width: 220px; font: inherit; font-size: 12px; line-height: 17px; color: var(--onSurface); padding: 5px 8px; border-radius: 8px; background: var(--control); border: 1px solid var(--controlLine); }
+  .box select { width: 220px; max-width: 45%; font: inherit; font-size: 12px; line-height: 17px; color: var(--onSurface); padding: 5px 8px; border-radius: 8px; background: var(--control); border: 1px solid var(--controlLine); }
 
   /* the languages to peek in, as tiles */
-  .langs { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  .lang { height: 54px; padding: 0 10px; border-radius: 12px; background: var(--card); border: 1.5px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; }
+  .langs { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .lang { min-height: 54px; padding: 6px 8px; border-radius: 12px; background: var(--card); border: 1.5px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; }
   .lang:hover { background: color-mix(in srgb, var(--onSurface) 4%, var(--card)); }
   .lang.on { background: color-mix(in srgb, var(--primary) 12%, transparent); border-color: var(--primary); }
-  .lang b { font-size: 14px; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .lang b { font-size: 14px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; max-width: 100%; }
   .lang.on b { color: var(--primary); }
-  .lang span { font-size: 12px; line-height: 17px; color: var(--onSurfaceVariant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .lang span { font-size: 12px; line-height: 17px; color: var(--onSurfaceVariant); overflow-wrap: anywhere; max-width: 100%; }
+  @media (max-width: 460px) { .langs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .lang.wide { grid-column: 1 / -1; margin-top: 4px; }
   .theme { width: 100%; border-radius: 14px; background: var(--card); }
 
   /* the toolbar, with the extensions' button and Mizune pinned beside it */
   .toolbar { display: flex; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 10px; background: color-mix(in srgb, var(--onSurface) 6%, transparent); flex: none; }
-  .toolbar .address { width: 54px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--onSurface) 12%, transparent); margin-right: 6px; }
+  .toolbar .address { width: 54px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--onSurface) 12%, transparent); margin-inline-end: 6px; }
   .toolbar .button { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: var(--onSurfaceVariant); }
   .toolbar .button.mizune img { width: 16px; height: 16px; }
   .toolbar .button.mizune { background: color-mix(in srgb, var(--primary) 18%, transparent); box-shadow: 0 0 0 1.5px var(--primary); }

@@ -70,7 +70,7 @@ fun AnkiSettings(app: App) {
             runCatching {
                 val anki = AnkiDroid(context)
                 // Mizune's own note type and deck, when they're the ones chosen and AnkiDroid hasn't got them
-                runCatching { MizuneNoteType.ensure(anki, noteType, deck) }
+                runCatching { MizuneNoteType.ensure(anki, noteType, deck, tr("Show translation")) }
                 AnkiCollection(anki.noteTypes(), anki.decks())
             }
         }
@@ -79,7 +79,7 @@ fun AnkiSettings(app: App) {
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
     val connected = collection?.getOrNull()
     if (connected == null) {
-        val problem = AnkiDroid.unavailable(context)
+        val problem = AnkiDroid.unavailable(context)?.let { tr(it) }
         SettingRow(
             "AnkiDroid",
             // installed and allowed, AnkiDroid answers other apps only with its API on, and only once it has a collection

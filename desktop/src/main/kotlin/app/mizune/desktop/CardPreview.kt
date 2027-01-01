@@ -72,6 +72,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 
 // The Anki pane's preview: a card as it'll be made, its two sides made from the note type's own
 // templates and CSS (CardTemplates.kt), filled with 天気 in 今日はいい天気ですね as the dictionaries
@@ -126,7 +127,7 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
         value = withContext(Dispatchers.IO) {
             val word = sampleWord(app, translation)
             if (noteType == MizuneNoteType.NAME && format != null) {
-                CardLook(MizuneNoteType.templates, MizuneNoteType.css, word.fields(format))
+                CardLook(MizuneNoteType.templates, MizuneNoteType.css(tr("Show translation")), word.fields(format))
             } else plainLook(word.field(CardSource.ShortDefinition))
         }
     }
@@ -224,7 +225,7 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
                     sides.forEach { (name, page) ->
                         Column(Modifier.align(Alignment.CenterHorizontally)) {
                             Text(
-                                name.uppercase(), fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium,
+                                tr(if (name == "Front") "Card front" else "Card back").uppercase(), fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium,
                                 color = scheme.onSurfaceVariant, modifier = Modifier.padding(start = 2.dp, bottom = 5.dp),
                             )
                             val shape = RoundedCornerShape(10.dp)
@@ -309,17 +310,17 @@ internal fun sampleWord(app: DesktopApp, translation: String?): MinedWord {
 private const val SAMPLE_START = 5
 
 /** 天気, for a card when no dictionary has it. */
-private fun sampleEntry() = TermEntry(
-    "天気", "てんき", 2, emptyList(),
-    if (InterfaceLanguage.current == "es") listOf(
-        Definition("Ejemplo", """["tiempo","clima"]""", "n", ""),
-        Definition("Ejemplo", """["buen tiempo","tiempo soleado"]""", "n", ""),
-    ) else listOf(
-        Definition("Sample", "[\"weather\",\"the elements\"]", "n", ""),
-        Definition("Sample", "[\"fair weather\",\"fine weather\"]", "n", ""),
-    ),
-    emptyList(), listOf(1),
-)
+private fun sampleEntry(): TermEntry {
+    val sample = tr("Sample")
+    return TermEntry(
+        "天気", "てんき", 2, emptyList(),
+        listOf(
+            Definition(sample, JSONArray(listOf(tr("weather"), tr("the elements"))).toString(), "n", ""),
+            Definition(sample, JSONArray(listOf(tr("fair weather"), tr("fine weather"))).toString(), "n", ""),
+        ),
+        emptyList(), listOf(1),
+    )
+}
 
 /**
  * [content] laid out at least a phone wide ([CARD_LAYOUT_WIDTH]) and, with less room than that,

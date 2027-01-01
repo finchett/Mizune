@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Keress szavakat japán feliratokban a Netflixen, YouTube-on és más oldalakon, majd mentsd őket Ankiba. Mizune-nal vagy önállóan."
+  },
+  "title": {
+    "message": "Mizune: kattints a bekapcsoláshoz ezen a lapon"
+  },
+  "toggle": {
+    "message": "A Mizune be- vagy kikapcsolása ezen a lapon"
+  }
+}

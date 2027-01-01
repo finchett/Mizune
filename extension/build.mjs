@@ -7,7 +7,7 @@
 // The two differ only in their manifests: manifest.json holds what they share, and its
 // "chrome" and "firefox" parts are merged into each one's own.
 import * as esbuild from 'esbuild';
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -114,6 +114,8 @@ async function build(target) {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   cpSync(join(here, 'public'), out, { recursive: true });
+  // Localisation stays in the package once instead of being embedded in every script.
+  const localisations = readdirSync(join(here, 'src')).filter(file => /^[a-z]{2}\.json$/.test(file)).sort();
   if (target === 'firefox') rmSync(join(out, 'offscreen.html'));
   writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest(target), null, 2));
   cpSync(join(here, 'node_modules/kuromoji/dict'), join(out, 'ipadic'), { recursive: true });
@@ -141,6 +143,11 @@ async function build(target) {
       entryPoints: Object.fromEntries(Object.entries(entries).filter(([name]) => target === 'chrome' || name !== 'offscreen')
         .map(([name, file]) => [name, join(here, file)])),
       format: 'iife',
+    },
+    {
+      outdir: join(out, 'localisation'),
+      entryPoints: localisations.map(file => join(here, 'src', file)),
+      loader: { '.json': 'copy' },
     },
     // the engine's worker is a module, for SQLite's import.meta.url
     { ...common, entryPoints: { engine: join(here, 'src/engine.ts'), 'anki-worker': join(here, 'src/anki-worker.ts') }, format: 'esm' },

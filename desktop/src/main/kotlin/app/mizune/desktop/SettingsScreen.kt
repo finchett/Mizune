@@ -1,6 +1,5 @@
 package app.mizune.desktop
 
-import java.util.Locale
 import app.mizune.ui.languageLabel
 import app.mizune.ui.label
 import app.mizune.ui.tr
@@ -34,6 +33,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -78,6 +78,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -166,13 +167,15 @@ fun SettingsChrome(
         // the settings keep to their own width, and the preview takes the rest
         val previewWidth = maxOf(PreviewMinWidth, maxWidth - SidebarWidth - PaneWithPreview)
         Chrome(
-            header = { SettingsHeader(pane) },
+            header = { InterfaceLayout { SettingsHeader(pane) } },
             body = {
-                SettingsBody(app, pane, onRestartToUpdate, facts, previewBeside = beside, onAnki = { onPane(SettingsPane.Anki) })
+                InterfaceLayout {
+                    SettingsBody(app, pane, onRestartToUpdate, facts, previewBeside = beside, onAnki = { onPane(SettingsPane.Anki) })
+                }
             },
-            leading = { SettingsSidebar(app, pane, onPane = onPane, onBack = onBack) },
+            leading = { InterfaceLayout { SettingsSidebar(app, pane, onPane = onPane, onBack = onBack) } },
             trailing = if (beside) {
-                { SettingsPreview(app, pane, facts, Modifier.width(previewWidth), closing) }
+                { InterfaceLayout { SettingsPreview(app, pane, facts, Modifier.width(previewWidth), closing) } }
             } else null,
         )
     }
@@ -241,18 +244,18 @@ fun SettingsSidebar(
     val update by app.updater.state.collectAsState()
     Row(Modifier.width(SidebarWidth).fillMaxHeight()) {
         Column(Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant)) {
-            Box(Modifier.fillMaxWidth().height(HeaderHeight).movesWindow().padding(end = 10.dp)) {
+            Box(Modifier.fillMaxWidth().height(HeaderHeight).movesWindow().absolutePadding(right = 10.dp)) {
                 // clear of the traffic lights on macOS
                 Text(
                     tr("Settings"),
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = HeaderStart),
+                    modifier = Modifier.align(AbsoluteAlignment.CenterLeft).absolutePadding(left = HeaderStart),
                 )
                 TextAction(
                     "‹",
                     onClick = onBack,
                     style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    modifier = Modifier.align(AbsoluteAlignment.CenterRight),
                 )
             }
             Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -430,7 +433,7 @@ private fun GeneralPane(app: DesktopApp) {
                 InterfaceLanguageSelect(settings)
             }
             RowDivider()
-            SettingRow(tr("Studying")) {
+            SettingRow(tr("Study language")) {
                 LanguageSelect(settings.targetLanguage, allowNone = false) {
                     it?.let(settings::updateTargetLanguage)
                 }
@@ -651,10 +654,8 @@ private fun BrowserExtensionRow(settings: Settings) {
 /** Said wherever a peek language is picked: the subtitles are the user's own, and which can't be read. */
 fun peekLanguageNote(code: String): String {
     val name = languageLabel(code)
-    return tr(
-        "To peek in {0}, use a subtitle track in the video or add a subtitle file. Mizune doesn’t translate subtitles.",
-        name,
-    )
+    val files = tr("To peek in {0}, use a subtitle track in the video or add a subtitle file. Mizune doesn’t translate subtitles.", name)
+    return if (!OcrModel.supports(code)) files + " " + tr("Picture subtitles in {0} cannot be read.", name) else files
 }
 
 /** What the usage counts are, wherever they can be turned off. */
@@ -1187,7 +1188,7 @@ private fun AnkiPane(app: DesktopApp) {
                 val anki = AnkiConnect(activeUrl)
                 anki.version()
                 // Mizune's own note type and deck, when they're the ones chosen and Anki hasn't got them
-                runCatching { MizuneNoteType.ensure(anki, settings.ankiNoteType, settings.ankiDeck) }
+                runCatching { MizuneNoteType.ensure(anki, settings.ankiNoteType, settings.ankiDeck, tr("Show translation")) }
                 AnkiCollection(anki.noteTypes(), anki.decks())
             }
         }
@@ -1691,7 +1692,7 @@ private fun SettingRow(
             if (detail != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                     val muted = detailColor
-                    val before = detailKey?.let { detail.substringBefore(" $it ") }
+                    val before = detailKey?.takeIf { " $it " in detail }?.let { detail.substringBefore(" $it ") }
                     if (before != null) {
                         Text("$before ", style = MaterialTheme.typography.bodySmall, color = muted)
                         Keycap(detailKey.uppercase())
@@ -1767,9 +1768,9 @@ internal fun InterfaceLanguageSelect(settings: Settings) {
     val system = tr("System")
     val labels = codes.map { code ->
         if (code != null) InterfaceLanguage.options.getValue(code)
-        else "$system · ${InterfaceLanguage.options.getValue(InterfaceLanguage.resolve(null, Locale.getDefault(Locale.Category.DISPLAY).language))}"
+        else "$system · ${InterfaceLanguage.options.getValue(settings.deviceLanguage)}"
     }
-    Select(labels[codes.indexOf(settings.uiLanguage)], labels, { settings.updateUiLanguage(codes[it]) }, width = 184.dp)
+    Select(labels[codes.indexOf(settings.uiLanguage)], labels, { settings.updateUiLanguage(codes[it]) }, width = 190.dp, menuHeight = 360.dp)
 }
 
 /** The language pickers. */
@@ -1780,12 +1781,20 @@ private fun LanguageSelect(selected: String?, allowNone: Boolean, onSelect: (Str
         text = selected?.let { languageLabel(it) } ?: tr("Off"),
         options = options.map { code -> code?.let { languageLabel(it) } ?: tr("Off") },
         onSelect = { onSelect(options[it]) },
+        menuHeight = 360.dp,
     )
 }
 
 /** A control that looks like a select, with the menu of [options] under it. */
 @Composable
-internal fun Select(text: String, options: List<String>, onSelect: (Int) -> Unit, width: Dp = 150.dp, muted: Boolean = false) {
+internal fun Select(
+    text: String,
+    options: List<String>,
+    onSelect: (Int) -> Unit,
+    width: Dp = 150.dp,
+    muted: Boolean = false,
+    menuHeight: Dp = Dp.Unspecified,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         val scheme = MaterialTheme.colorScheme
@@ -1809,7 +1818,11 @@ internal fun Select(text: String, options: List<String>, onSelect: (Int) -> Unit
             )
             Text("▾", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = if (menuHeight == Dp.Unspecified) Modifier else Modifier.heightIn(max = menuHeight),
+        ) {
             options.forEachIndexed { index, option ->
                 DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(index); open = false })
             }

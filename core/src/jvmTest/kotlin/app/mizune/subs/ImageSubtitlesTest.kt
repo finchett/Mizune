@@ -8,6 +8,17 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 
 class ImageSubtitlesTest {
+    @Test
+    fun discoversSavedPictureLanguagesAlongsideTheCurrentDefaults() {
+        val defaults = listOf("ja", "fr")
+        fun wanted(primary: String, secondary: String) = ImageSubtitles.languages(defaults) {
+            if (it == "primary") primary else secondary
+        }
+        assertEquals(defaults, wanted("chosen/Study.srt", ""))
+        assertEquals(listOf("ja", "fr", "es"), wanted("picture/jpn/Dialogue", "picture/spa/Dialogue"))
+        assertEquals(listOf("ja", "fr", "zh"), wanted("picture/zh-Hant/Dialogue", "video/English"))
+    }
+
 
     @Test
     fun cleanFixesOcrHabits() {
@@ -56,6 +67,15 @@ class ImageSubtitlesTest {
         assertEquals(listOf(spanish), ImageSubtitles.tracksToRead(emptyList(), images, selected) { it == "es" })
         val text = SubtitleTrack("Translation", "es-419", listOf(Cue(0.0, 1.0, "Hola")))
         assertTrue(ImageSubtitles.tracksToRead(listOf(text), images, selected) { true }.isEmpty())
+    }
+
+    @Test
+    fun cachedLinesDependOnLanguageAndModel() {
+        fun key(tag: String, model: String = "mlkit") =
+            ImageSubtitleTrack("Dialogue", tag, listOf(show(1.0), clear(2.0))).cacheKey("video", model)
+        assertEquals(key("ja"), key("jpn"))
+        assertTrue(key("ja") != key("eng"))
+        assertTrue(key("en", "first") != key("en", "second"))
     }
 
     @Test

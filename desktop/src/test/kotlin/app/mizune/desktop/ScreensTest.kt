@@ -124,7 +124,7 @@ class ScreensTest {
                     pane = entry
                     // About's notes come from GitHub; given a moment, the picture shows them
                     if (entry == SettingsPane.About) {
-                        runCatching { waitUntil(timeoutMillis = 8_000) { onAllNodesWithText("Fetching the notes…").fetchSemanticsNodes().isEmpty() } }
+                        runCatching { waitUntil(timeoutMillis = 8_000) { onAllNodesWithText("Fetching the release notes…").fetchSemanticsNodes().isEmpty() } }
                     }
                     waitForIdle()
                     Thread.sleep(150)

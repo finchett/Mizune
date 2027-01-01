@@ -86,10 +86,10 @@ fun AboutPane(app: DesktopApp, onRestartToUpdate: () -> Unit) {
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
             when (val shown = notes) {
-                null -> Text(tr("Fetching the notes…"), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                null -> Text(tr("Fetching the release notes…"), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 "" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        tr("The notes couldn't be fetched just now."),
+                        tr("Mizune couldn't fetch the release notes."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
                     )

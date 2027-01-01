@@ -180,7 +180,7 @@ fun main(args: Array<String>) {
                         !current.player.runsShaders -> tr("Anime4K needs OpenGL, which isn't available here")
                         else -> {
                             val auto = if (settings.anime4kPreset == Anime4K.Preset.AUTO) tr(" (auto)") else ""
-                            "Anime4K ${mode.label} · ${if (settings.anime4kFast) "Fast" else "Best"}$auto"
+                            "Anime4K ${mode.label} · ${if (settings.anime4kFast) tr("Fast") else tr("Best")}$auto"
                         }
                     },
                 )
@@ -475,18 +475,20 @@ private fun Browse(
                 overlaid = app.settings.largePictures,
                 clear = app.pictureUnderHeader != null,
                 header = {
-                    LibraryHeader(
-                        app, library.folder,
-                        onOpenFolder = { navigate(Screen.Library(it)) },
-                        onOpenSettings = { navigate(Screen.Settings(library)) },
-                        place = library.place,
-                        onOpenPlace = { navigate(Screen.Library(it?.localShow?.let(::File), it)) },
-                        onRestartToUpdate = onRestartToUpdate,
-                        onOpenServerSettings = {
-                            pane = SettingsPane.General
-                            navigate(Screen.Settings(library))
-                        },
-                    )
+                    InterfaceLayout {
+                        LibraryHeader(
+                            app, library.folder,
+                            onOpenFolder = { navigate(Screen.Library(it)) },
+                            onOpenSettings = { navigate(Screen.Settings(library)) },
+                            place = library.place,
+                            onOpenPlace = { navigate(Screen.Library(it?.localShow?.let(::File), it)) },
+                            onRestartToUpdate = onRestartToUpdate,
+                            onOpenServerSettings = {
+                                pane = SettingsPane.General
+                                navigate(Screen.Settings(library))
+                            },
+                        )
+                    }
                 },
                 body = {
                     AnimatedContent(
@@ -495,17 +497,19 @@ private fun Browse(
                         transitionSpec = { folderTransition(app, initialState, targetState) },
                         label = "folder",
                     ) { s ->
-                        LibraryBody(
-                            app, s.folder,
-                            onOpenFolder = { navigate(Screen.Library(it)) },
-                            // back from the player comes out in the video's folder, Continue watching's too
-                            onOpenVideo = {
-                                onOpenVideo(it, if (it is LocalVideo && s.place == null) Screen.Library(it.file.parentFile) else s)
-                            },
-                            place = s.place,
-                            // one of the server's places with a local folder is shown from that folder
-                            onOpenPlace = { navigate(Screen.Library(it?.localShow?.let(::File), it)) },
-                        )
+                        InterfaceLayout {
+                            LibraryBody(
+                                app, s.folder,
+                                onOpenFolder = { navigate(Screen.Library(it)) },
+                                // back from the player comes out in the video's folder, Continue watching's too
+                                onOpenVideo = {
+                                    onOpenVideo(it, if (it is LocalVideo && s.place == null) Screen.Library(it.file.parentFile) else s)
+                                },
+                                place = s.place,
+                                // one of the server's places with a local folder is shown from that folder
+                                onOpenPlace = { navigate(Screen.Library(it?.localShow?.let(::File), it)) },
+                            )
+                        }
                     }
                 },
             )

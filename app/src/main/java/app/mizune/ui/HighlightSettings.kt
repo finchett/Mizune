@@ -57,7 +57,7 @@ internal fun HighlightSettings(app: App, ankiEnabled: Boolean, frequencySetup: @
                         }
                     }
                 }
-                TextButton({ edit = true }, Modifier.size(48.dp).semantics { contentDescription = "$label colour" }, contentPadding = PaddingValues(0.dp)) {
+                TextButton({ edit = true }, Modifier.size(48.dp).semantics { contentDescription = tr("{0} word colour", label) }, contentPadding = PaddingValues(0.dp)) {
                     Box(Modifier.size(22.dp).background(colour, CircleShape))
                 }
             }
@@ -147,7 +147,7 @@ private fun DeckDialog(app: App, decks: Set<String>?, dismiss: () -> Unit, save:
             }
             when {
                 names == null -> Text(tr("Reading decks…"))
-                names.isEmpty() -> Text(AnkiDroid.unavailable(app) ?: tr("Check the AnkiDroid connection in Settings."))
+                names.isEmpty() -> Text(AnkiDroid.unavailable(app)?.let { tr(it) } ?: tr("Check the AnkiDroid connection in Settings."))
                 else -> LazyColumn {
                     items((names + selection).distinct(), key = { it }) { name ->
                         val checked = name in selection

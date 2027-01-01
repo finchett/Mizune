@@ -174,6 +174,7 @@ import app.mizune.triggers.ShoulderTriggers
 import app.mizune.player.PlayerCommands
 import app.mizune.player.PlayerSession
 import app.mizune.subs.Cue
+import app.mizune.subs.ImageSubtitles
 import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.SubtitleTrack
 import app.mizune.subs.translationFor
@@ -519,9 +520,10 @@ fun PlayerScreen(
         // picture subtitles come in a moment later: their timing now, their text as they play
         withContext(Dispatchers.IO) {
             runCatching {
+                val wanted = ImageSubtitles.languages(languages) { app.prefs.trackChoice(video.key, it) }
                 when {
-                    video is PlayerVideo.Local -> app.subtitleLoader.openPictureTracks(video.file, text, languages)
-                    remote != null -> app.serverSubtitles.openPictures(video.key, text, remote.second) { problems += it }
+                    video is PlayerVideo.Local -> app.subtitleLoader.openPictureTracks(video.file, text, wanted)
+                    remote != null -> app.serverSubtitles.openPictures(video.key, text, remote.second, wanted) { problems += it }
                     else -> emptyList()
                 }
             }

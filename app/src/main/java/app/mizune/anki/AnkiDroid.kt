@@ -193,7 +193,7 @@ class AnkiDroid(private val context: Context) : AnkiBackend {
         /** Why AnkiDroid can't be used yet, or null when it can. */
         fun unavailable(context: Context): String? = when {
             !installed(context) -> "AnkiDroid isn't installed"
-            !permitted(context) -> "Mizune needs permission to use AnkiDroid."
+            !permitted(context) -> "Mizune needs permission to use AnkiDroid"
             else -> null
         }
     }

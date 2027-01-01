@@ -19,9 +19,9 @@
   .anki-banner span { font-size: 18px; }
 
   /* no window buttons to make room for, so the title lines up with the panes' names */
-  .sidebar .head { height: 40px; flex: none; display: flex; align-items: center; padding-left: 20px; font-size: 14px; line-height: 20px; font-weight: 500; }
+  .sidebar .head { height: 40px; flex: none; display: flex; align-items: center; padding-inline-start: 20px; font-size: 14px; line-height: 20px; font-weight: 500; }
   .sidebar nav { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 0 10px; }
-  .nav { position: relative; text-align: left; padding: 7px 10px; border-radius: 8px; font-size: 13px; line-height: 19px; transition: color 200ms var(--ease), background-color 150ms var(--ease); }
+  .nav { position: relative; text-align: start; padding: 7px 10px; border-radius: 8px; font-size: 13px; line-height: 19px; transition: color 200ms var(--ease), background-color 150ms var(--ease); }
   .nav:not(.on):hover { background: color-mix(in srgb, var(--onSurface) 5%, transparent); }
   .nav.on { color: var(--primary); font-weight: 500; }
   /* the open pane's highlight, gliding from one to the next */
@@ -30,7 +30,7 @@
   .sidebar .grow { flex: 1; }
   .sidebar .foot { border-top: 1px solid var(--hairline); padding: 6px; }
   /* Mizune's name and version open About, lit like a pane while it's open, as in the app */
-  .sidebar .about { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; text-align: left; transition: background-color 200ms var(--ease); }
+  .sidebar .about { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; text-align: start; transition: background-color 200ms var(--ease); }
   .sidebar .about:hover { background: color-mix(in srgb, var(--onSurface) 5%, transparent); }
   .sidebar .about.on { background: color-mix(in srgb, var(--primary) 13%, transparent); }
   .sidebar .about.on .name { color: var(--primary); }
@@ -42,16 +42,16 @@
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .main > header .pane-title { animation: title-in 260ms var(--ease) both; }
   @keyframes title-in { from { opacity: 0; transform: translateX(-6px); } }
-  .main > header { height: 40px; flex: none; display: flex; align-items: center; padding-left: 32px; font-size: 15px; line-height: 20px; font-weight: 500; border-bottom: 1px solid var(--hairline); }
+  .main > header { height: 40px; flex: none; display: flex; align-items: center; padding-inline-start: 32px; font-size: 15px; line-height: 20px; font-weight: 500; border-bottom: 1px solid var(--hairline); }
   .scroll { flex: 1; overflow-y: auto; }
   /* the pane, and beside it, while there's room, how its settings look */
   .columns { display: flex; align-items: flex-start; gap: 40px; padding: 24px 32px 40px; }
   .content { flex: 1 1 560px; max-width: 620px; min-width: 0; display: flex; flex-direction: column; gap: 26px; }
   /* while there's room, a pane of its own at the right showing how the open pane's settings look:
      the sidebar's colour, so the settings sit between the two */
-  .preview-pane { flex: 1 1 400px; min-width: 340px; display: flex; flex-direction: column; background: var(--surfaceVariant); border-left: 1px solid var(--hairline); }
+  .preview-pane { flex: 1 1 400px; min-width: 340px; display: flex; flex-direction: column; background: var(--surfaceVariant); border-inline-start: 1px solid var(--hairline); }
   .preview-pane:has(#preview:empty) { display: none; }
-  .preview-pane > header { height: 40px; flex: none; display: flex; align-items: center; padding-left: 24px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--onSurfaceVariant); border-bottom: 1px solid var(--hairline); }
+  .preview-pane > header { height: 40px; flex: none; display: flex; align-items: center; padding-inline-start: 24px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--onSurfaceVariant); border-bottom: 1px solid var(--hairline); }
   .preview-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; }
   /* in the middle of the pane, both ways, while it fits */
   .preview-column { margin: auto; width: 100%; max-width: 540px; padding: 32px 28px; display: flex; flex-direction: column; gap: 28px; }
@@ -137,24 +137,25 @@
 
   /* the design's select, and the menu it opens */
   .select-box { position: relative; flex: none; }
-  .select { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px 5px 10px; border-radius: 8px; text-align: left; font-size: 12px; line-height: 17px; background: var(--control); border: 1px solid var(--controlLine); }
+  .interface-language { width: 190px; max-width: 45%; font: inherit; color: var(--onSurface); padding: 5px 8px; border-radius: 8px; background: var(--control); border: 1px solid var(--controlLine); }
+  .select { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px 5px 10px; border-radius: 8px; text-align: start; font-size: 12px; line-height: 17px; background: var(--control); border: 1px solid var(--controlLine); }
   .select .value { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .select.muted .value, .select .arrow { color: var(--onSurfaceVariant); }
   .dropdown {
-    position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; min-width: 100%; max-height: 320px; overflow-y: auto;
+    position: absolute; z-index: 10; top: calc(100% + 4px); inset-inline-start: 0; min-width: 100%; max-height: 320px; overflow-y: auto;
     padding: 8px 0; border-radius: 4px; background: var(--surfaceVariant);
     box-shadow: 0 3px 6px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.15);
     transform-origin: top; animation: open 120ms var(--ease);
   }
   @keyframes open { from { opacity: 0; transform: scaleY(0.8); } }
-  .dropdown button { display: block; width: 100%; text-align: left; padding: 0 12px; height: 36px; white-space: nowrap; font-size: 13px; }
+  .dropdown button { display: block; width: 100%; text-align: start; padding: 6px 12px; min-height: 36px; overflow-wrap: anywhere; font-size: 13px; }
   .dropdown button:hover { background: color-mix(in srgb, var(--onSurface) 8%, transparent); }
   .input { font: inherit; font-size: 12px; line-height: 17px; color: var(--onSurface); padding: 5px 10px; border-radius: 8px; background: var(--control); border: 1px solid var(--controlLine); outline: none; }
-  .row.nested { margin-left: 22px; }
-  .divider:has(+ .nested) { margin-left: 36px; }
+  .row.nested { margin-inline-start: 22px; }
+  .divider:has(+ .nested) { margin-inline-start: 36px; }
   .above-rank { font-size: 12px; }
   .select .mark { display: flex; flex: 1; }
-  .word-picker { left: auto; right: 0; width: max-content; max-width: min(400px, 65vw); }
+  .word-picker { inset-inline-start: auto; inset-inline-end: 0; width: max-content; max-width: min(400px, 65vw); }
   .word-picker.above { top: auto; bottom: calc(100% + 4px); transform-origin: bottom; }
   .word-picker .swatches, .word-picker .custom-colour { display: flex; align-items: center; gap: 8px; padding: 8px 14px; }
   .word-picker .swatches button { width: 24px; height: 24px; border-radius: 50%; padding: 0; }
@@ -185,7 +186,7 @@
   .size .name { width: 80px; }
   .size .a { color: var(--onSurfaceVariant); }
   .size .value { width: 44px; text-align: right; color: var(--onSurfaceVariant); }
-  .slider { flex: 1; -webkit-appearance: none; appearance: none; height: 16px; margin: 0; background: none; --at: 50%; }
+  .slider { direction: ltr; flex: 1; -webkit-appearance: none; appearance: none; height: 16px; margin: 0; background: none; --at: 50%; }
   .slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--primary) var(--at), color-mix(in srgb, var(--onSurfaceVariant) 25%, transparent) var(--at)); }
   .slider::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; margin-top: -5.5px; border-radius: 50%; background: var(--primary); border: none; }
   .slider::-moz-range-track { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--onSurfaceVariant) 25%, transparent); }
@@ -193,7 +194,7 @@
   .slider::-moz-range-thumb { width: 15px; height: 15px; border-radius: 50%; background: var(--primary); border: none; }
   /* the size as it'll look over a video, rather than as a number */
   .preview { margin: 0 14px 14px; height: 96px; border-radius: 7px; background: #16181C; border: 1px solid var(--hairline); display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
-  .preview span { color: #fff; white-space: nowrap; line-height: 1.2; padding-bottom: 14px; }
+  .preview span { color: #fff; overflow-wrap: anywhere; line-height: 1.2; padding-bottom: 14px; }
 </style>
 </head>
 <body>

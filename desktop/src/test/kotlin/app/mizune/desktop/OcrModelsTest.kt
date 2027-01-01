@@ -28,6 +28,9 @@ class OcrModelsTest {
 
     @Test fun languageTagsChooseTheRightModel() {
         assertEquals("spa", OcrModel.forTrack("es-419").name)
+        assertEquals("hun", OcrModel.forTrack("hu-HU").name)
+        assertEquals("slv", OcrModel.forTrack("sl-SI").name)
+        assertEquals("swe", OcrModel.forTrack("sv-FI").name)
         assertEquals("chi_tra", OcrModel.forTrack("zh-Hant-TW").name)
         assertEquals("chi_sim", OcrModel.forTrack("zh-Hans").name)
         assertEquals(SubtitleFiles.LANGUAGES.map { it.code }.toSet(), OcrModel.all.map { it.code }.toSet())

@@ -9,13 +9,7 @@ internal fun suggestedDictionary(peek: String?, display: String): Entry =
         ?: DictionaryCatalog.JMDICT.firstOrNull { it.language == display }
         ?: DictionaryCatalog.ENGLISH
 
-internal fun Entry.languageName() = when (val code = language) {
-    "hu" -> tr("Hungarian")
-    "sl" -> tr("Slovenian")
-    "sv" -> tr("Swedish")
-    null -> name
-    else -> languageLabel(code)
-}
+internal fun Entry.languageName() = language?.let(::languageLabel) ?: name
 
 internal fun Entry.label() = when {
     language != null -> "JMdict · ${languageName()}"
@@ -30,6 +24,7 @@ internal fun Entry.detail(fallback: Boolean) = when {
 }
 
 internal fun Entry.downloadSize(): String {
-    val size = megabytes.toString()
-    return if (InterfaceLanguage.current == "es") size.replace('.', ',') else size
+    return java.text.NumberFormat.getNumberInstance(java.util.Locale.forLanguageTag(InterfaceLanguage.tag(InterfaceLanguage.current)))
+        .apply { isGroupingUsed = false }
+        .format(megabytes)
 }

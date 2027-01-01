@@ -161,7 +161,7 @@ class ServerSubtitles(
             pictures.isEmpty() -> null
             readable.isEmpty() -> "Mizune can only read picture subtitles that are PGS, VobSub or DVB tracks inside the video."
             readable.none { supportsPictures(SubtitleFiles.codeForTag(it.language)!!) } ->
-                "Mizune can only read picture subtitles in English and Japanese."
+                "Picture subtitles can only be read in English and Japanese on Android."
             else -> null
         }
     }
@@ -175,9 +175,10 @@ class ServerSubtitles(
         key: String,
         text: List<SubtitleTrack>,
         playback: Playback,
+        wanted: List<String>,
         problem: (SubtitleProblem) -> Unit,
     ): List<SubtitleTrack> {
-        val needed = languages().filter { code ->
+        val needed = wanted.filter { code ->
             supportsPictures(code) && text.none { SubtitleFiles.isLanguage(it, code) }
         }
         val inside = playback.subtitles.filter {

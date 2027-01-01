@@ -825,7 +825,7 @@ private data class SourceSelection(
     val url get() = pick.url
     val canUndo get() = (timing as? TrackTimings.Timing.Moved)?.result?.unmoved == false
     val detail get() = when (val value = timing) {
-        is TrackTimings.Timing.Moved -> if (value.result.unmoved) tr("Already in time") else tr("Lined up · {0}", value.result.describe())
+        is TrackTimings.Timing.Moved -> if (value.result.unmoved) tr("Already in time") else tr("Lined up · {0}", value.result.describe { tr(it) })
         TrackTimings.Timing.Unsure -> tr("No clear timing match")
         else -> tr("Original timing")
     }

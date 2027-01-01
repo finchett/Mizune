@@ -80,7 +80,8 @@ internal fun WordMarks(marks: List<WordMark>, frequency: FrequencyMark?, deckMat
             if (!shown.targetState) delay(MARK_HINT_DELAY_MS)
             says = if (deckMatch != null && mark == deckHint && deckNames != null) {
                 val names = withContext(Dispatchers.IO) { runCatching { deckNames(deckMatch) }.getOrDefault(emptyList()) }
-                if (names.isEmpty()) tr("{0} · Deck unavailable", deckMatch) else tr("{0} is in ", deckMatch) + names.joinToString(", ")
+                if (names.isEmpty()) tr("{0} · Deck unavailable", deckMatch)
+                else tr("{0} is in {1}", deckMatch, names.joinToString(", "))
             } else mark
             shown.targetState = true
         } else {

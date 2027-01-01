@@ -1,9 +1,9 @@
 // Mizune on a page with a video: finds the Japanese line for the moment, shows it over the
 // video, looks words up in Mizune, and makes Anki cards with the line's audio and a picture.
 // Lines move as in the app (PlayerSession.kt): previous, next, replay, and stopping at a line's end.
-import { loadLanguage, tr } from '../language';
+import { loadLanguage, localise, tr, website } from '../language';
 import { FrameCollector } from '../animated-webp';
-import { ANIMATION, api, blobBase64, Colors, Cue, DEFAULT_THEME, encodeStill, Entry, FoundShow, FoundTrack, Hello, isGecko, listen, LookupResult, meanLuma, mergeShow, PAGE, quietHelp, saveSettings, setQuietHelp, StillFormat, TabStatus, TabVideo, siteOf, showHas, toBase64, ToBackground, ToContent } from '../shared';
+import { ANIMATION, api, blobBase64, Colors, Cue, DEFAULT_THEME, encodeStill, Entry, FoundShow, FoundTrack, Hello, isGecko, listen, LookupResult, meanLuma, mergeShow, PAGE, quietHelp, sameTrack, saveSettings, setQuietHelp, StillFormat, TabStatus, TabVideo, siteOf, showHas, toBase64, ToBackground, ToContent, trackKey } from '../shared';
 import { Controls, ICONS, LineStop } from './controls';
 import { Episodes } from './episodes';
 import { Menu, MenuItem } from './menu';
@@ -17,7 +17,7 @@ import { ease } from './motion';
 import { glossaryText } from './glossary';
 import { Previews } from './previews';
 import { CARD_GAP, clampFraction, DEFAULT_FRACTION, Panel } from './panel';
-import { plainOf, SaveWordState } from './simple-view';
+import { displayMeaning, plainOf, SaveWordState } from './simple-view';
 import { CardLookup } from './transcript';
 import { NoAudio, Recorder, startRecording } from './recorder';
 import { largestVideo, Playback, Site, siteFor, SiteSetting, SiteTracks } from './site';
@@ -49,11 +49,12 @@ interface Track {
   cues: Cue[];
   label: string;
   fromFile: boolean;
-  /** Its language, and whether it's captions (see [trackKey]); none for a file of the user's. */
+  /** A dropped file belongs to the video that was playing when it was chosen. */
+  fileVideoId?: string | null;
+  /** Its menu choice (see [trackKey]); none for a file of the user's. */
   key?: string;
 }
 
-/** What a track menu choice is remembered by, from one video to the next: "ja", or "ja+cc" for captions. */
 /**
  * The site's pictures of each video it's played, for over the seek bar, by its ID: they come as the
  * site's player starts, which can be before Mizune does. The latest few are kept.
@@ -73,7 +74,16 @@ function addPreviews(videoId: string, bif: ArrayBuffer) {
   }
 }
 
-const trackKey = (track: { language: string; captions: boolean }) => track.language + (track.captions ? '+cc' : '');
+const fileKey = (track: FoundTrack) => `${track.videoId}/${trackKey(track)}/${track.name}`;
+const trackLanguage = (key: string) => key.split('+')[0];
+
+/** Older choices used +cc for both captions and translations. Prefer a match, then the
+ * translation if this video has no captions in that language. */
+function chosenTrack<T extends Pick<FoundTrack, 'language' | 'captions' | 'translated'>>(tracks: T[], key?: string) {
+  if (!key) return undefined;
+  return tracks.find(t => trackKey(t) === key)
+    ?? (key.endsWith('+cc') ? tracks.find(t => t.translated && t.language === trackLanguage(key)) : undefined);
+}
 
 /** The app's words for peeking with nothing to show (PlayerScreen.kt). */
 /** While the extension's own engine is busy with a dictionary, and the player waits for it. */
@@ -122,6 +132,10 @@ class Session {
   private notes = new Map<string, number>();
   private frame = 0;
   private trackKey = '';
+  private appliedStudy = '';
+  private trackRequest = 0;
+  /** Only another study choice, leaving the video or stopping cancels a file read. */
+  private fileRequest: { videoId: string | null } | null = null;
   private parsed = new Map<string, Cue[]>();
   private dismissedPrompt = false;
   private shownVideoId: string | null = null;
@@ -272,6 +286,7 @@ class Session {
     this.overlay.mountBeside(this.menu.element);
     if (this.episodes) this.overlay.mountBeside(this.episodes.list);
     this.overlay.mountBeside(this.tutorial.element);
+    this.localise();
     this.onPointerMove = this.onPointerMove.bind(this);
     this.onWheel = this.onWheel.bind(this);
     this.onPointerOut = this.onPointerOut.bind(this);
@@ -346,14 +361,18 @@ class Session {
     this.tick();
 
     // the extension's own engine answers nothing while a dictionary goes in, which can take minutes
+    let setupNotice: string | undefined;
     const waiting = setTimeout(async () => {
       const busy = await background({ type: 'engineBusy' }).catch(() => null);
-      if (busy?.importing && request === this.helloRequest && !this.hello) this.overlay.notice(tr(SETTING_UP), { stay: true, spinner: true });
+      if (busy?.importing && request === this.helloRequest && !this.hello) {
+        setupNotice = tr(SETTING_UP);
+        this.overlay.notice(setupNotice, { stay: true, spinner: true });
+      }
     }, 1500);
     const hello = await host({ type: 'hello' });
     clearTimeout(waiting);
     if (request !== this.helloRequest) return;
-    this.overlay.closeNotice(tr(SETTING_UP));
+    if (setupNotice) this.overlay.closeNotice(setupNotice);
     if (hello?.type !== 'hello') return this.notSetUp(hello?.message);
     if (hello.protocol < PROTOCOL) {
       return this.overlay.prompt(tr('Mizune needs updating'), tr("This extension needs a newer Mizune than {0}. Update it from its settings, or from mizune.app.", hello.version), [
@@ -425,6 +444,19 @@ class Session {
     }
   }
 
+  localise() {
+    this.overlay.localise();
+    localise(this.menu.element);
+    this.episodes?.localise();
+    this.menu.refresh();
+    this.tutorial.localise();
+    this.cardLookup = null;
+    this.panel?.transcript.localise();
+    if (this.panelOut && this.hello?.dictionaries === 0) {
+      this.panel!.showLookup(this.hello.local ? 'noLocalDictionaries' : 'noDictionaries', () => false, false, false);
+    } else if (this.on) this.renderLookup();
+  }
+
   /** The settings changed (in the options or the app): takes them up as they are now. */
   async settingsChanged() {
     // the options' own, for how the video looks
@@ -438,7 +470,7 @@ class Session {
     const peek = this.peekLanguage;
     this.useHello(hello);
     // A translation chosen in the player (including None) takes precedence over the default.
-    if (peek !== this.peekLanguage && this.automatic && !this.choice.translation) await this.loadTracks();
+    if (peek !== this.peekLanguage && this.automatic) await this.loadTracks();
   }
 
   /** What it's doing, for the toolbar's button, in a tab Mizune's [on] in or not. */
@@ -460,6 +492,8 @@ class Session {
     this.on = false;
     this.helloRequest++;
     this.hello = null;
+    ++this.trackRequest;
+    this.fileRequest = null;
     this.warning.stop();
     this.ankiWait?.stop();
     cancelAnimationFrame(this.frame);
@@ -503,6 +537,8 @@ class Session {
     this.primary = null;
     this.secondary = null;
     this.trackKey = '';
+    this.appliedStudy = '';
+    ++this.trackRequest;
     this.lastLookup = null;
     this.panel?.clearLookup();
     this.shownVideoId = null;
@@ -517,7 +553,7 @@ class Session {
       this.overlay.prompt(
         tr('Mizune isn’t set up for this browser'),
         tr('The extension looks words up and adds cards with the Mizune app. Install Mizune, open it once, and turn on Settings › General › Browser extension. Then reload this page.'),
-        [{ label: tr('Close'), run: () => this.turnOff() }, { label: tr('Get Mizune'), main: true, href: 'https://mizune.app' }],
+        [{ label: tr('Close'), run: () => this.turnOff() }, { label: tr('Get Mizune'), main: true, href: website() }],
       );
     } else {
       this.overlay.prompt(tr('Mizune didn’t answer'), message ?? tr('Something went wrong talking to Mizune.'), [{ label: tr('Close'), run: () => this.turnOff() }]);
@@ -534,7 +570,7 @@ class Session {
       tr('Download a dictionary in the extension’s settings, import a Yomitan dictionary or use the Mizune app’s dictionaries.'),
       [
         { label: tr('Not now'), run: () => this.overlay.closePrompt() },
-        { label: tr('Get Mizune'), href: 'https://mizune.app' },
+        { label: tr('Get Mizune'), href: website() },
         { label: tr('Open options'), main: true, run: () => { this.overlay.closePrompt(); background({ type: 'openOptions', pane: 'Dictionaries' }); } },
       ],
     );
@@ -583,58 +619,86 @@ class Session {
     }
   }
 
+  private applyStudy(primary: Track | null, key: string, title: string | null = null) {
+    this.primary = primary;
+    this.appliedStudy = key;
+    this.trackKey = '';
+    this.secondary = null;
+    this.title = title;
+    this.offset = 0;
+    this.lineIndex = -1;
+    this.autoLookedUp = -1;
+    this.pendingWord = null;
+    // A pending lookup and any card on screen belong to the previous subtitles.
+    ++this.lookupSerial;
+    this.closeLookup();
+    this.lastLookup = null;
+    this.panel?.clearLookup();
+  }
+
+  private discardOtherFiles(videoId: string | null) {
+    // A drop can already be for the next episode before the next frame notices the change.
+    if (this.fileRequest && this.fileRequest.videoId !== videoId) this.fileRequest = null;
+    if (this.primary?.fromFile && this.primary.fileVideoId !== videoId) this.applyStudy(null, '');
+  }
+
   /**
    * Picks the subtitles to study and the translation from the files the page found for this
    * video: what the track menu chose, if the site has it, else Japanese, and the peek language.
    */
   async loadTracks(asked = false) {
     this.loadShow();
-    if (!this.hello || this.primary?.fromFile) return;
+    if (!this.hello) return;
+    const request = ++this.trackRequest;
+    const id = this.site.videoId();
+    this.discardOtherFiles(id);
+    const file = this.primary?.fromFile;
     // the background forgets them when the browser puts it to sleep (after half a minute idle), and
     // the site won't download a file it has again: so what this page heard of stays here too
     const fromBackground: FoundTrack[] = await background({ type: 'tracks' }).catch(() => []);
-    if (!this.hello || this.primary?.fromFile) return;
-    const same = (a: FoundTrack, b: FoundTrack) => a.videoId === b.videoId && a.language === b.language && a.captions === b.captions;
-    const found = [...this.foundTracks.filter((t) => !fromBackground.some((b) => same(t, b))), ...fromBackground].slice(-40);
+    if (request !== this.trackRequest || id !== this.site.videoId() || !this.hello) return;
+    const found = [...this.foundTracks.filter((t) => !fromBackground.some((b) => sameTrack(t, b))), ...fromBackground].slice(-40);
     this.foundTracks = found;
-    const id = this.site.videoId();
     const mine = found.filter((t) => !id || t.videoId === id);
-    // plain subtitles before captions, which describe sounds too
+    // A person's subtitles first, then a translation of the Japanese before automatic captions.
     const pick = (language: string | null) =>
-      mine.filter((t) => t.language === language).sort((a, b) => Number(a.captions) - Number(b.captions))[0];
-    const chosen = (key: string | undefined) => (key ? mine.find((t) => trackKey(t) === key) : undefined);
+      mine.filter((t) => t.language === language).sort((a, b) =>
+        Number(a.captions) - Number(b.captions) || Number(!!b.translated) - Number(!!a.translated))[0];
     const peek = this.peekLanguage;
     // what's missing comes in as tracksChanged, if the site can get it
-    if (!pick('ja') || (peek && !pick(peek))) this.requestSubtitles();
-    for (const key of [this.choice.study, this.choice.translation]) if (key && key !== 'none' && !chosen(key)) this.fetchChosen(key);
+    const preferred = peek ? pick(peek) : undefined;
+    // A machine track loaded by the site may have arrived before the preferred one.
+    const needsTranslation = peek && this.choice.translation !== 'none'
+      && (!preferred || preferred.fallbackVariant || (!this.choice.translation && preferred.machine));
+    if ((!file && !pick('ja')) || needsTranslation) this.requestSubtitles();
+    for (const key of [file ? undefined : this.choice.study, this.choice.translation]) {
+      if (!key || key === 'none') continue;
+      const loaded = mine.find(t => trackKey(t) === key);
+      if (!loaded || loaded.fallbackVariant) this.fetchChosen(key);
+    }
 
-    const study = chosen(this.choice.study) ?? pick('ja');
-    const translation = this.choice.translation === 'none' ? undefined : chosen(this.choice.translation) ?? (peek ? pick(peek) : undefined);
-    const studyKey = `${study?.videoId}/${study?.language}/${study?.name}/${study?.captions}`;
-    const key = `${studyKey}|${translation?.language}/${translation?.name}/${translation?.captions}`;
+    const study = file ? undefined : chosenTrack(mine, this.choice.study) ?? pick('ja');
+    const translation = this.choice.translation === 'none' ? undefined : chosenTrack(mine, this.choice.translation) ?? preferred;
+    const studyKey = file ? 'file' : study ? fileKey(study) : '';
+    const key = `${studyKey}|${translation ? fileKey(translation) : ''}`;
     if (key === this.trackKey && this.primary) return;
-    const sameStudy = this.trackKey.split('|')[0] === studyKey && !!this.primary;
-    this.trackKey = key;
+    // A new translation can arrive while the study track is still being parsed.
+    // Only the cues already on screen can be reused.
+    const sameStudy = this.appliedStudy === studyKey && !!this.primary;
+    this.trackKey = '';
 
     if (!sameStudy) {
       const primary = study ? { cues: await this.parse(study), label: study.label, fromFile: false, key: trackKey(study) } : null;
-      if (key !== this.trackKey || this.primary?.fromFile) return;
-      this.primary = primary;
+      if (request !== this.trackRequest || id !== this.site.videoId()) return;
+      this.applyStudy(primary, studyKey);
       // with Japanese to study, it's heard in Japanese, not a machine's dub (YouTube's)
       if (this.primary) this.site.preferOriginalAudio?.();
-      this.title = null;
-      this.offset = 0;
-      this.lineIndex = -1;
-      this.autoLookedUp = -1;
-      // the word looked up was in the last video's lines
-      this.closeLookup();
-      this.lastLookup = null;
-      this.panel?.clearLookup();
     }
     const secondary = translation && translation !== study
       ? { cues: await this.parse(translation), label: translation.label, fromFile: false, key: trackKey(translation) }
       : null;
-    if (key !== this.trackKey || this.primary?.fromFile) return;
+    if (request !== this.trackRequest || id !== this.site.videoId()) return;
+    this.trackKey = key;
     this.secondary = secondary;
     if (!this.hello) return;
     if (sameStudy && this.simple) void this.refreshLookup(true);
@@ -643,7 +707,7 @@ class Session {
       // the question for a subtitle file's answered (a dialog, asking for the toolbar button, say, stays)
       this.overlay.closeFileQuestion();
       this.site.hideOwnSubtitles(true);
-      this.maybeShowTutorial();
+      if (!file) this.maybeShowTutorial();
     } else if (asked || !this.automatic) {
       this.askForFile();
     }
@@ -666,15 +730,26 @@ class Session {
       panel: !!this.panel,
       light: this.overlay.light,
       site: this.site.ownControls?.name ?? null,
+      peekLanguage: this.peekLanguage,
     });
+  }
+
+  /** The menu can have chosen a translation in a language other than the current peek default. */
+  private savedTranslations() {
+    return [this.choice.study, this.choice.translation].flatMap(key => key?.includes('+') ? [trackLanguage(key)] : []);
   }
 
   /** Asks the site for the track the menu chose, which it hasn't downloaded yet. */
   private async fetchChosen(key: string) {
     if (this.fetching.has(key) || !this.site.fetchTrack) return;
-    this.siteTracks = (await this.site.trackList?.()) ?? this.siteTracks;
-    const track = this.siteTracks?.subtitles.find((t) => trackKey(t) === key);
+    const id = this.site.videoId();
+    const list = await this.site.trackList?.(this.savedTranslations());
+    if (id !== this.site.videoId() || !this.hello) return;
+    this.siteTracks = list ?? this.siteTracks;
+    const track = chosenTrack(this.siteTracks?.subtitles ?? [], key);
     if (!track || this.fetching.has(key)) return;
+    // A saved +cc choice may already be satisfied by the only translation available.
+    if (this.foundTracks.some(t => t.videoId === id && trackKey(t) === trackKey(track) && !t.fallbackVariant)) return;
     this.fetching.add(key);
     this.menu.refresh();
     const ok = await this.site.fetchTrack(track.id);
@@ -688,7 +763,7 @@ class Session {
   private openTrackMenu(anchor: HTMLElement) {
     this.menu.toggle(anchor, () => this.trackMenuItems());
     if (!this.menu.isOpen) return;
-    this.site.trackList?.().then((list) => {
+    this.site.trackList?.(this.savedTranslations()).then((list) => {
       if (list) this.siteTracks = list;
       this.menu.refresh();
     });
@@ -825,7 +900,7 @@ class Session {
       const choices = audio.map((track) => ({
         key: track.language ?? '',
         choice: {
-          kind: 'choice', title: track.label, selected: track.selected,
+          kind: 'choice', title: track.dubbed ? `${track.label} (${tr('auto-dubbed')})` : track.label, selected: track.selected,
           run: () => {
             audio.forEach((t) => (t.selected = t === track));
             this.site.setAudio?.(track.id);
@@ -841,19 +916,18 @@ class Session {
     // (made by machine: YouTube's automatic captions, and its translations)
     const machine = new Set<string>();
     for (const t of this.siteTracks?.subtitles ?? []) {
-      if (!tracks.has(trackKey(t))) tracks.set(trackKey(t), t.label);
+      if (!tracks.has(trackKey(t))) tracks.set(trackKey(t), t.translated ? `${t.label} (${tr('auto-translated')})` : t.label);
       if (t.machine) machine.add(trackKey(t));
     }
     if (!tracks.size) {
       this.foundTracks.filter((t) => !id || t.videoId === id).forEach((t) => {
-        tracks.set(trackKey(t), t.label);
+        tracks.set(trackKey(t), t.translated ? `${t.label} (${tr('auto-translated')})` : t.label);
         if (t.machine) machine.add(trackKey(t));
       });
     }
     if (this.primary?.fromFile) tracks.set('file', this.primary.label);
     if (!tracks.size) return items;
     const detail = (key: string) => (this.fetching.has(key) ? tr('Getting it…') : undefined);
-    const language = (key: string) => key.replace(/\+cc$/, '');
     const peek = this.peekLanguage;
 
     items.push({ kind: 'group', label: tr('Subtitles to study') });
@@ -862,7 +936,7 @@ class Session {
       return { key, choice: { kind: 'choice', title: label, detail: detail(key), selected, run: () => key !== 'file' && this.chooseTracks({ study: key }) } as MenuItem };
     });
     // Japanese (and a file of its own) first, a person's; the rest folded away, the machine's with them
-    this.foldedList(items, 'study', study, (key) => key === 'file' || (language(key) === 'ja' && !machine.has(key)), machine);
+    this.foldedList(items, 'study', study, (key) => key === 'file' || (trackLanguage(key) === 'ja' && !machine.has(key)), machine);
 
     items.push({ kind: 'group', label: tr('Translation'), note: tr('Hold to peek') });
     items.push({ kind: 'choice', title: tr('None'), selected: !this.secondary, run: () => this.chooseTracks({ translation: 'none' }) });
@@ -870,7 +944,7 @@ class Session {
       key, choice: { kind: 'choice', title: label, detail: detail(key), selected: this.secondary?.key === key, run: () => this.chooseTracks({ translation: key }) } as MenuItem,
     }));
     // the peek language first, then Japanese (its captions, say); the rest folded away
-    const first = (key: string) => (peek != null && language(key) === peek ? 0 : language(key) === 'ja' ? 1 : 2);
+    const first = (key: string) => (peek != null && trackLanguage(key) === peek ? 0 : trackLanguage(key) === 'ja' ? 1 : 2);
     translations.sort((a, b) => first(a.key) - first(b.key));
     this.foldedList(items, 'translation', translations, (key) => first(key) < 2 && !machine.has(key), machine);
     return items;
@@ -909,13 +983,16 @@ class Session {
   private chooseTracks(change: { study?: string; translation?: string }) {
     this.choice = { ...this.choice, ...change };
     this.saveView({ tracks: this.choice });
-    if (change.study && this.primary?.fromFile) this.primary = null;
+    if (change.study) {
+      this.fileRequest = null;
+      if (this.primary?.fromFile) this.applyStudy(null, '');
+    }
     this.trackKey = '';
-    this.loadTracks();
+    return this.loadTracks();
   }
 
   private async parse(track: FoundTrack): Promise<Cue[]> {
-    const key = `${track.videoId}/${track.name}/${track.captions}`;
+    const key = fileKey(track);
     const known = this.parsed.get(key);
     if (known) return known;
     let text = track.text;
@@ -946,21 +1023,27 @@ class Session {
 
   private async useFile(file: File) {
     if (!this.hello) return;
+    const fileVideoId = this.site.videoId();
+    const request = this.fileRequest = { videoId: fileVideoId };
+    const stale = () => request !== this.fileRequest || !this.hello || fileVideoId !== this.site.videoId();
     const data = await blobBase64(file);
+    if (stale()) return;
     const reply = await host({ type: 'subtitles', name: file.name, data });
+    if (stale()) return;
+    this.fileRequest = null;
     if (reply?.type !== 'subtitles') {
       const empty = reply?.problem === 'noSubtitleLines' || reply?.message === `There are no lines in ${file.name} that Mizune can read`;
       return this.overlay.notice(empty ? tr('There are no lines in {0} that Mizune can read', file.name)
         : reply?.message ?? tr("Mizune couldn’t read {0}", file.name), { error: true });
     }
-    this.primary = { cues: reply.cues, label: file.name, fromFile: true };
-    this.title = file.name.replace(/\.[^.]+$/, '').replace(/\.(ja|jp|jpn)$/i, '');
-    this.offset = 0;
-    this.lineIndex = -1;
+    ++this.trackRequest;
+    const title = file.name.replace(/\.[^.]+$/, '').replace(/\.(ja|jp|jpn)$/i, '');
+    this.applyStudy({ cues: reply.cues, label: file.name, fromFile: true, fileVideoId }, 'file', title);
     this.overlay.closeFileQuestion();
     this.site.hideOwnSubtitles(true);
     this.needsDictionary();
     this.overlay.notice(tr("{0} lines from {1}", reply.cues.length, file.name));
+    if (this.automatic) await this.loadTracks();
   }
 
   private onDrag(event: DragEvent) {
@@ -1035,11 +1118,12 @@ class Session {
     if (videoId !== this.shownVideoId) {
       const was = this.shownVideoId;
       this.shownVideoId = videoId;
+      this.discardOtherFiles(videoId);
       if (was && videoId) {
         this.checkJapanese(videoId);
         void this.refreshDeck(true);
       }
-      if (this.primary && !this.primary.fromFile) this.loadTracks();
+      if (this.primary || (was && videoId)) this.loadTracks();
     }
     const cues = this.primary?.cues;
     if (!cues?.length || !this.hello) {
@@ -1938,7 +2022,7 @@ class Session {
     const length = from.length ?? from.result?.matchLength ?? entry.length;
     // with simple lookup, the meaning it showed for the word; else the dictionary's first, flattened
     const plain = this.simple && from.result ? plainOf(from.result) : null;
-    const gloss = plain?.entry === entry && plain.plain.meaning ? plain.plain.meaning
+    const gloss = plain?.entry === entry && plain.plain.meaning ? displayMeaning(plain.plain)
       : entry.definitions[0] ? glossaryText(entry.definitions[0].glossary).replace(/\s+/g, ' ').trim() : '';
     return {
       sentence: cue.text,
@@ -2126,7 +2210,6 @@ class Session {
       case 'setup':
         return this.overlay.dialog(help.setUp(word, {
           app: !this.hello?.local,
-          message: reply.message,
           close: this.closeDialog,
           open: () => {
             this.closeDialog();
@@ -2686,7 +2769,7 @@ if (!window.__mizuneContent) {
   // Accept tracks and the toolbar's first message straight away, even when injected into
   // an existing tab. Build the controls once the extension's language has been read.
   let session: Session;
-  const ready = loadLanguage().then(() => {
+  const ready = loadLanguage(true, () => session?.localise()).then(() => {
     session = new Session();
     (window as any).__mizuneSession = session;
     if (session.automatic) setInterval(() => void look(), 2000);
@@ -2697,7 +2780,6 @@ if (!window.__mizuneContent) {
   // and it forgets them; Mizune can be started long after, and the site won't download a file
   // again, so they're kept here too and passed on again then.
   let passedOn: FoundTrack[] = [];
-  const sameTrack = (a: FoundTrack, b: FoundTrack) => a.videoId === b.videoId && a.language === b.language && a.captions === b.captions;
   async function tracks(): Promise<FoundTrack[]> {
     const found: FoundTrack[] = await background({ type: 'tracks' }).catch(() => []);
     const lost = passedOn.filter((t) => !found.some((f) => sameTrack(t, f)));

@@ -333,7 +333,7 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
             views.Dialog(
                 title = tr("Sign in to {0}", now.server.name),
                 mark = ServerKind.Jellyfin,
-                subtitle = "Jellyfin at ${now.server.address.substringAfter("://")}",
+                subtitle = "Jellyfin · ${now.server.address.substringAfter("://")}",
                 onDismiss = servers::closeSignIn,
                 actions = {
                     if (quickConnect) views.TextAction(tr("Use Quick Connect"), Modifier) { go(Step.Quick(now.server)) }
@@ -397,7 +397,7 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
             views.Dialog(
                 title = tr("Sign in with Quick Connect"),
                 mark = ServerKind.Jellyfin,
-                subtitle = "${now.server.name} at ${now.server.address.substringAfter("://")}",
+                subtitle = "${now.server.name} · ${now.server.address.substringAfter("://")}",
                 onDismiss = servers::closeSignIn,
                 actions = {
                     views.TextAction(tr("Use a password"), Modifier) { go(Step.Password(now.server)) }

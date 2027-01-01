@@ -34,6 +34,15 @@ data class SubtitleTrack(
         else -> "video/$name"
     }
 
+    /** Only qualify a text choice when another language shares the title. */
+    fun choiceKeyIn(tracks: List<SubtitleTrack>): String {
+        if (chosen || pictures != null) return choiceKey
+        val others = tracks.filter { !it.chosen && it.pictures == null && it.name == name && it !== this }
+        return if (others.any { it.textChoiceKey != textChoiceKey }) textChoiceKey else choiceKey
+    }
+
+    internal val textChoiceKey: String get() = "text/${language ?: LanguageDetector.detect(this).orEmpty()}/$name"
+
     companion object {
         fun chosenKey(name: String) = "chosen/$name"
     }

@@ -248,7 +248,12 @@ class PlayerSession internal constructor(
         if (added !== track) originals[added] = originals.remove(track) ?: track
         _chosen.value = _chosen.value.filter { it != track.name } + track.name
         if (asTranslation ?: SubtitleFiles.isTranslation(track, _primary.value, settings.targetLanguage, settings.peekLanguage)) {
-            if (_primary.value in replaced) _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, settings.targetLanguage)
+            if (_primary.value in replaced) {
+                val saved = settings.trackChoice(path, "primary")
+                if (saved == track.choiceKey || saved == track.name) settings.clearTrackChoice(path, "primary")
+                _primary.value = SubtitleFiles.pickPrimary(_tracks.value - track, settings.targetLanguage)
+                updateLine(player.position.value)
+            }
             selectSecondary(added)
         } else {
             forgetRemovedTranslation(replaced)
@@ -266,7 +271,7 @@ class PlayerSession internal constructor(
         val all = _tracks.value
         if (_primary.value in gone) {
             _primary.value = SubtitleFiles.pickPrimary(all, settings.targetLanguage)
-            settings.setTrackChoice(path, "primary", _primary.value?.choiceKey ?: "")
+            settings.setTrackChoice(path, "primary", _primary.value?.choiceKeyIn(all) ?: "")
         }
         forgetRemovedTranslation(gone)
         updateAutomaticTranslation(_primary.value)
@@ -338,14 +343,14 @@ class PlayerSession internal constructor(
     fun selectPrimary(track: SubtitleTrack) {
         updateAutomaticTranslation(track)
         _primary.value = track
-        settings.setTrackChoice(path, "primary", track.choiceKey)
+        settings.setTrackChoice(path, "primary", track.choiceKeyIn(_tracks.value))
         updateLine(player.position.value)
     }
 
     fun selectSecondary(track: SubtitleTrack?) = synchronized(translationLock) {
         automaticTranslation = false
         _secondary.value = track
-        settings.setTrackChoice(path, "secondary", track?.choiceKey ?: "")
+        settings.setTrackChoice(path, "secondary", track?.choiceKeyIn(_tracks.value) ?: "")
     }
 
     fun selectAudio(track: AudioTrack) {
