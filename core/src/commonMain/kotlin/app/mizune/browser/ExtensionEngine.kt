@@ -256,7 +256,7 @@ class ExtensionEngine(
         val bytes = Base64.decode(message.string("data"))
         val text = SubtitleEncoding.decode(bytes, name, listOf(setup.targetLanguage))
         val track = SubtitleFiles.parseSidecar(name, text)
-            ?: return failure("There are no lines in $name that Mizune can read")
+            ?: return failure("There are no lines in $name that Mizune can read", "noSubtitleLines")
         return jsonOf("type" to "subtitles", "cues" to track.cues.map { mapOf("start" to it.start, "end" to it.end, "text" to it.text) })
     }
 
@@ -347,7 +347,10 @@ class ExtensionEngine(
         )
         val added = CardWriter(setup.anki()).add(card.word, card.target, setup.media(attachments))
         val missing = added.missing.joinToString(" or ").ifEmpty { null }
-        jsonOf("type" to "added", "noteId" to added.noteId, "message" to "Added ${card.expression} to Anki" + (missing?.let { " (no $it)" } ?: ""))
+        jsonOf(
+            "type" to "added", "noteId" to added.noteId, "missing" to added.missing,
+            "message" to "Added ${card.expression} to Anki" + (missing?.let { " (no $it)" } ?: ""),
+        )
     }
 
     /** The line's audio for a card that went in without it, the toolbar button having let the page record it (Chrome). */

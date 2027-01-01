@@ -99,6 +99,7 @@ class Session {
   private overlay: Overlay;
   private on = false;
   private hello: Hello | null = null;
+  private helloRequest = 0;
   private primary: Track | null = null;
   private secondary: Track | null = null;
   private title: string | null = null;
@@ -172,6 +173,7 @@ class Session {
   private tutorial = new Tutorial(() => {
     api.storage.local.set({ tutorialSeen: true }).catch(() => {});
     this.site.play();
+    this.needsDictionary();
   });
   private tutorialAsked = false;
 
@@ -315,7 +317,7 @@ class Session {
 
   /** Gets the site to download its Japanese subtitles and the peek language's, where it only downloads what it shows. */
   requestSubtitles() {
-    const peek = this.peekLanguage;
+    const peek = this.hello && this.peekLanguage;
     this.site.requestSubtitles?.(peek && peek !== 'ja' ? ['ja', peek] : ['ja']);
   }
 
@@ -327,6 +329,8 @@ class Session {
   async start(asked: boolean) {
     if (this.on) return;
     this.on = true;
+    const request = ++this.helloRequest;
+    this.dictionaryAsked = false;
     this.dismissedPrompt = false;
     this.overlay.attach();
     addEventListener('keydown', this.onKeyDown, true);
@@ -344,12 +348,12 @@ class Session {
     // the extension's own engine answers nothing while a dictionary goes in, which can take minutes
     const waiting = setTimeout(async () => {
       const busy = await background({ type: 'engineBusy' }).catch(() => null);
-      if (busy?.importing && this.on && !this.hello) this.overlay.notice(tr(SETTING_UP), { stay: true, spinner: true });
+      if (busy?.importing && request === this.helloRequest && !this.hello) this.overlay.notice(tr(SETTING_UP), { stay: true, spinner: true });
     }, 1500);
     const hello = await host({ type: 'hello' });
     clearTimeout(waiting);
+    if (request !== this.helloRequest) return;
     this.overlay.closeNotice(tr(SETTING_UP));
-    if (!this.on) return;
     if (hello?.type !== 'hello') return this.notSetUp(hello?.message);
     if (hello.protocol < PROTOCOL) {
       return this.overlay.prompt(tr('Mizune needs updating'), tr("This extension needs a newer Mizune than {0}. Update it from its settings, or from mizune.app.", hello.version), [
@@ -359,7 +363,6 @@ class Session {
     // the site's own controls go only once Mizune's are coming in their place
     this.site.ownControls?.hide(true);
     this.useHello(hello);
-    if (hello.local && hello.dictionaries === 0) this.needsDictionary();
     await this.loadTracks(asked);
   }
 
@@ -429,8 +432,13 @@ class Session {
     this.fill = !!view?.fill;
     this.setRounded(!!view?.rounded);
     if (!this.on || !this.hello) return;
+    const request = ++this.helloRequest;
     const hello = await host({ type: 'hello' });
-    if (this.on && hello?.type === 'hello') this.useHello(hello);
+    if (request !== this.helloRequest || hello?.type !== 'hello') return;
+    const peek = this.peekLanguage;
+    this.useHello(hello);
+    // A translation chosen in the player (including None) takes precedence over the default.
+    if (peek !== this.peekLanguage && this.automatic && !this.choice.translation) await this.loadTracks();
   }
 
   /** What it's doing, for the toolbar's button, in a tab Mizune's [on] in or not. */
@@ -450,6 +458,8 @@ class Session {
 
   stop() {
     this.on = false;
+    this.helloRequest++;
+    this.hello = null;
     this.warning.stop();
     this.ankiWait?.stop();
     cancelAnimationFrame(this.frame);
@@ -475,6 +485,7 @@ class Session {
     this.site.ownControls?.hideCursor(false);
     this.menu.close();
     this.tutorial.close();
+    this.tutorialAsked = false;
     this.panel?.show(false, false);
     this.panelPlaced = false;
     this.interlude = false;
@@ -514,7 +525,10 @@ class Session {
   }
 
   /** The extension's own engine, with nothing to look words up in yet. */
+  private dictionaryAsked = false;
   private needsDictionary() {
+    if (!this.on || !this.hello?.local || this.hello.dictionaries || this.dictionaryAsked) return;
+    this.dictionaryAsked = true;
     this.overlay.prompt(
       tr('Mizune needs a dictionary'),
       tr('Download a dictionary in the extension’s settings, import a Yomitan dictionary or use the Mizune app’s dictionaries.'),
@@ -579,6 +593,7 @@ class Session {
     // the background forgets them when the browser puts it to sleep (after half a minute idle), and
     // the site won't download a file it has again: so what this page heard of stays here too
     const fromBackground: FoundTrack[] = await background({ type: 'tracks' }).catch(() => []);
+    if (!this.hello || this.primary?.fromFile) return;
     const same = (a: FoundTrack, b: FoundTrack) => a.videoId === b.videoId && a.language === b.language && a.captions === b.captions;
     const found = [...this.foundTracks.filter((t) => !fromBackground.some((b) => same(t, b))), ...fromBackground].slice(-40);
     this.foundTracks = found;
@@ -595,14 +610,16 @@ class Session {
 
     const study = chosen(this.choice.study) ?? pick('ja');
     const translation = this.choice.translation === 'none' ? undefined : chosen(this.choice.translation) ?? (peek ? pick(peek) : undefined);
-    const studyKey = `${study?.videoId}/${study?.name}/${study?.captions}`;
-    const key = `${studyKey}|${translation?.name}/${translation?.captions}`;
+    const studyKey = `${study?.videoId}/${study?.language}/${study?.name}/${study?.captions}`;
+    const key = `${studyKey}|${translation?.language}/${translation?.name}/${translation?.captions}`;
     if (key === this.trackKey && this.primary) return;
     const sameStudy = this.trackKey.split('|')[0] === studyKey && !!this.primary;
     this.trackKey = key;
 
     if (!sameStudy) {
-      this.primary = study ? { cues: await this.parse(study), label: study.label, fromFile: false, key: trackKey(study) } : null;
+      const primary = study ? { cues: await this.parse(study), label: study.label, fromFile: false, key: trackKey(study) } : null;
+      if (key !== this.trackKey || this.primary?.fromFile) return;
+      this.primary = primary;
       // with Japanese to study, it's heard in Japanese, not a machine's dub (YouTube's)
       if (this.primary) this.site.preferOriginalAudio?.();
       this.title = null;
@@ -614,13 +631,17 @@ class Session {
       this.lastLookup = null;
       this.panel?.clearLookup();
     }
-    this.secondary = translation && translation !== study
+    const secondary = translation && translation !== study
       ? { cues: await this.parse(translation), label: translation.label, fromFile: false, key: trackKey(translation) }
       : null;
+    if (key !== this.trackKey || this.primary?.fromFile) return;
+    this.secondary = secondary;
+    if (!this.hello) return;
+    if (sameStudy && this.simple) void this.refreshLookup(true);
     this.menu.refresh();
     if (this.primary?.cues.length) {
       // the question for a subtitle file's answered (a dialog, asking for the toolbar button, say, stays)
-      this.overlay.closeQuestion();
+      this.overlay.closeFileQuestion();
       this.site.hideOwnSubtitles(true);
       this.maybeShowTutorial();
     } else if (asked || !this.automatic) {
@@ -634,7 +655,8 @@ class Session {
     if (this.tutorialAsked || !this.hello || this.interlude) return;
     this.tutorialAsked = true;
     const { tutorialSeen } = await api.storage.local.get('tutorialSeen').catch(() => ({ tutorialSeen: true }));
-    if (tutorialSeen || !this.on || !this.hello) return;
+    if (!this.on || !this.hello) return;
+    if (tutorialSeen) return this.needsDictionary();
     this.menu.close();
     this.closeLookup();
     this.site.pause();
@@ -926,13 +948,18 @@ class Session {
     if (!this.hello) return;
     const data = await blobBase64(file);
     const reply = await host({ type: 'subtitles', name: file.name, data });
-    if (reply?.type !== 'subtitles') return this.overlay.notice(reply?.message ?? tr("Mizune couldn’t read {0}", file.name), { error: true });
+    if (reply?.type !== 'subtitles') {
+      const empty = reply?.problem === 'noSubtitleLines' || reply?.message === `There are no lines in ${file.name} that Mizune can read`;
+      return this.overlay.notice(empty ? tr('There are no lines in {0} that Mizune can read', file.name)
+        : reply?.message ?? tr("Mizune couldn’t read {0}", file.name), { error: true });
+    }
     this.primary = { cues: reply.cues, label: file.name, fromFile: true };
     this.title = file.name.replace(/\.[^.]+$/, '').replace(/\.(ja|jp|jpn)$/i, '');
     this.offset = 0;
     this.lineIndex = -1;
-    this.overlay.closeQuestion();
+    this.overlay.closeFileQuestion();
     this.site.hideOwnSubtitles(true);
+    this.needsDictionary();
     this.overlay.notice(tr("{0} lines from {1}", reply.cues.length, file.name));
   }
 
@@ -2062,12 +2089,8 @@ class Session {
         this.notes.set(noteKey(entry, cue.text), reply.noteId);
         void this.refreshDeck();
         // the app says what the card's missing; the page knows why
-        const message: string = reply.message;
-        const said = !media.note ? message
-          : message.endsWith(')') ? `${message.slice(0, -1)}: ${media.note})`
-          : tr("{0} (no audio: {1})", message, media.note);
+        const { said, whole } = help.added(entry.expression, reply, media.note);
         if (!making) return this.cardStatus(said, 'done');
-        const whole = !media.note && !message.endsWith(')');
         // and what it's missing, once it's gone
         void this.madeIt(making, opened, played).then(() => whole || this.cardStatus(said, 'done'));
         making = null;
@@ -2215,12 +2238,12 @@ class Session {
     for (const next of wait.cards) await next();
   }
 
-  private async duplicate(entry: Entry, from: Lookup, cue: Cue, reply: { noteId?: number; message: string }) {
+  private async duplicate(entry: Entry, from: Lookup, cue: Cue, reply: { noteId?: number }) {
     if (reply.noteId) this.notes.set(noteKey(entry, cue.text), reply.noteId);
     const anyway = () => void this.addCard(entry, from, true);
     if ((await quietHelp()).includes('duplicate')) {
       // asked over the video, where its button is
-      this.overlay.notice(reply.message, { action: { label: tr('Add anyway'), run: anyway } });
+      this.overlay.notice(tr('{0} with this sentence is in Anki already', entry.expression), { action: { label: tr('Add anyway'), run: anyway } });
       return;
     }
     this.overlay.closeNotice();
@@ -2270,7 +2293,7 @@ class Session {
    */
   private async media(cue: Cue, wanted: { audio: boolean; image: boolean; film?: boolean }, say: { word: string; next: string }, making?: Making): Promise<Media> {
     const video = this.site.video();
-    if (!video) return { note: 'no video' };
+    if (!video) return { note: tr('No video is playing') };
     const format = this.stillFormat;
     const picture = wanted.image || !!wanted.film;
     const own = picture ? await frame(video, format) : undefined;

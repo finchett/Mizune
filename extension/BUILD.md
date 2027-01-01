@@ -30,7 +30,9 @@ time), then esbuild. The results are:
 - `extension/dist/chrome/` and `extension/dist/firefox/`, the unpacked extensions
 - `extension/dist/mizune-<version>-chrome.zip` and `-firefox.zip`, the store packages
 
-The version is `appVersion` in `gradle.properties`.
+The version is `appVersion` in `gradle.properties`. After building, run `node --test test/captions.mjs`
+from `extension/` to check how both packages request subtitles. The tests simulate the two
+players locally and do not contact the streaming services.
 
 The same source always builds the same files, with one exception. `background.js` carries
 the measurement id and API secret for the anonymous daily usage count (`src/usage.ts`). They

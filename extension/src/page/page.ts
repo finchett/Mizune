@@ -15,9 +15,26 @@ declare global {
 
 /**
  * The languages fetched by themselves: Japanese to study, and the peek language for cards'
- * translations and peeking (English until the content script says otherwise).
+ * translations and peeking. The language for peeking can arrive after Japanese.
  */
-let wanted = ['ja', 'en'];
+let wanted = ['ja'];
+
+// The first request can arrive before the extension knows the user's peek language.
+// Claim each language separately, including while the site's player is still loading.
+const asked = new Set<string>();
+function claim(videoId: string) {
+  const languages = wanted.filter(lang => !asked.has(videoId + '/' + lang));
+  for (const lang of languages) asked.add(videoId + '/' + lang);
+  return languages;
+}
+
+/** A queue, so one switch of the player's captions finishes before the next. */
+let queue: Promise<unknown> = Promise.resolve();
+const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
+  const next = queue.then(run, run);
+  queue = next.catch(() => undefined);
+  return next;
+};
 
 function send(track: FoundTrack) {
   window.postMessage({ source: PAGE, kind: 'track', track }, '*');
@@ -208,38 +225,37 @@ function netflix() {
     for (let waited = 0; waited < 8000 && !found.has(`${videoId}/${track.trackId}`); waited += 100) await new Promise((r) => setTimeout(r, 100));
   }
 
-  const asked = new Set<string>();
-
   /**
    * Fetches the wanted languages' files that haven't come yet, one track at a time, and then
    * switches back to the track that was showing.
    */
   async function fetchSubtitles() {
     const videoId = watchId();
-    if (!videoId || asked.has(videoId)) return;
-    asked.add(videoId);
+    if (!videoId) return;
+    const languages = claim(videoId);
+    if (!languages.length) return;
     const p = await ready(videoId);
-    if (!p) {
-      asked.delete(videoId);
-      return;
-    }
+    if (!p) return languages.forEach(lang => asked.delete(videoId + '/' + lang));
     const tracks: any[] = p.getTimedTextTrackList() ?? [];
     // a video without Japanese keeps its subtitles as they are
     if (!tracks.some((t) => language(t.bcp47) === 'ja' && !t.isImageBased)) return;
-    const showing = p.getTimedTextTrack?.();
-    try {
-      for (const lang of wanted) {
-        if (found.has(`${videoId}/${lang}`)) continue;
-        // plain subtitles before captions, which describe sounds too
-        const track = tracks
-          .filter((t) => language(t.bcp47) === lang && !t.isImageBased)
-          .sort((a, b) => Number(a.trackType === 'ASSISTIVE') - Number(b.trackType === 'ASSISTIVE'))[0];
-        if (track) await fetchTrack(p, videoId, track);
+    await inTurn(async () => {
+      if (watchId() !== videoId) return;
+      const showing = p.getTimedTextTrack?.();
+      try {
+        for (const lang of languages) {
+          if (found.has(`${videoId}/${lang}`)) continue;
+          // plain subtitles before captions, which describe sounds too
+          const track = tracks
+            .filter((t) => language(t.bcp47) === lang && !t.isImageBased)
+            .sort((a, b) => Number(a.trackType === 'ASSISTIVE') - Number(b.trackType === 'ASSISTIVE'))[0];
+          if (track) await fetchTrack(p, videoId, track);
+        }
+      } finally {
+        switchedTo = null;
+        if (showing) await p.setTimedTextTrack(showing);
       }
-    } finally {
-      switchedTo = null;
-      if (showing) await p.setTimedTextTrack(showing);
-    }
+    });
   }
 
   /** One track the track menu chose, by its ID. */
@@ -280,7 +296,7 @@ function netflix() {
       return answer(event.data.id, true);
     }
     if (kind === 'fetchTrack') {
-      fetchOne(event.data.track).then((ok) => answer(event.data.id, ok), () => answer(event.data.id, false));
+      inTurn(() => fetchOne(event.data.track)).then((ok) => answer(event.data.id, ok), () => answer(event.data.id, false));
       return;
     }
     if (kind === 'show') {
@@ -463,14 +479,6 @@ function youtube() {
     return null;
   }
 
-  /** A queue, so one switch of the player's captions finishes before the next. */
-  let queue: Promise<unknown> = Promise.resolve();
-  const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
-    const next = queue.then(run, run);
-    queue = next.catch(() => undefined);
-    return next;
-  };
-
   /**
    * Switches the player's captions to [track] (with a translation into [to]) until its file has
    * come, then back to what it was showing (or none).
@@ -500,19 +508,19 @@ function youtube() {
   }
 
   /** The wanted languages' files that haven't come yet, for a video with Japanese captions. */
-  const asked = new Set<string>();
   async function fetchSubtitles() {
     const videoId = watchId();
-    if (!videoId || asked.has(videoId)) return;
-    asked.add(videoId);
+    if (!videoId) return;
+    const languages = claim(videoId);
+    if (!languages.length) return;
     // (adverts can go on for minutes; the content script asks again until there's Japanese)
     const p = await ready(videoId, 5 * 60000);
-    if (!p) return void asked.delete(videoId);
+    if (!p) return languages.forEach(lang => asked.delete(videoId + '/' + lang));
     const tracks = captionTracks(p);
     const ja = japanese(tracks);
     // a video without Japanese keeps its captions as they are
     if (!ja) return;
-    for (const lang of wanted) {
+    for (const lang of languages) {
       if (found.has(`${videoId}/${lang}`) || watchId() !== videoId) continue;
       // a person's subtitles before the machine's
       const own = tracks.filter((t) => language(t.languageCode) === lang).sort((a, b) => Number(isAsr(a)) - Number(isAsr(b)))[0];

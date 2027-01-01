@@ -241,7 +241,6 @@ export class Controls {
     this.volumeArea.append(this.slider, this.speaker);
     this.element.append(this.play, time, this.scrub, this.lines, this.stop, this.volumeArea, this.cog, this.panel, this.full, this.hint, this.preview);
     this.cog.innerHTML = ICONS.cog();
-    this.cog.dataset.hint = tr('Audio, subtitles and picture');
 
     this.play.addEventListener('click', () => this.events.togglePlay());
     this.previous.addEventListener('click', () => this.events.previousLine());
@@ -451,6 +450,7 @@ export class Controls {
     if (!up) return;
 
     this.play.textContent = state.paused ? '▶' : '❚❚';
+    this.cog.dataset.hint = tr('Audio, subtitles and picture');
     this.play.dataset.hint = state.paused ? tr('Play') : tr('Pause');
     this.play.dataset.key = state.keys.PlayPause?.[0] ?? 'Space';
     // until the video's caught up with where it was sent, that's where the bar stays

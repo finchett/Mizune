@@ -302,8 +302,8 @@ export class Tutorial {
   private dots = h('div', 'dots');
   private count = h('span', 'count');
   private words = h('div', 'step-words');
-  private skip = h('button', 'text-action', tr('Skip'));
-  private back = h('button', 'text-action', '‹  ' + tr('Back'));
+  private skip = h('button', 'text-action');
+  private back = h('button', 'text-action');
   private next = h('button', 'next');
   private step = 0;
   private picture: Picture | null = null;
@@ -354,6 +354,8 @@ export class Tutorial {
   }
 
   show(options: TutorialOptions) {
+    this.skip.textContent = tr('Skip');
+    this.back.textContent = '‹  ' + tr('Back');
     this.options = options;
     this.steps = ['words', 'lines', 'peek', 'menu', 'playback'];
     this.dots.replaceChildren(...this.steps.map(() => h('span', 'dot')));

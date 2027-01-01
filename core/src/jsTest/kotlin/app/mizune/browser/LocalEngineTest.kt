@@ -19,7 +19,7 @@ private external object EngineZip {
 class LocalEngineTest {
     private fun dictionary(terms: Boolean = true): Uint8Array {
         val files: dynamic = js("({})")
-        files["index.json"] = EngineZip.strToU8("""{"title":"Test","revision":"1","format":3}""")
+        files["index.json"] = EngineZip.strToU8("""{"title":"JMdict","revision":"1","format":3}""")
         if (terms) files["term_bank_1.json"] = EngineZip.strToU8("""[["食べる","たべる","v1","v1",0,["to eat"],1,""],["猫","ねこ","n","",0,["cat"],2,"⭐"]]""")
         files["term_meta_bank_1.json"] = EngineZip.strToU8("""[["食べる","freq",120],["猫","freq",{"value":9,"displayValue":"9★"}]]""")
         return EngineZip.zipSync(files)
@@ -37,7 +37,7 @@ class LocalEngineTest {
         val progress = mutableListOf<String>()
         val imported = JSON.parse<dynamic>(engine.importDictionary("test.zip", dictionary()) { progress += it })
         assertEquals("dictionaries", imported.type)
-        assertEquals("Test", imported.imported.title)
+        assertEquals("JMdict", imported.imported.title)
         assertTrue(progress.isNotEmpty())
 
         val hello = JSON.parse<dynamic>(engine.handle("""{"type":"hello","id":"7","settings":{"anki":false,"lineSize":40}}"""))
@@ -100,7 +100,7 @@ class LocalEngineTest {
 
         // A user can download frequencies before any definitions. The player still needs a dictionary.
         val frequencies = JSON.parse<dynamic>(engine.importDictionary("ranks.zip", dictionary(terms = false)) {})
-        assertEquals("Test", frequencies.imported.title)
+        assertEquals("JMdict", frequencies.imported.title)
         assertEquals(0, JSON.parse<dynamic>(engine.handle("""{"type":"hello"}""")).dictionaries)
 
         val refused = JSON.parse<dynamic>(engine.handle("""{"type":"addCard","settings":{"anki":false}}"""))
@@ -116,6 +116,11 @@ class LocalEngineTest {
         val reply = JSON.parse<dynamic>(engine.handle("""{"type":"subtitles","name":"x.ja.ttml","data":"$data"}"""))
         assertEquals("はい", reply.cues[0].text)
         assertEquals(1, reply.cues[0].start)
+
+        val empty = JSON.parse<dynamic>(engine.handle("""{"type":"subtitles","name":"empty.srt","data":""}"""))
+        assertEquals("error", empty.type)
+        assertEquals("noSubtitleLines", empty.problem)
+        assertEquals("There are no lines in empty.srt that Mizune can read", empty.message)
         Unit
     }
 }

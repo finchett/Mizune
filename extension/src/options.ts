@@ -229,7 +229,10 @@ function openPane(p: Pane) {
   history.replaceState(null, '', `#${p}`);
   document.querySelector('.scroll')!.scrollTop = 0;
   render();
-  if (p === 'Anki' && app !== undefined) void askAppCard();
+  if (p === 'Anki') {
+    if (app !== undefined) void askAppCard();
+    else void connectAnki(true);
+  }
 }
 
 $('about').addEventListener('click', () => openPane('About'));
@@ -530,7 +533,10 @@ async function loadDictionaries(reply?: any) {
   const list = reply?.type === 'dictionaries' ? reply : await engine({ type: 'dictionaries' });
   dictionaries = list?.dictionaries ?? [];
   catalog = (await engine({ type: 'catalog' }))?.entries ?? [];
-  if (app === undefined) void loadExample();
+  if (app === undefined) {
+    void loadExample();
+    if (pane === 'Anki') void connectAnki(true);
+  }
   render();
 }
 
@@ -946,7 +952,8 @@ async function askAppCard() {
   if (!same && pane === 'Anki') render();
 }
 
-/** Asks AnkiConnect for the collection again; [quietly], what's shown stays until it answers. */
+let ankiRequest = 0;
+/** Asks AnkiConnect for the collection again. With [quietly], the current preview stays until it answers. */
 async function connectAnki(quietly = false) {
   if (!quietly || !anki?.connected) {
     anki = ANKI_CONNECTING;
@@ -954,8 +961,9 @@ async function connectAnki(quietly = false) {
   }
   const find = finds;
   const current = settings;
+  const request = ++ankiRequest;
   const result = await connect(current, PEEKS[current.peekLanguage] ?? '');
-  if (find !== finds || current.ankiUrl !== settings.ankiUrl || current.noteType !== settings.noteType) return;
+  if (request !== ankiRequest || find !== finds || current.ankiUrl !== settings.ankiUrl || current.noteType !== settings.noteType) return;
   anki = result;
   await keepFormat();
   render();

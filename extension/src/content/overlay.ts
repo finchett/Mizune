@@ -525,15 +525,15 @@ export class Overlay {
     }
     this.promptEl.replaceChildren(heading, text, row);
     this.promptEl.hidden = false;
-    this.asking = 'prompt';
+    this.asking = chooseFile ? 'file' : 'prompt';
   }
 
   /** What's in the prompt's place: a question (for a subtitle file, say), or a card's dialog. */
-  private asking: 'prompt' | 'dialog' = 'prompt';
+  private asking: 'prompt' | 'file' | 'dialog' = 'prompt';
 
-  /** Puts the prompt away if it's a question ([prompt]), not a card's dialog, which waits for its own answer. */
-  closeQuestion() {
-    if (this.asking === 'prompt') this.closePrompt();
+  /** A new subtitle track answers only the question about choosing a file. */
+  closeFileQuestion() {
+    if (this.asking === 'file') this.closePrompt();
   }
 
   /** Puts the notice away now, if it's the one saying [text] (or any, without [text]). */

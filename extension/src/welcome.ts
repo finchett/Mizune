@@ -8,7 +8,7 @@ import { h } from './dom';
 import { appInstalled, appVersion, changePlayer, crossFade, drawTheme, lookOf, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
 import {
   ANKI_CONNECTING, AnkiState, askAnki, dictionaryDetail, dictionaryName, editions, CatalogEntry, connectAnki, DOWNLOAD_ORIGINS,
-  engine, LANGUAGES, NATIVE, themePicker,
+  Dictionary, engine, LANGUAGES, NATIVE, themePicker,
 } from './setup';
 import { followInstalls, Install, Installs, requestInstalls, underWay } from './installs';
 import { ANKI_DOWNLOAD, ANKICONNECT_CODE, api, loadSettings, MIZUNE_DECK, saveSettings, Settings } from './shared';
@@ -289,6 +289,18 @@ function heardInstalls(said: Installs) {
     else installs.set(name, { state: 'queued' });
   }
   drawInstalls();
+  if (step === 'done') void checkDefinitions();
+}
+
+/** Frequency lists can finish installing without adding any words to look up. */
+let hasDefinitions: boolean | undefined;
+
+async function checkDefinitions() {
+  if (typeof app === 'string' || busy()) return;
+  const reply = await engine(settings, { type: 'dictionaries' }).catch(() => null);
+  if (step !== 'done' || busy() || reply?.type !== 'dictionaries') return;
+  hasDefinitions = reply.dictionaries.some((d: Dictionary) => d.enabled && d.terms > 0);
+  draw();
 }
 
 function drawInstalls() {
@@ -571,13 +583,14 @@ function fillMeter() {
 }
 
 /** All of them as one: how many are in, a bar for how far along they are together, and what's happening now. */
-function runningBox(): HTMLElement {
+function runningBox(): HTMLElement | null {
   meter = null;
   if (!going()) {
     const lost = [...installs].filter(([, i]) => i.state === 'failed').map(([name]) => name);
-    return lost.length
-      ? box(row(tr("Couldn’t install {0}", lost.join(', ')), tr('Try again in the settings, under Dictionaries.')))
-      : box(row(tr('Your dictionaries are ready'), null, h('span', 'status done', '✓')));
+    if (lost.length) return box(row(tr("Couldn’t install {0}", lost.join(', ')), tr('Try again in the settings, under Dictionaries.')));
+    if (hasDefinitions === false) return box(row(tr('Mizune needs a dictionary'),
+      tr('Download a dictionary in the extension’s settings, import a Yomitan dictionary or use the Mizune app’s dictionaries.')));
+    return hasDefinitions && installs.size ? box(row(tr('Your dictionaries are ready'), null, h('span', 'status done', '✓'))) : null;
   }
   const count = h('span', 'status');
   const fill = h('b');
@@ -590,7 +603,7 @@ function runningBox(): HTMLElement {
 
 function done(): Child[] {
   // what's on its way, what didn't make it, or that they're all in
-  running = installs.size ? runningBox() : null;
+  running = typeof app === 'string' ? null : runningBox();
   // (what its button does is in the words above, and the keys are in the player's tour)
   const pin = pinned
     ? row(tr('Mizune’s pinned to the toolbar'), null, h('span', 'status done', '✓'))
@@ -598,7 +611,7 @@ function done(): Child[] {
   return [
     mascot(true),
     eyebrow('準備完了'),
-    headline(tr('You’re all set!')),
+    headline(typeof app === 'string' || hasDefinitions ? tr('You’re all set!') : tr('Start watching')),
     body(tr('Open a show with Japanese subtitles and click Mizune’s button. The first time, a short tour shows you round.')),
     siteList(WATCH_SITES),
     gap(),
@@ -665,6 +678,7 @@ function go(by: -1 | 1) {
   if (step === 'done') {
     confetti();
     checkPinned();
+    void checkDefinitions();
   }
 }
 

@@ -77,6 +77,7 @@ export interface CatalogEntry { language?: string; name: string; url: string; de
 
 /** Show the preferred edition first and English as an optional second dictionary. */
 export function editions(catalog: CatalogEntry[], preferred: string): CatalogEntry[] {
+  if (!catalog.some(entry => entry.language === preferred)) preferred = language();
   const rank = (entry: CatalogEntry) => entry.language === preferred ? 0 : entry.language === 'en' ? 1 : entry.language ? 3 : 2;
   return [...catalog].sort((a, b) => rank(a) - rank(b));
 }

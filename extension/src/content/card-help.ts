@@ -6,6 +6,18 @@ import { h } from '../dom';
 import { ANKI_DOWNLOAD, ANKICONNECT_CODE } from '../shared';
 import type { DialogSpec } from './overlay';
 
+/** Older apps named the missing media only in their English message. */
+export function added(word: string, reply: { missing?: string[]; message: string }, note?: string) {
+  const missing = reply.missing ?? reply.message.match(/ \(no (audio|screenshot|audio or screenshot)\)$/)?.[1].split(' or ') ?? [];
+  const audio = missing.includes('audio');
+  const image = missing.includes('screenshot');
+  const text = audio && image ? tr('Added {0} to Anki without audio or a screenshot', word)
+    : audio ? tr('Added {0} to Anki without audio', word)
+    : image ? tr('Added {0} to Anki without a screenshot', word)
+    : tr('Added {0} to Anki', word);
+  return { said: note ? `${text} (${note})` : text, whole: !note && !missing.length };
+}
+
 /** A menu's path, as Anki shows it: Tools › Add-ons. */
 function path(text: string): HTMLElement {
   return h('span', 'menu-path', text);
