@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -79,9 +80,9 @@ private val KindGap = 2.dp
 fun ServerSignInDialog(servers: MediaServers) = ServerSignInFlow(servers, DesktopSignInViews)
 
 internal object DesktopSignInViews : SignInViews {
-    override val saveProblem = "Mizune couldn't save the sign-in on this computer."
-    override val continueInBrowser =
-        "Sign in on the Plex page that opened in your browser. This window carries on once you have."
+    override val saveProblem: String get() = tr("Mizune couldn't save the sign-in on this computer.")
+    override val continueInBrowser: String get() =
+        tr("Sign in on the Plex page that opened in your browser. This window carries on once you have.")
     override val warning: Color
         @Composable get() = MaterialTheme.colorScheme.warningInk
 
@@ -164,34 +165,33 @@ internal object DesktopSignInViews : SignInViews {
 @Composable
 internal fun RemoveServerDialog(account: ServerAccount, detail: String, onDismiss: () -> Unit, onRemove: () -> Unit) {
     ServerDialog(
-        title = "Remove ${account.name}?",
+        title = tr("Remove {0}?", account.name),
         mark = account.kind,
         subtitle = detail,
         onDismiss = onDismiss,
         actions = {
             Spacer(Modifier.weight(1f))
-            SecondaryButton("Cancel", onDismiss)
-            MainAction("Remove", onClick = onRemove)
+            SecondaryButton(tr("Cancel"), onDismiss)
+            MainAction(tr("Remove"), onClick = onRemove)
         },
     ) {
-        Lead("Mizune signs out and forgets this server. Nothing is deleted from the server.")
+        Lead(tr("Mizune signs out and forgets this server. Nothing is deleted from the server."))
     }
 }
 
 @Composable
 internal fun RemoveFolderDialog(onDismiss: () -> Unit, onRemove: () -> Unit) {
     ServerDialog(
-        title = "Remove your media folder?",
+        title = tr("Remove your media folder?"),
         onDismiss = onDismiss,
         actions = {
             Spacer(Modifier.weight(1f))
-            SecondaryButton("Cancel", onDismiss)
-            MainAction("Remove", onClick = onRemove)
+            SecondaryButton(tr("Cancel"), onDismiss)
+            MainAction(tr("Remove"), onClick = onRemove)
         },
     ) {
         DialogParagraph(
-            "Mizune stops listing the videos in this folder. Nothing is deleted from your computer, " +
-                "and if you choose the folder again, your progress is still there.",
+            tr("Mizune stops listing the videos in this folder. Nothing is deleted from your computer, and if you choose the folder again, your progress is still there."),
         )
     }
 }

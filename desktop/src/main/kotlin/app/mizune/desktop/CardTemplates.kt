@@ -21,7 +21,7 @@ internal const val SAMPLE_AUDIO = "mizune-sample.ogg"
 internal const val SAMPLE_IMAGE = "mizune-sample.webp"
 
 /** Anki's own look for a new note type ("Basic"), for while there's no note type to ask about. */
-internal val PLAIN_LOOK = CardLook(
+internal fun plainLook(meaning: String) = CardLook(
     templates = listOf(
         CardTemplate(
             "Card 1",
@@ -33,7 +33,7 @@ internal val PLAIN_LOOK = CardLook(
     fields = mapOf(
         "Sentence" to "今日はいい<b>天気</b>ですね",
         "Word" to "天気[てんき]",
-        "Meaning" to "weather; the elements",
+        "Meaning" to meaning,
         "Picture" to "<img alt=\"snapshot\" src=\"$SAMPLE_IMAGE\">",
         "Audio" to "[sound:$SAMPLE_AUDIO]",
     ),

@@ -1,5 +1,7 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
+import app.mizune.ui.languageLabel
 import app.mizune.ui.Scrollbar
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -41,7 +43,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,7 +79,6 @@ import androidx.compose.ui.unit.sp
 import app.mizune.anki.AnkiConnect
 import app.mizune.anki.MizuneNoteType
 import app.mizune.browser.ExtensionEngine.AnkiStart
-import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryInfo
 import app.mizune.library.isVideoName
 import app.mizune.subs.SubtitleFiles
@@ -133,7 +133,7 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             when (shown) {
-                                OnboardingStep.Welcome -> WelcomeStep(onStart = { go(OnboardingStep.Look) })
+                                OnboardingStep.Welcome -> WelcomeStep(app.settings, onStart = { go(OnboardingStep.Look) })
                                 OnboardingStep.Look -> LookStep(app)
                                 OnboardingStep.Peek -> PeekStep(app)
                                 OnboardingStep.Videos -> VideosStep(app)
@@ -152,11 +152,11 @@ fun Onboarding(app: DesktopApp, onFinish: () -> Unit, start: OnboardingStep = On
                 Footer(
                     onBack = { go(OnboardingStep.entries[step.ordinal - 1]) },
                     next = when (step) {
-                        OnboardingStep.Videos -> if (app.settings.libraryRoot == null && app.servers.accounts.isEmpty()) "Skip for now" else "Continue"
-                        OnboardingStep.Anki -> "Continue"
-                        OnboardingStep.Browser -> if (gotExtension) "Continue" else "Maybe later"
-                        OnboardingStep.Done -> "Start watching"
-                        else -> "Continue"
+                        OnboardingStep.Videos -> if (app.settings.libraryRoot == null && app.servers.accounts.isEmpty()) tr("Skip for now") else tr("Continue")
+                        OnboardingStep.Anki -> tr("Continue")
+                        OnboardingStep.Browser -> if (gotExtension) tr("Continue") else tr("Maybe later")
+                        OnboardingStep.Done -> tr("Start watching")
+                        else -> tr("Continue")
                     },
                     onNext = {
                         when (step) {
@@ -176,26 +176,27 @@ enum class OnboardingStep { Welcome, Look, Peek, Videos, Dictionaries, Anki, Wor
 // ---- the steps ----
 
 @Composable
-private fun ColumnScope.WelcomeStep(onStart: () -> Unit) {
+private fun ColumnScope.WelcomeStep(settings: Settings, onStart: () -> Unit) {
     Mascot(170.dp)
     Spacer(Modifier.height(18.dp))
     Eyebrow("ようこそ")
-    Headline("Welcome to Mizune")
+    Headline(tr("Welcome to Mizune"))
     Spacer(Modifier.height(12.dp))
     Body(
-        "Watch the shows you love in Japanese, look up any word with a click, and keep the ones " +
-            "you want as flashcards. A minute of setting up and you're watching.",
+        tr("Watch the shows you love in Japanese, look up any word with a click, and keep the ones you want as flashcards. A minute of setting up and you're watching."),
     )
     Spacer(Modifier.height(30.dp))
-    BigButton("Let's get started", onStart)
+    BigButton(tr("Let's get started"), onStart)
+    Spacer(Modifier.height(18.dp))
+    InterfaceLanguageSelect(settings)
 }
 
 @Composable
 private fun ColumnScope.LookStep(app: DesktopApp) {
-    Eyebrow("Step 1 of 7")
-    Headline("Pick a look")
+    Eyebrow(tr("Step 1 of 7"))
+    Headline(tr("Pick a look"))
     Spacer(Modifier.height(10.dp))
-    Body("Your eyes, your call. Auto follows your computer's light and dark mode.")
+    Body(tr("Your eyes, your call. Auto follows your computer's light and dark mode."))
     Spacer(Modifier.height(26.dp))
     ThemePicker(app.settings)
 }
@@ -206,24 +207,24 @@ private fun ColumnScope.PeekStep(app: DesktopApp) {
     LaunchedEffect(Unit) {
         // a first guess: the computer's own language, when it's one on offer
         if (!settings.peekLanguageChosen) {
-            SubtitleFiles.codeForTag(Locale.getDefault().toLanguageTag())
+            (settings.uiLanguage ?: SubtitleFiles.codeForTag(Locale.getDefault(Locale.Category.DISPLAY).toLanguageTag()))
                 ?.takeIf { SubtitleFiles.language(it) != null && it != settings.targetLanguage }
                 ?.let(settings::updatePeekLanguage)
         }
     }
-    Eyebrow("Step 2 of 7")
-    Headline("Peek in your language")
+    Eyebrow(tr("Step 2 of 7"))
+    Headline(tr("Peek in your language"))
     Spacer(Modifier.height(10.dp))
     Body(
-        "Stuck on a line? Hold i and it shows in a language you know. Pick yours, or turn peeking " +
-            "off if you'd rather not be tempted.",
+        tr("Stuck on a line? Hold i and it shows in a language you know. Pick yours, or turn peeking off if you'd rather not be tempted."),
     )
     Spacer(Modifier.height(24.dp))
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SubtitleFiles.LANGUAGES.filter { it.code != settings.targetLanguage }.chunked(4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { language ->
-                    LanguageTile(language.name, language.native.takeIf { it != language.name }, settings.peekLanguage == language.code, Modifier.weight(1f)) {
+                    val label = languageLabel(language.code)
+                    LanguageTile(label, language.native.takeIf { it != label }, settings.peekLanguage == language.code, Modifier.weight(1f)) {
                         settings.updatePeekLanguage(language.code)
                     }
                 }
@@ -231,17 +232,18 @@ private fun ColumnScope.PeekStep(app: DesktopApp) {
             }
         }
         Spacer(Modifier.height(4.dp))
-        LanguageTile("No peeking", "Holding i shows nothing. For the strong-willed.", settings.peekLanguage == null, Modifier.fillMaxWidth()) {
+        LanguageTile(tr("No peeking"), tr("Holding i shows nothing. For the strong-willed."), settings.peekLanguage == null, Modifier.fillMaxWidth()) {
             settings.updatePeekLanguage(null)
         }
     }
     Spacer(Modifier.height(14.dp))
     Text(
-        settings.peekLanguage?.let(::peekLanguageNote) ?: "You can change this any time in Settings › General.",
+        settings.peekLanguage?.let(::peekLanguageNote) ?: tr("You can change this any time in Settings › General."),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
     )
+    PictureModels(app, setup = true)
 }
 
 @Composable
@@ -250,12 +252,11 @@ private fun ColumnScope.VideosStep(app: DesktopApp) {
     val folder = settings.libraryRoot?.let(::File)
     var count by remember(folder) { mutableStateOf<Int?>(null) }
     LaunchedEffect(folder) { if (folder != null) count = withContext(Dispatchers.IO) { countVideos(folder) } }
-    Eyebrow("Step 3 of 7")
-    Headline("Where do your videos live?")
+    Eyebrow(tr("Step 3 of 7"))
+    Headline(tr("Where do your videos live?"))
     Spacer(Modifier.height(10.dp))
     Body(
-        "Pick the folder that holds your shows. Each folder inside becomes a series, and subtitles " +
-            "sitting next to a video are found on their own.",
+        tr("Pick the folder that holds your shows. Each folder inside becomes a series, and subtitles sitting next to a video are found on their own."),
     )
     Spacer(Modifier.height(26.dp))
     val choose = {
@@ -279,84 +280,48 @@ private fun ColumnScope.VideosStep(app: DesktopApp) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FolderIcon(scheme.primary, filled = folder != null)
             if (folder == null) {
-                Text("Choose a folder", style = MaterialTheme.typography.titleMedium, color = scheme.primary)
-                Text("Anywhere on this computer or a drive", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text(tr("Choose a folder"), style = MaterialTheme.typography.titleMedium, color = scheme.primary)
+                Text(tr("Anywhere on this computer or a drive"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             } else {
                 Text(folder.name.ifEmpty { folder.path }, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
                 Text(
                     when (val n = count) {
-                        null -> "Looking for videos…"
-                        0 -> "No videos in here yet, and that's fine"
-                        1 -> "1 video found"
-                        else -> "${if (n >= MAX_COUNT) "$MAX_COUNT+" else n} videos found"
+                        null -> tr("Looking for videos…")
+                        0 -> tr("No videos in here yet, and that's fine")
+                        1 -> tr("1 video found")
+                        else -> tr("{0} videos found", if (n >= MAX_COUNT) "$MAX_COUNT+" else n)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
-                Text("Change…", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                Text(tr("Change…"), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
             }
         }
     }
     Spacer(Modifier.height(14.dp))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Watching from Plex or Jellyfin?", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        TextAction("Add a server instead", { app.servers.openSignIn() }, style = MaterialTheme.typography.bodySmall)
+        Text(tr("Watching from Plex or Jellyfin?"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        TextAction(tr("Add a server instead"), { app.servers.openSignIn() }, style = MaterialTheme.typography.bodySmall)
     }
 }
 
 @Composable
 private fun ColumnScope.DictionariesStep(app: DesktopApp) {
     var installed by remember { mutableStateOf<List<DictionaryInfo>>(emptyList()) }
-    val setup by app.setupStatus.collectAsState()
-    val installs by app.catalogInstalls.collectAsState()
-    LaunchedEffect(setup, installs) { installed = withContext(Dispatchers.IO) { app.database.dictionaries() } }
-    Eyebrow("Step 4 of 7")
-    Headline("Your dictionaries")
+    LaunchedEffect(app.dictionaryChanges) { installed = withContext(Dispatchers.IO) { app.database.dictionaries() } }
+    Eyebrow(tr("Step 4 of 7"))
+    Headline(tr("Your dictionaries"))
     Spacer(Modifier.height(10.dp))
-    Body(
-        "Words are looked up in dictionaries kept on this computer. JMdict comes built in, and a " +
-            "frequency list and a dictionary of names are downloaded from their makers.",
-    )
+    Body(tr("Download a dictionary to look up Japanese words and save definitions on Anki cards. Once installed, dictionaries work offline."))
     Spacer(Modifier.height(24.dp))
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        DictionaryRow(
-            name = "JMdict",
-            detail = "The free Japanese–English dictionary everything else builds on.",
-            badge = "Built in",
-            trailing = { Status(setup ?: "Installed", done = setup == null) },
-        )
-        // nothing to choose: they're sent for as the app first starts
-        for (entry in DictionaryCatalog.DEFAULTS) {
-            Divider()
-            val state = installs[entry.id]
-            val fetch = { app.installFromCatalog(listOf(entry)) }
-            DictionaryRow(
-                name = entry.name,
-                detail = entry.description,
-                badge = null,
-                trailing = {
-                    when {
-                        state is DesktopApp.CatalogInstall.Failed -> Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            InstallStatus(state)
-                            TextAction("Try again", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, onClick = fetch)
-                        }
-                        state != null && state != DesktopApp.CatalogInstall.Done -> InstallStatus(state)
-                        DictionaryCatalog.installed(entry, installed) != null -> Status("Installed", done = true)
-                        // (the setup's being gone through again on an install that never sent for it, or it was removed)
-                        else -> TextAction("Download", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, onClick = fetch)
-                    }
-                },
-            )
-        }
+        DictionaryDownloads(app, installed, setup = true)
     }
     Spacer(Modifier.height(14.dp))
     Text(
-        "Jitendex and any other Yomitan dictionary can be added in Settings › Dictionaries.",
+        tr("You can download, reorder or import Yomitan dictionaries in Settings › Dictionaries."),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -402,12 +367,11 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
     val scope = rememberCoroutineScope()
     var opening by remember { mutableStateOf<AnkiStart?>(null) }
     val scheme = MaterialTheme.colorScheme
-    Eyebrow("Step 5 of 7 · Optional")
-    Headline("Make flashcards with Anki")
+    Eyebrow(tr("Step 5 of 7 · Optional"))
+    Headline(tr("Make flashcards with Anki"))
     Spacer(Modifier.height(10.dp))
     Body(
-        "Look up a word, press A, and it becomes an Anki card with the sentence, its audio and a " +
-            "still from the scene.",
+        tr("Look up a word, press A, and it becomes an Anki card with the sentence, its audio and a still from the scene."),
     )
     Spacer(Modifier.height(24.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant)) {
@@ -418,13 +382,13 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Make Anki cards", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(tr("Make Anki cards"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 Text(
                     when {
-                        !settings.ankiEnabled -> "Turn them on whenever you like, under Settings › Anki."
+                        !settings.ankiEnabled -> tr("Turn them on whenever you like, under Settings › Anki.")
                         settings.ankiDeck == MizuneNoteType.DECK ->
-                            if (made) "Mizune made a deck for them in Anki, called Mizune." else "They go in the Mizune deck."
-                        else -> "They go in ${settings.ankiDeck}."
+                            if (made) tr("Mizune made a deck for them in Anki, called Mizune.") else tr("They go in the Mizune deck.")
+                        else -> tr("They go in {0}.", settings.ankiDeck)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
@@ -448,26 +412,26 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         when (running) {
-                            true -> "Anki is open and ready"
-                            false -> if (opening == AnkiStart.Opening || opening == AnkiStart.Running) "Waiting for Anki…" else "Anki isn't answering"
-                            null -> "Looking for Anki…"
+                            true -> tr("Anki is open and ready")
+                            false -> if (opening == AnkiStart.Opening || opening == AnkiStart.Running) tr("Waiting for Anki…") else tr("Anki isn't answering")
+                            null -> tr("Looking for Anki…")
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
                         when {
-                            running == null -> "Cards go into Anki, a free flashcard app."
-                            running == false && opening == AnkiStart.NotFound -> "Mizune couldn't find Anki. Get it below, then open it."
-                            running == false -> "Cards need Anki, with the AnkiConnect add-on. Set it up now, or when you add your first card."
-                            else -> "Mizune opens it when you add a card, if it's closed."
+                            running == null -> tr("Cards go into Anki, a free flashcard app.")
+                            running == false && opening == AnkiStart.NotFound -> tr("Mizune couldn't find Anki. Get it below, then open it.")
+                            running == false -> tr("Cards need Anki, with the AnkiConnect add-on. Set it up now, or when you add your first card.")
+                            else -> tr("Mizune opens it when you add a card, if it's closed.")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
                 }
                 if (running == false) {
-                    TextAction("Open Anki", color = scheme.primary, onClick = {
+                    TextAction(tr("Open Anki"), color = scheme.primary, onClick = {
                         scope.launch { opening = withContext(Dispatchers.IO) { AnkiLauncher.open() } }
                     })
                 }
@@ -475,22 +439,21 @@ private fun ColumnScope.AnkiStep(app: DesktopApp) {
             // the first time: Anki, then AnkiConnect, then Anki again so the add-on starts
             if (running == false) {
                 Divider()
-                AnkiSetupRow(1, "Get Anki, if you haven't already. It's free.") {
+                AnkiSetupRow(1, tr("Get Anki, if you haven't already. It's free.")) {
                     TextAction("apps.ankiweb.net ↗", color = scheme.primary, style = MaterialTheme.typography.bodySmall, onClick = { openInBrowser(ANKI_PAGE) })
                 }
                 Divider()
-                AnkiSetupRow(2, "In Anki, choose Tools › Add-ons › Get Add-ons…, paste this code and click OK.") {
+                AnkiSetupRow(2, tr("In Anki, choose Tools › Add-ons › Get Add-ons…, paste this code and click OK.")) {
                     CodeChip(ANKICONNECT_CODE)
                 }
                 Divider()
-                AnkiSetupRow(3, "Close Anki and open it again. This step notices once it's ready.") {}
+                AnkiSetupRow(3, tr("Close Anki and open it again. This step notices once it's ready.")) {}
             }
         }
     }
     Spacer(Modifier.height(14.dp))
     Text(
-        "Cards go in a deck called Mizune, with Mizune's own note type, both made in Anki for you. " +
-            "Choose others under Settings › Anki.",
+        tr("Cards go in a deck called Mizune, with Mizune's own note type, both made in Anki for you. Choose others under Settings › Anki."),
         style = MaterialTheme.typography.bodySmall,
         color = scheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -533,32 +496,32 @@ private fun CodeChip(code: String) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(code, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = scheme.onSurface)
-        Text(if (copied) "Copied" else "Copy", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+        Text(if (copied) tr("Copied") else tr("Copy"), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
     }
 }
 
 @Composable
 private fun ColumnScope.WordsStep(settings: Settings) {
-    Eyebrow("Step 6 of 7")
-    Headline("Word highlighting")
+    Eyebrow(tr("Step 6 of 7"))
+    Headline(tr("Word highlighting"))
     Spacer(Modifier.height(10.dp))
-    Body("Choose which words stand out in Japanese subtitles and which words Mizune looks up first.")
+    Body(tr("Choose which words stand out in Japanese subtitles and which words Mizune looks up first."))
     Spacer(Modifier.height(24.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-        ToggleRow("Colour words by frequency", "Less common words appear in blue and rare words in purple. Automatic lookup favours common words.",
+        ToggleRow(tr("Colour words by frequency"), tr("Less common words appear in blue and rare words in purple. Automatic lookup favours common words."),
             settings.frequencyColours, settings::updateFrequencyColours)
         if (settings.ankiEnabled) {
             Divider()
-            ToggleRow("Highlight words with Anki", "Dim words you know and look up unfamiliar words first.",
+            ToggleRow(tr("Highlight words with Anki"), tr("Dim words you know and look up unfamiliar words first."),
                 settings.highlightWithAnki, settings::updateHighlightWithAnki)
             Divider()
-            ToggleRow("Show known word percentage", "See how much of each episode’s vocabulary you know in the library.",
+            ToggleRow(tr("Show known word percentage"), tr("See how much of each episode’s vocabulary you know in the library."),
                 settings.showComprehension, settings::updateShowComprehension)
             if (settings.highlightWithAnki || settings.showComprehension) {
                 Divider()
                 SubtitleDeckRow(settings, inset = 0.dp)
                 Divider()
-                ToggleRow("Mature cards only", "Count a word as known when a card has a review interval of at least 21 days.",
+                ToggleRow(tr("Mature cards only"), tr("Count a word as known when a card has a review interval of at least 21 days."),
                     settings.matureOnly, settings::updateMatureOnly)
             }
         }
@@ -567,21 +530,20 @@ private fun ColumnScope.WordsStep(settings: Settings) {
 
 @Composable
 private fun ColumnScope.BrowserStep(onOpened: () -> Unit) {
-    Eyebrow("Step 7 of 7 · Optional")
-    Headline("Mizune in your browser")
+    Eyebrow(tr("Step 7 of 7 · Optional"))
+    Headline(tr("Mizune in your browser"))
     Spacer(Modifier.height(10.dp))
     Body(
-        "The browser extension brings lookups and Anki cards to Netflix and YouTube. With this app " +
-            "on the same computer, it uses the same dictionaries, Anki settings and keys.",
+        tr("The browser extension brings lookups and Anki cards to Netflix and YouTube. With this app on the same computer, it uses the same dictionaries, Anki settings and keys."),
     )
     Spacer(Modifier.height(24.dp))
     val scheme = MaterialTheme.colorScheme
     val firefoxInReview = rememberFirefoxInReview()
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant)) {
         listOf(
-            Triple("Chrome", "And Edge, Brave and other browsers built on Chromium.", BrowserHost.CHROME_STORE),
+            Triple("Chrome", tr("And Edge, Brave and other browsers built on Chromium."), BrowserHost.CHROME_STORE),
             // until Firefox Add-ons lists it, nothing to get there
-            Triple("Firefox", if (firefoxInReview) "Waiting for Mozilla's review." else "Firefox 128 or newer.", BrowserHost.FIREFOX_STORE.takeUnless { firefoxInReview }),
+            Triple("Firefox", if (firefoxInReview) tr("Waiting for Mozilla's review.") else tr("Firefox 128 or newer."), BrowserHost.FIREFOX_STORE.takeUnless { firefoxInReview }),
         ).forEachIndexed { i, (name, detail, store) ->
             if (i > 0) Divider()
             val open = store?.let {
@@ -591,14 +553,14 @@ private fun ColumnScope.BrowserStep(onOpened: () -> Unit) {
                 }
             }
             DictionaryRow(name = name, detail = detail, badge = null, onClick = open) {
-                if (open != null) Text("Get it ↗", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-                else Text("In review", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+                if (open != null) Text(tr("Get it ↗"), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                else Text(tr("In review"), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
             }
         }
     }
     Spacer(Modifier.height(14.dp))
     Text(
-        "It's free, like the app. You can get it any time from mizune.app.",
+        tr("It's free, like the app. You can get it any time from mizune.app."),
         style = MaterialTheme.typography.bodySmall,
         color = scheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -613,12 +575,11 @@ private fun ColumnScope.DoneStep(app: DesktopApp) {
     Mascot(150.dp)
     Spacer(Modifier.height(18.dp))
     Eyebrow("準備完了")
-    Headline("You're all set!")
+    Headline(tr("You're all set!"))
     Spacer(Modifier.height(12.dp))
     Body(
-        "Thank you for giving Mizune a go. It's young and growing quickly, and new versions " +
-            "arrive on their own, with a note on what's new." +
-            if (busy) " Your dictionaries are still settling in; they'll be ready in a minute." else "",
+        tr("Thank you for giving Mizune a go. It's young and growing quickly, and new versions arrive on their own, with a note on what's new.") +
+            if (busy) tr(" Your dictionaries are still settling in; they'll be ready in a minute.") else "",
     )
     Spacer(Modifier.height(24.dp))
     val scheme = MaterialTheme.colorScheme
@@ -626,9 +587,9 @@ private fun ColumnScope.DoneStep(app: DesktopApp) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant).padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Tip(listOf("Space"), "Play and pause")
-        Tip(listOf("↑", "↓"), "The previous or next line")
-        Tip(listOf("A"), "Turn the word you looked up into an Anki card")
+        Tip(listOf(tr("Space")), tr("Play and pause"))
+        Tip(listOf("↑", "↓"), tr("The previous or next line"))
+        Tip(listOf("A"), tr("Turn the word you looked up into an Anki card"))
     }
     Spacer(Modifier.height(12.dp))
     // the counts start once this is done, so turning them off here means none are sent
@@ -638,16 +599,16 @@ private fun ColumnScope.DoneStep(app: DesktopApp) {
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Send anonymous usage counts", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(tr("Send anonymous usage counts"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             Text(USAGE_STATS_DETAIL, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
         Toggle(app.settings.usageStats, app.settings::updateUsageStats)
     }
     Spacer(Modifier.height(16.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Found a bug, or wish it did something? ", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        Text(tr("Found a bug, or wish it did something? "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         TextAction(
-            "Tell us on GitHub ↗",
+            tr("Tell us on GitHub ↗"),
             onClick = { openInBrowser(Updates.ISSUES_PAGE) },
             color = scheme.primary,
             style = MaterialTheme.typography.bodySmall,
@@ -678,7 +639,7 @@ private fun Footer(onBack: () -> Unit, next: String, onNext: () -> Unit) {
         Modifier.widthIn(max = 580.dp).fillMaxWidth().padding(horizontal = 32.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextAction("‹  Back", onClick = onBack)
+        TextAction(tr("‹  Back"), onClick = onBack)
         Spacer(Modifier.weight(1f))
         Button(onClick = onNext, shape = RoundedCornerShape(10.dp), elevation = null) {
             Text(next, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
@@ -779,7 +740,7 @@ private fun Body(text: String) {
 }
 
 @Composable
-private fun DictionaryRow(
+internal fun DictionaryRow(
     name: String,
     detail: String,
     badge: String?,
@@ -865,44 +826,8 @@ private fun LanguageTile(title: String, detail: String?, selected: Boolean, modi
 }
 
 @Composable
-private fun Divider() {
+internal fun Divider() {
     Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(1.dp).background(MaterialTheme.colorScheme.hairline))
-}
-
-@Composable
-private fun Status(text: String, done: Boolean) {
-    Text(
-        (if (done) "✓  " else "") + text,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.widthIn(max = 200.dp),
-    )
-}
-
-@Composable
-private fun InstallStatus(state: DesktopApp.CatalogInstall) {
-    when (state) {
-        DesktopApp.CatalogInstall.Queued -> Status("Waiting its turn…", done = false)
-        is DesktopApp.CatalogInstall.Downloading -> Column(Modifier.width(110.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Downloading", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            LinearProgressIndicator(
-                progress = { state.fraction },
-                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                drawStopIndicator = {},
-            )
-        }
-        is DesktopApp.CatalogInstall.Importing -> Status("Setting up… ${"%,d".format(state.terms)}", done = false)
-        DesktopApp.CatalogInstall.Done -> Status("Installed", done = true)
-        is DesktopApp.CatalogInstall.Failed -> Text(
-            "Couldn't download",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-        )
-    }
 }
 
 @Composable

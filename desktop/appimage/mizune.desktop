@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Mizune
-Comment=Japanese video player with a built-in dictionary
+Comment=Japanese video player with dictionary lookup
 Exec=mizune %f
 Icon=mizune
 Categories=AudioVideo;Video;Education;

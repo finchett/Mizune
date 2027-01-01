@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -39,9 +40,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class AnkiProblem(val message: String) {
-    Closed("Anki isn't running"),
-    Unreachable("AnkiConnect isn't responding"),
+internal enum class AnkiProblem {
+    Closed, Unreachable;
+
+    val message: String get() = when (this) {
+        Closed -> tr("Anki isn't running")
+        Unreachable -> tr("AnkiConnect isn't responding")
+    }
 }
 
 internal class AnkiWarning(val problem: AnkiProblem, val action: String, val retry: () -> Unit)
@@ -81,11 +86,11 @@ internal fun rememberAnkiWarning(
         } while (focused)
     }
     val current = problem ?: return null
-    if (current == AnkiProblem.Unreachable) return AnkiWarning(current, "Retry") { refresh++ }
+    if (current == AnkiProblem.Unreachable) return AnkiWarning(current, tr("Retry")) { refresh++ }
     val label = when {
-        opening -> "Opening…"
-        failed -> "Try again"
-        else -> "Open Anki"
+        opening -> tr("Opening…")
+        failed -> tr("Try again")
+        else -> tr("Open Anki")
     }
     return AnkiWarning(current, label) {
         if (!opening) {

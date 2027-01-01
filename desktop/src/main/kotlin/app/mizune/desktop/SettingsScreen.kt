@@ -1,5 +1,10 @@
 package app.mizune.desktop
 
+import java.util.Locale
+import app.mizune.ui.languageLabel
+import app.mizune.ui.label
+import app.mizune.ui.tr
+import app.mizune.ui.InterfaceLanguage
 import app.mizune.servers.ServerStatus
 import app.mizune.servers.ServerAccount
 import androidx.compose.ui.text.input.VisualTransformation
@@ -113,8 +118,6 @@ import app.mizune.anki.MizuneNoteType
 import app.mizune.anki.ankiConnectUri
 import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryInfo
-import app.mizune.dictionary.YomitanImporter
-import app.mizune.subs.ImageSubtitles
 import app.mizune.subs.SubtitleFiles
 import app.mizune.ui.AppTheme
 import kotlinx.coroutines.Dispatchers
@@ -128,7 +131,7 @@ import app.mizune.ui.serverDetail
 import app.mizune.ui.warningInk
 
 /** The panes of the settings screen, in the order they appear in its sidebar. */
-enum class SettingsPane(val label: String) {
+enum class SettingsPane(private val title: String) {
     General("General"),
     Dictionaries("Dictionaries"),
     Playback("Playback"),
@@ -136,7 +139,9 @@ enum class SettingsPane(val label: String) {
     Anki("Anki"),
     Keyboard("Keyboard"),
     /** Opened from the app's name at the foot of the sidebar, not listed with the rest. */
-    About("About"),
+    About("About");
+
+    val label: String get() = tr(title)
 }
 
 private val SidebarWidth = 216.dp
@@ -239,7 +244,7 @@ fun SettingsSidebar(
             Box(Modifier.fillMaxWidth().height(HeaderHeight).movesWindow().padding(end = 10.dp)) {
                 // clear of the traffic lights on macOS
                 Text(
-                    "Settings",
+                    tr("Settings"),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.align(Alignment.CenterStart).padding(start = HeaderStart),
                 )
@@ -283,7 +288,7 @@ fun SettingsSidebar(
                 Column(Modifier.weight(1f)) {
                     Text("Mizune", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Text(
-                        "Version $APP_VERSION" + if (update == UpdateState.UpToDate) " · latest" else "",
+                        tr("Version {0}", APP_VERSION) + if (update == UpdateState.UpToDate) tr(" · latest") else "",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -302,11 +307,11 @@ fun SettingsSidebar(
 @Composable
 private fun UpdateLine(update: UpdateState) {
     val text = when (update) {
-        is UpdateState.Waiting -> "${update.version} waits for an unmetered connection"
-        is UpdateState.Downloading -> "${update.version} on its way · ${(update.progress * 100).toInt()}%"
-        is UpdateState.Ready -> "${update.version} is ready to install"
-        is UpdateState.Offered -> "${update.version} is out"
-        is UpdateState.Available -> "${update.version} is out"
+        is UpdateState.Waiting -> tr("{0} waits for an unmetered connection", update.version)
+        is UpdateState.Downloading -> tr("{0} on its way · {1}%", update.version, (update.progress * 100).toInt())
+        is UpdateState.Ready -> tr("{0} is ready to install", update.version)
+        is UpdateState.Offered -> tr("{0} is out", update.version)
+        is UpdateState.Available -> tr("{0} is out", update.version)
         else -> return
     }
     val lit = update is UpdateState.Ready || update is UpdateState.Offered || update is UpdateState.Available
@@ -398,17 +403,17 @@ private fun NavItem(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun GeneralPane(app: DesktopApp) {
     val settings = app.settings
     var removingFolder by remember { mutableStateOf(false) }
-    Section("Library") {
+    Section(tr("Library")) {
         Card {
             SettingRow(
-                title = "Media folder",
-                detail = settings.libraryRoot ?: "No folder chosen",
+                title = tr("Media folder"),
+                detail = settings.libraryRoot ?: tr("No folder chosen"),
                 detailMono = settings.libraryRoot != null,
             ) {
-                SmallButton(if (settings.libraryRoot == null) "Choose…" else "Change…") {
+                SmallButton(if (settings.libraryRoot == null) tr("Choose…") else tr("Change…")) {
                     chooseFolder(settings.libraryRoot?.let(::File))?.let { settings.updateLibraryRoot(it.path) }
                 }
-                if (settings.libraryRoot != null) SmallButton("Remove…") { removingFolder = true }
+                if (settings.libraryRoot != null) SmallButton(tr("Remove…")) { removingFolder = true }
             }
         }
     }
@@ -419,9 +424,13 @@ private fun GeneralPane(app: DesktopApp) {
         }
     }
     MediaServersSection(app.servers)
-    Section("Languages") {
+    Section(tr("Languages")) {
         Card {
-            SettingRow("Studying") {
+            SettingRow(tr("Interface language")) {
+                InterfaceLanguageSelect(settings)
+            }
+            RowDivider()
+            SettingRow(tr("Studying")) {
                 LanguageSelect(settings.targetLanguage, allowNone = false) {
                     it?.let(settings::updateTargetLanguage)
                 }
@@ -429,8 +438,8 @@ private fun GeneralPane(app: DesktopApp) {
             RowDivider()
             val peekKey = settings.keyMap.label(PlayerAction.Peek)
             SettingRow(
-                "Peek language",
-                detail = peekKey?.let { "Hold $it to show subtitles in this language" } ?: "Hold the line to show subtitles in this language",
+                tr("Peek language"),
+                detail = peekKey?.let { tr("Hold {0} to show subtitles in this language", it) } ?: tr("Hold the line to show subtitles in this language"),
                 detailKey = peekKey,
                 note = settings.peekLanguage?.let(::peekLanguageNote),
             ) {
@@ -438,17 +447,18 @@ private fun GeneralPane(app: DesktopApp) {
             }
         }
     }
-    Section("Browser") {
+    PictureModels(app)
+    Section(tr("Browser")) {
         Card {
             BrowserExtensionRow(settings)
         }
     }
-    Section("Updates") {
+    Section(tr("Updates")) {
         Card {
             if (app.updater.updatesItself) {
                 ToggleRow(
-                    "Update automatically",
-                    "Downloads new versions in the background, over connections that aren't metered, and puts them in when you quit",
+                    tr("Update automatically"),
+                    tr("Downloads new versions in the background, over connections that aren't metered, and puts them in when you quit"),
                     settings.autoUpdate,
                 ) {
                     settings.updateAutoUpdate(it)
@@ -457,16 +467,16 @@ private fun GeneralPane(app: DesktopApp) {
                 RowDivider()
             }
             ToggleRow(
-                "Show updates in the header",
-                "A new version shows at the top of the library, as well as here",
+                tr("Show updates in the header"),
+                tr("A new version shows at the top of the library, as well as here"),
                 settings.updatesInHeader, settings::updateUpdatesInHeader,
             )
         }
     }
-    Section("Privacy") {
+    Section(tr("Privacy")) {
         Card {
             ToggleRow(
-                "Send anonymous usage counts",
+                tr("Send anonymous usage counts"),
                 USAGE_STATS_DETAIL,
                 settings.usageStats, settings::updateUsageStats,
             )
@@ -479,10 +489,10 @@ private fun GeneralPane(app: DesktopApp) {
 internal fun MediaServersSection(servers: MediaServers) {
     val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf<ServerAccount?>(null) }
-    Section("Media servers") {
+    Section(tr("Media servers")) {
         Card {
             if (servers.accounts.isEmpty()) {
-                SettingRow("No media servers", "Jellyfin is added by its address, and Plex with your Plex account.")
+                SettingRow(tr("No media servers"), tr("Jellyfin is added by its address, and Plex with your Plex account."))
             }
             servers.accounts.forEachIndexed { i, account ->
                 if (i > 0) RowDivider()
@@ -497,11 +507,11 @@ internal fun MediaServersSection(servers: MediaServers) {
                             detailColor = if (fine) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.warningInk,
                         ) {
                             if (status == ServerStatus.SignedOut) {
-                                SmallButton("Sign in…") { servers.openSignIn(account) }
+                                SmallButton(tr("Sign in…")) { servers.openSignIn(account) }
                             } else {
-                                SmallButton("Sign out") { scope.launch(Dispatchers.IO) { servers.signOut(account) } }
+                                SmallButton(tr("Sign out")) { scope.launch(Dispatchers.IO) { servers.signOut(account) } }
                             }
-                            SmallButton("Remove…") { removing = account }
+                            SmallButton(tr("Remove…")) { removing = account }
                         }
                     }
                 }
@@ -513,7 +523,7 @@ internal fun MediaServersSection(servers: MediaServers) {
                     .padding(horizontal = 6.dp, vertical = 6.dp),
             ) {
                 TextAction(
-                    "+ Add a server…",
+                    tr("+ Add a server…"),
                     onClick = { servers.openSignIn() },
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall,
@@ -522,7 +532,7 @@ internal fun MediaServersSection(servers: MediaServers) {
         }
         if (servers.accounts.isNotEmpty()) {
             Text(
-                "To list a server's shows among your own folders rather than in their own group, choose Mixed in from the server's icon at the top of the library.",
+                tr("To list a server's shows among your own folders rather than in their own group, choose Mixed in from the server's icon at the top of the library."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 2.dp, top = 8.dp),
@@ -530,7 +540,7 @@ internal fun MediaServersSection(servers: MediaServers) {
         }
         if (servers.keptInFile) {
             Text(
-                "Your server sign-in is kept in a file in Mizune's data folder, as there's no system keyring to hold it.",
+                tr("Your server sign-in is kept in a file in Mizune's data folder, as there's no system keyring to hold it."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 2.dp, top = 8.dp),
@@ -553,10 +563,10 @@ private fun SubtitleSourcesSection(sources: SubtitleSources) {
     var removing by remember { mutableStateOf<SubtitleSource?>(null) }
     var tagging by remember { mutableStateOf<SubtitleSource?>(null) }
     LaunchedEffect(sources.sources.map { it.id }) { withContext(Dispatchers.IO) { sources.check() } }
-    Section("Subtitle sources") {
+    Section(tr("Subtitle sources")) {
         Card {
             if (sources.sources.isEmpty()) {
-                SettingRow("No subtitle sources", "Add a site you have an account on to look for subtitles there.")
+                SettingRow(tr("No subtitle sources"), tr("Add a site you have an account on to look for subtitles there."))
             }
             sources.sources.forEachIndexed { i, source ->
                 if (i > 0) RowDivider()
@@ -568,8 +578,8 @@ private fun SubtitleSourcesSection(sources: SubtitleSources) {
                     detailMono = problem == null,
                     detailColor = if (problem == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.warningInk,
                 ) {
-                    SmallButton("Tags…") { tagging = source }
-                    SmallButton("Remove…") { removing = source }
+                    SmallButton(tr("Tags…")) { tagging = source }
+                    SmallButton(tr("Remove…")) { removing = source }
                 }
             }
             Row(
@@ -578,7 +588,7 @@ private fun SubtitleSourcesSection(sources: SubtitleSources) {
                     .padding(horizontal = 6.dp, vertical = 6.dp),
             ) {
                 TextAction(
-                    "+ Add a source…",
+                    tr("+ Add a source…"),
                     onClick = { adding = true },
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall,
@@ -586,14 +596,14 @@ private fun SubtitleSourcesSection(sources: SubtitleSources) {
             }
         }
         Text(
-            SUBTITLE_SOURCES_NOTE + " To choose a subtitle file yourself, whatever its name, use Add subtitles in the player's menu.",
+            SUBTITLE_SOURCES_NOTE + tr(" To choose a subtitle file yourself, whatever its name, use Add subtitles in the player's menu."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 2.dp, top = 8.dp),
         )
         if (sources.keptInFile && sources.sources.isNotEmpty()) {
             Text(
-                "Your tokens are kept in a file in Mizune's data folder, as there's no system keyring to hold them.",
+                tr("Your tokens are kept in a file in Mizune's data folder, as there's no system keyring to hold them."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 2.dp, top = 8.dp),
@@ -625,14 +635,14 @@ private fun BrowserExtensionRow(settings: Settings) {
         if (!on) scope.launch(Dispatchers.IO) { registration.unregister() }
     }
     val note = when {
-        !registration.available -> "Only the installed app can be started by a browser"
-        settings.browserExtension && browsers?.isNotEmpty() == true -> "Set up for ${browsers!!.joinToString(", ")}"
+        !registration.available -> tr("Only the installed app can be started by a browser")
+        settings.browserExtension && browsers?.isNotEmpty() == true -> tr("Set up for {0}", browsers!!.joinToString(", "))
         else -> null
     }
     Box(Modifier.clickable(enabled = registration.available) { change(!settings.browserExtension) }) {
         SettingRow(
-            "Browser extension",
-            "Lets Mizune's extension for Chrome and Firefox look words up and add cards on Netflix, YouTube and other sites. Mizune doesn't need to be open.",
+            tr("Browser extension"),
+            tr("Lets Mizune's extension for Chrome and Firefox look words up and add cards on Netflix, YouTube and other sites. Mizune doesn't need to be open."),
             note = note,
         ) { Toggle(settings.browserExtension && registration.available) { if (registration.available) change(it) } }
     }
@@ -640,15 +650,16 @@ private fun BrowserExtensionRow(settings: Settings) {
 
 /** Said wherever a peek language is picked: the subtitles are the user's own, and which can't be read. */
 fun peekLanguageNote(code: String): String {
-    val name = SubtitleFiles.language(code)?.name ?: code
-    val files = "Mizune doesn't translate or download subtitles, so $name ones need to be in the video or in a file beside it."
-    if (ImageSubtitles.model(code) != null) return files
-    return "$files Picture subtitles can only be read in English and Japanese for now."
+    val name = languageLabel(code)
+    return tr(
+        "To peek in {0}, use a subtitle track in the video or add a subtitle file. Mizune doesn’t translate subtitles.",
+        name,
+    )
 }
 
 /** What the usage counts are, wherever they can be turned off. */
-const val USAGE_STATS_DETAIL =
-    "Once a day: a random id for this install, your system and the app's version. Nothing you watch or look up."
+val USAGE_STATS_DETAIL: String get() =
+    tr("Once a day: a random id for this install, your system and the app's version. Nothing you watch or look up.")
 
 
 @Composable
@@ -657,11 +668,8 @@ private fun DictionariesPane(app: DesktopApp) {
     var dictionaries by remember { mutableStateOf<List<DictionaryInfo>>(emptyList()) }
     var importing by remember { mutableStateOf<String?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
-    val setupStatus by app.setupStatus.collectAsState()
-    val installs by app.catalogInstalls.collectAsState()
     val facts = LocalPaneFacts.current
-    // (read again as each download lands, which only its state going to Done says)
-    LaunchedEffect(app.dictionaryChanges, setupStatus, installs.count { it.value == DesktopApp.CatalogInstall.Done }) {
+    LaunchedEffect(app.dictionaryChanges) {
         dictionaries = withContext(Dispatchers.IO) { app.database.dictionaries() }
         facts.dictionaries = dictionaries
     }
@@ -670,12 +678,11 @@ private fun DictionariesPane(app: DesktopApp) {
         app.dictionaryChanges++
     }
 
-    Section("Installed dictionaries", note = "Looked up in order, top first") {
+    Section(
+        tr("Installed dictionaries"),
+        note = tr("Simple lookup and Anki use the first dictionary with a definition. Turn off English dictionaries to hide English definitions."),
+    ) {
         Card {
-            setupStatus?.let { status ->
-                SettingRow(status)
-                RowDivider()
-            }
             dictionaries.forEachIndexed { index, dictionary ->
                 if (index > 0) RowDivider()
                 Row(
@@ -688,17 +695,19 @@ private fun DictionariesPane(app: DesktopApp) {
                         Arrow("▼", enabled = index < dictionaries.lastIndex) { change { app.database.move(dictionary.id, 1) } }
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(dictionary.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        val edition = DictionaryCatalog.jmdict(dictionary.title)
+                        Text(edition?.label() ?: dictionary.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text(
-                            "${count(dictionary.termCount)} ${if (dictionary.termCount == 1) "term" else "terms"}" +
-                                if (dictionary.metaCount > 0) " · ${count(dictionary.metaCount)} frequency/pitch" else "",
+                            "${count(dictionary.termCount)} " +
+                                (if (dictionary.termCount == 1) tr("term") else tr("terms")) +
+                                if (dictionary.metaCount > 0) " · ${count(dictionary.metaCount)} " + tr("frequency/pitch") else "",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Toggle(dictionary.enabled) { on -> change { app.database.setEnabled(dictionary.id, on) } }
                     TextAction(
-                        "Remove",
+                        tr("Remove"),
                         onClick = { change { app.database.delete(dictionary.id) } },
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
@@ -713,20 +722,20 @@ private fun DictionariesPane(app: DesktopApp) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TextAction(
-                    "+ Import Yomitan dictionary…",
+                    tr("+ Import Yomitan dictionary…"),
                     enabled = importing == null,
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall,
                     onClick = {
                         val file = chooseDictionaryZip() ?: return@TextAction
                         importError = null
-                        importing = "Importing ${file.name}…"
+                        importing = tr("Importing {0}…", file.name)
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
                                 runCatching {
-                                    YomitanImporter(app.database).import(file.name, { progress ->
-                                        importing = "Importing ${file.name}… ${count(progress.terms)} terms"
-                                    }) { file.inputStream() }
+                                    app.importDictionary(file) { progress ->
+                                        importing = tr("Importing {0}… {1} terms", file.name, count(progress.terms))
+                                    }
                                 }
                             }
                             importing = null
@@ -734,7 +743,6 @@ private fun DictionariesPane(app: DesktopApp) {
                                 app.logError("import ${file.name}", it)
                                 importError = it.message ?: it.toString()
                             }
-                            app.dictionaryChanges++
                         }
                     },
                 )
@@ -749,82 +757,55 @@ private fun DictionariesPane(app: DesktopApp) {
         }
     }
 
-    // the ones worth having that aren't here, or are on their way
-    val more = DictionaryCatalog.ENTRIES.filter { entry ->
-        val state = installs[entry.id]
-        (state != null && state != DesktopApp.CatalogInstall.Done) || DictionaryCatalog.installed(entry, dictionaries) == null
-    }
-    if (more.isNotEmpty()) Section("More dictionaries", note = "Downloaded from the people who make them") {
-        Card {
-            more.forEachIndexed { index, entry ->
-                if (index > 0) RowDivider()
-                val state = installs[entry.id]
-                SettingRow(entry.name, detail = entry.description) {
-                    val small = MaterialTheme.typography.bodySmall
-                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                    val fetch = { app.installFromCatalog(listOf(entry)) }
-                    when (state) {
-                        null, DesktopApp.CatalogInstall.Done -> {
-                            Text("${entry.megabytes} MB", style = small, color = muted)
-                            TextAction("Download", color = MaterialTheme.colorScheme.primary, style = small, onClick = fetch)
-                        }
-                        DesktopApp.CatalogInstall.Queued -> Text("Waiting its turn…", style = small, color = muted)
-                        is DesktopApp.CatalogInstall.Downloading ->
-                            Text("Downloading… ${(state.fraction * 100).toInt()}%", style = small, color = muted)
-                        is DesktopApp.CatalogInstall.Importing ->
-                            Text("Setting up… ${count(state.terms)} terms", style = small, color = muted)
-                        is DesktopApp.CatalogInstall.Failed -> {
-                            Text("Couldn't download", style = small, color = MaterialTheme.colorScheme.error)
-                            TextAction("Try again", color = MaterialTheme.colorScheme.primary, style = small, onClick = fetch)
-                        }
-                    }
-                }
-            }
-        }
+    Section(
+        tr("More dictionaries"),
+        note = tr("Downloaded from the people who make them"),
+    ) {
+        Card { DictionaryDownloads(app, dictionaries, setup = false) }
     }
 }
 
 @Composable
 private fun PlaybackPane(app: DesktopApp) {
     val settings = app.settings
-    Section("Playback") {
+    Section(tr("Playback")) {
         Card {
             ToggleRow(
-                "Stop at the end of each line",
-                "Pauses after every subtitle so you can read it",
+                tr("Stop at the end of each line"),
+                tr("Pauses after every subtitle so you can read it"),
                 settings.autoPause, settings::updateAutoPause,
             )
             RowDivider()
-            ToggleRow("Pause when you look up a word", null, settings.pauseOnLookup, settings::updatePauseOnLookup)
+            ToggleRow(tr("Pause when you look up a word"), null, settings.pauseOnLookup, settings::updatePauseOnLookup)
             RowDivider()
             ToggleRow(
-                "Simple lookup",
-                "Shorter entries, and the panel shows the lines around the one playing",
+                tr("Simple lookup"),
+                tr("Shorter entries, and the panel shows the lines around the one playing"),
                 settings.simpleLookup, settings::updateSimpleLookup,
             )
             RowDivider()
-            ToggleRow("Copy each line to the clipboard", null, settings.copyLines, settings::updateCopyLines)
+            ToggleRow(tr("Copy each line to the clipboard"), null, settings.copyLines, settings::updateCopyLines)
         }
     }
-    Section("Subtitle words") {
+    Section(tr("Subtitle words")) {
         Card {
             ToggleRow(
-                "Colour words by frequency",
-                "Automatic lookup favours the most common words. Words without a rank keep their usual colour.",
+                tr("Colour words by frequency"),
+                tr("Automatic lookup favours the most common words. Words without a rank keep their usual colour."),
                 settings.frequencyColours, settings::updateFrequencyColours,
             )
             if (settings.frequencyColours) {
                 val palette = settings.frequencyPalette
                 fun rank(n: Int) = "${n / 1000},000"
-                listOf("Most common", "Common", "Less common", "Rare").forEachIndexed { i, name ->
+                listOf(tr("Most common"), tr("Common"), tr("Less common"), tr("Rare")).forEachIndexed { i, name ->
                     RowDivider()
                     SettingRow(name) {
                         if (i < palette.thresholds.size) {
                             val options = FrequencyPalette.choices[i]
-                            Select("Up to ${rank(palette.thresholds[i])}", options.map { "Up to ${rank(it)}" },
+                            Select(tr("Up to {0}", rank(palette.thresholds[i])), options.map { tr("Up to {0}", rank(it)) },
                                 { settings.updateThreshold(i, options[it]) }, width = 118.dp)
                         } else {
-                            Text("Above ${rank(palette.thresholds.last())}", style = MaterialTheme.typography.bodySmall)
+                            Text(tr("Above {0}", rank(palette.thresholds.last())), style = MaterialTheme.typography.bodySmall)
                         }
                         WordColour(name, palette, i) { settings.updateWordColour(i, it) }
                     }
@@ -832,22 +813,22 @@ private fun PlaybackPane(app: DesktopApp) {
             }
             RowDivider()
             ToggleRow(
-                "Highlight words with Anki",
-                if (settings.ankiEnabled) "Known words appear dimmer. Automatic lookup prioritises words you’re still learning."
-                else "Turn on Anki in Settings to check your decks.",
+                tr("Highlight words with Anki"),
+                if (settings.ankiEnabled) tr("Known words appear dimmer. Automatic lookup prioritises words you’re still learning.")
+                else tr("Turn on Anki in Settings to check your decks."),
                 settings.highlightWithAnki, settings::updateHighlightWithAnki,
             )
             RowDivider()
             ToggleRow(
-                "Show known word percentage",
-                if (settings.ankiEnabled) "Mizune reads Japanese subtitles for visible videos and saves a local copy of your Anki words for offline use."
-                else "Turn on Anki in Settings to check your decks.",
+                tr("Show known word percentage"),
+                if (settings.ankiEnabled) tr("Mizune reads Japanese subtitles for visible videos and saves a local copy of your Anki words for offline use.")
+                else tr("Turn on Anki in Settings to check your decks."),
                 settings.showComprehension, settings::updateShowComprehension,
             )
             if (settings.showComprehension && settings.ankiEnabled) {
                 NestedDivider()
                 Box(Modifier.padding(start = NESTED_INSET)) {
-                    SettingRow("Target percentage", "Badge colours show how each video compares with this percentage of known words.") {
+                    SettingRow(tr("Target percentage"), tr("Badge colours show how each video compares with this percentage of known words.")) {
                         Select(
                             "${settings.comprehensionTarget}%", comprehensionTargets.map { "$it%" },
                             { settings.updateComprehensionTarget(comprehensionTargets[it]) }, width = 90.dp,
@@ -860,8 +841,8 @@ private fun PlaybackPane(app: DesktopApp) {
                 SubtitleDeckRow(settings)
                 NestedDivider()
                 NestedToggleRow(
-                    "Mature cards only",
-                    "A word counts as known if at least one card in the selected decks has a review interval of 21 days or more.",
+                    tr("Mature cards only"),
+                    tr("A word counts as known if at least one card in the selected decks has a review interval of 21 days or more."),
                     settings.matureOnly, settings::updateMatureOnly,
                 )
             }
@@ -879,15 +860,15 @@ internal fun SubtitleDeckRow(settings: Settings, inset: Dp = NESTED_INSET) {
         decks = withContext(Dispatchers.IO) { runCatching { AnkiConnect(url).decks() } }
     }
     val detail = when {
-        decks == null -> "Loading decks from Anki…"
-        decks?.isFailure == true -> "Mizune could not load your decks. Check that Anki is open."
-        settings.decksToCheck.isEmpty() -> "Choose at least one deck to check subtitle words."
-        else -> "Mizune includes subdecks. New cards still go to the deck set in Anki settings."
+        decks == null -> tr("Loading decks from Anki…")
+        decks?.isFailure == true -> tr("Mizune could not load your decks. Check that Anki is open.")
+        settings.decksToCheck.isEmpty() -> tr("Choose at least one deck to check subtitle words.")
+        else -> tr("Mizune includes subdecks. New cards still go to the deck set in Anki settings.")
     }
     Box(Modifier.padding(start = inset)) {
-        SettingRow("Decks to check", detail) {
+        SettingRow(tr("Decks to check"), detail) {
             if (decks?.isFailure == true || settings.showComprehension) {
-                SmallButton(if (decks?.isFailure == true) "Retry" else "Refresh") {
+                SmallButton(if (decks?.isFailure == true) tr("Retry") else tr("Refresh")) {
                     refresh++
                     settings.refreshDeckWords()
                 }
@@ -903,8 +884,8 @@ private fun SubtitleDeckPicker(settings: Settings, available: List<String>) {
     val checked = settings.decksToCheck
     val follow = settings.subtitleDecks == null
     val label = when {
-        follow -> "Follow card deck"
-        checked.isEmpty() -> "No decks"
+        follow -> tr("Follow card deck")
+        checked.isEmpty() -> tr("No decks")
         else -> checked.joinToString(", ")
     }
     val scheme = MaterialTheme.colorScheme
@@ -913,7 +894,7 @@ private fun SubtitleDeckPicker(settings: Settings, available: List<String>) {
             Modifier.width(220.dp).clip(RoundedCornerShape(8.dp)).background(scheme.control)
                 .border(1.dp, scheme.controlLine, RoundedCornerShape(8.dp))
                 .clickable { open = true }.pointerHoverIcon(PointerIcon.Hand)
-                .semantics { contentDescription = "Decks to check" }
+                .semantics { contentDescription = tr("Decks to check") }
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -923,12 +904,12 @@ private fun SubtitleDeckPicker(settings: Settings, available: List<String>) {
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
             DropdownMenuItem(
-                text = { Text("Follow card deck") },
+                text = { Text(tr("Follow card deck")) },
                 leadingIcon = { Checkbox(checked = follow, onCheckedChange = null) },
                 onClick = { settings.updateSubtitleDecks(null); open = false },
             )
             if (available.isNotEmpty()) DropdownMenuItem(
-                text = { Text("Select all decks") },
+                text = { Text(tr("Select all decks")) },
                 onClick = { settings.updateSubtitleDecks(available.toSet()) },
             )
             RowDivider()
@@ -954,7 +935,7 @@ private fun WordColour(name: String, palette: FrequencyPalette, index: Int, onCh
             Modifier.clip(RoundedCornerShape(8.dp)).background(scheme.control)
                 .border(1.dp, scheme.controlLine, RoundedCornerShape(8.dp))
                 .clickable { open = true }.pointerHoverIcon(PointerIcon.Hand)
-                .semantics { contentDescription = "$name word colour" }
+                .semantics { contentDescription = tr("{0} word colour", name) }
                 .padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -964,7 +945,7 @@ private fun WordColour(name: String, palette: FrequencyPalette, index: Int, onCh
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val presets = if (dark) FrequencyPalette.darkColours + listOf(0xFFD49A, 0xFFADBF, 0xFFFFFF)
                 else FrequencyPalette.lightColours + listOf(0x8C5008, 0xAA3157, 0x161616)
-            val labels = listOf("Lavender", "Blue", "Jade", "Amber", "Rose", if (dark) "White" else "Black")
+            val labels = listOf(tr("Lavender"), tr("Blue"), tr("Jade"), tr("Amber"), tr("Rose"), if (dark) tr("White") else tr("Black"))
             Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 presets.forEachIndexed { i, rgb ->
                     Box(Modifier.size(24.dp).clip(CircleShape).background(Color(rgb or 0xFF000000.toInt()))
@@ -977,9 +958,9 @@ private fun WordColour(name: String, palette: FrequencyPalette, index: Int, onCh
             Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextInput(hex, { hex = it.trim() }, width = 108.dp, placeholder = "#RRGGBB")
-                TextAction("Apply", { onChange(rgb); open = false }, enabled = rgb != null)
+                TextAction(tr("Apply"), { onChange(rgb); open = false }, enabled = rgb != null)
             }
-            DropdownMenuItem(text = { Text("Use theme default") }, onClick = { onChange(null); open = false })
+            DropdownMenuItem(text = { Text(tr("Use theme default")) }, onClick = { onChange(null); open = false })
         }
     }
 }
@@ -989,73 +970,73 @@ private fun WordColour(name: String, palette: FrequencyPalette, index: Int, onCh
 private fun AppearancePane(app: DesktopApp) {
     val settings = app.settings
     val facts = LocalPaneFacts.current
-    Section("Theme") {
+    Section(tr("Theme")) {
         Card {
             ThemePicker(settings, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp))
             RowDivider()
-            SettingRow("App icon", if (isMac) "In the Dock while Mizune is open" else "On the taskbar while Mizune is open") {
+            SettingRow(tr("App icon"), if (isMac) tr("In the Dock while Mizune is open") else tr("On the taskbar while Mizune is open")) {
                 Select(
-                    text = settings.appIcon.label,
-                    options = AppIcon.entries.map { it.label },
+                    text = settings.appIcon.label.let { tr(it) },
+                    options = AppIcon.entries.map { tr(it.label) },
                     onSelect = { settings.updateAppIcon(AppIcon.entries[it]) },
                 )
             }
             RowDivider()
-            ToggleRow("Show scrollbars", "Shows a scrollbar beside lists and pages that scroll", settings.scrollbars, settings::updateScrollbars)
+            ToggleRow(tr("Show scrollbars"), tr("Shows a scrollbar beside lists and pages that scroll"), settings.scrollbars, settings::updateScrollbars)
         }
     }
     // the library's look; pointing here, the preview shows the library rather than the player
     Box(Modifier.pointedAs("Library")) {
-        Section("Library") {
+        Section(tr("Library")) {
             Card {
                 ToggleRow(
-                    "Large pictures",
-                    "Shows what you're watching big, across the top of the library and of each show",
+                    tr("Large pictures"),
+                    tr("Shows what you're watching big, across the top of the library and of each show"),
                     settings.largePictures, settings::updateLargePictures,
                 )
                 RowDivider()
                 ToggleRow(
-                    "Continue watching",
-                    "Shows the videos you stopped partway at the top of the library",
+                    tr("Continue watching"),
+                    tr("Shows the videos you stopped partway at the top of the library"),
                     settings.continueWatching, settings::updateContinueWatching,
                 )
                 RowDivider()
                 ToggleRow(
-                    "Show progress",
-                    "Shows what you've watched in the library",
+                    tr("Show progress"),
+                    tr("Shows what you've watched in the library"),
                     settings.showProgress, settings::updateShowProgress,
                 )
                 // what it shows, set in from it, while it's on
                 if (settings.showProgress) {
                     NestedDivider()
                     NestedToggleRow(
-                        "Checkmarks",
-                        "On watched videos, and on folders once every video in them is watched",
+                        tr("Checkmarks"),
+                        tr("On watched videos, and on folders once every video in them is watched"),
                         settings.progressChecks, settings::updateProgressChecks,
                     )
                     NestedDivider()
                     NestedToggleRow(
-                        "Video progress",
-                        "A line along the foot of a video's picture, as far as you've got",
+                        tr("Video progress"),
+                        tr("A line along the foot of a video's picture, as far as you've got"),
                         settings.videoProgress, settings::updateVideoProgress,
                     )
                     NestedDivider()
                     NestedToggleRow(
-                        "Folder progress",
-                        "A slice for each video along the foot of a folder's picture",
+                        tr("Folder progress"),
+                        tr("A slice for each video along the foot of a folder's picture"),
                         settings.folderProgress, settings::updateFolderProgress,
                     )
                 }
                 RowDivider()
                 ToggleRow(
-                    "Tidy up names",
-                    "Hides release tags like [Group] and 1080p, and shows episodes as Episode 1",
+                    tr("Tidy up names"),
+                    tr("Hides release tags like [Group] and 1080p, and shows episodes as Episode 1"),
                     settings.tidyNames, settings::updateTidyNames,
                 )
                 RowDivider()
                 ToggleRow(
-                    "Number the episodes",
-                    "Shows each video's place in its folder on its thumbnail",
+                    tr("Number the episodes"),
+                    tr("Shows each video's place in its folder on its thumbnail"),
                     settings.episodeNumbers, settings::updateEpisodeNumbers,
                 )
             }
@@ -1063,18 +1044,18 @@ private fun AppearancePane(app: DesktopApp) {
     }
     // the rest is the player's
     Column(Modifier.pointedAs(null), verticalArrangement = Arrangement.spacedBy(SectionGap)) {
-        Section("Video") {
+        Section(tr("Video")) {
             Card {
                 ToggleRow(
-                    "Fill the video area",
-                    "Crops the edges instead of letterboxing",
+                    tr("Fill the video area"),
+                    tr("Crops the edges instead of letterboxing"),
                     settings.videoFill, settings::updateVideoFill,
                 )
                 RowDivider()
-                ToggleRow("Rounded corners", null, settings.roundedCorners, settings::updateRoundedCorners)
+                ToggleRow(tr("Rounded corners"), null, settings.roundedCorners, settings::updateRoundedCorners)
             }
         }
-        Section("Shaders") {
+        Section(tr("Shaders")) {
             Card {
                 val preset = settings.anime4kPreset
                 SettingRow("Anime4K", presetDetail(preset)) {
@@ -1088,31 +1069,31 @@ private fun AppearancePane(app: DesktopApp) {
                 // the modes start folded away
                 var advanced by remember { mutableStateOf(false) }
                 Box(Modifier.clickable { advanced = !advanced }.pointerHoverIcon(PointerIcon.Hand)) {
-                    SettingRow("Advanced") {
+                    SettingRow(tr("Advanced")) {
                         Text(if (advanced) "▾" else "▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (advanced) {
                     RowDivider()
                     val mode = settings.anime4kMode
-                    SettingRow("Mode", mode?.detail ?: "A, B or C, from each video's resolution") {
+                    SettingRow(tr("Mode"), mode?.detail ?: tr("A, B or C, from each video's resolution")) {
                         Select(
-                            text = mode?.label ?: "By video",
-                            options = listOf("By video") + Anime4K.Mode.entries.map { it.label },
+                            text = mode?.label ?: tr("By video"),
+                            options = listOf(tr("By video")) + Anime4K.Mode.entries.map { it.label },
                             onSelect = { settings.updateAnime4kMode(Anime4K.Mode.entries.getOrNull(it - 1)) },
                         )
                     }
                 }
             }
         }
-        Section("Subtitles") {
+        Section(tr("Subtitles")) {
             Card {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text("Size", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(80.dp))
+                    Text(tr("Size"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(80.dp))
                     Text("A", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val scheme = MaterialTheme.colorScheme
                     val colors = SliderDefaults.colors(
@@ -1173,10 +1154,10 @@ private fun AppearancePane(app: DesktopApp) {
 internal class AnkiCollection(val noteTypes: List<String>, val decks: List<String>)
 
 private fun presetDetail(preset: Anime4K.Preset): String = when (preset) {
-    Anime4K.Preset.OFF -> "Sharpens and upscales anime on the GPU"
-    Anime4K.Preset.AUTO -> "Using ${if (Anime4K.fast(preset, Anime4K.hardware)) "Fast" else "Best"}"
-    Anime4K.Preset.FAST -> "Lighter networks, which most GPUs keep up with"
-    Anime4K.Preset.BEST -> "Anime4K's largest networks; needs a powerful GPU"
+    Anime4K.Preset.OFF -> tr("Sharpens and upscales anime on the GPU")
+    Anime4K.Preset.AUTO -> tr("Using {0}", if (Anime4K.fast(preset, Anime4K.hardware)) tr("Fast") else tr("Best"))
+    Anime4K.Preset.FAST -> tr("Lighter networks, which most GPUs keep up with")
+    Anime4K.Preset.BEST -> tr("Anime4K's largest networks; needs a powerful GPU")
 }
 
 @Composable
@@ -1229,11 +1210,11 @@ private fun AnkiPane(app: DesktopApp) {
     }
     LaunchedEffect(fields) { facts.ankiFields = fields }
 
-    Section("Anki cards") {
+    Section(tr("Anki cards")) {
         Card {
             ToggleRow(
-                "Make Anki cards",
-                "Press A in the player, or + on a word. Anki has to be open",
+                tr("Make Anki cards"),
+                tr("Press A in the player, or + on a word. Anki has to be open"),
                 settings.ankiEnabled, settings::updateAnkiEnabled,
             )
             if (settings.ankiEnabled) {
@@ -1241,24 +1222,23 @@ private fun AnkiPane(app: DesktopApp) {
                 SettingRow(
                     "AnkiConnect",
                     detail = when {
-                        !valid -> "Enter an HTTP or HTTPS address for AnkiConnect."
-                        collection == null -> "Connecting…"
-                        connected != null -> "Connected"
+                        !valid -> tr("Enter an HTTP or HTTPS address for AnkiConnect.")
+                        collection == null -> tr("Connecting…")
+                        connected != null -> tr("Connected")
                         warning != null -> warning.problem.message
-                        else -> collection?.exceptionOrNull()?.message ?: "Couldn't connect"
+                        else -> collection?.exceptionOrNull()?.message ?: tr("Couldn't connect")
                     },
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextInput(typed ?: settings.ankiUrl, { typed = it }, width = 190.dp, placeholder = AnkiConnect.DEFAULT_URL)
-                        SmallButton("Retry", enabled = activeUrl != null) { refresh++ }
+                        SmallButton(tr("Retry"), enabled = activeUrl != null) { refresh++ }
                     }
                 }
             }
         }
         if (collection?.isFailure == true) {
             Text(
-                "Cards are added through Anki, so it has to be open, with the AnkiConnect add-on " +
-                    "(code 2055492159, under Tools › Add-ons › Get Add-ons).",
+                tr("Cards are added through Anki, so it has to be open, with the AnkiConnect add-on (code 2055492159, under Tools › Add-ons › Get Add-ons)."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 2.dp, top = 8.dp),
@@ -1267,9 +1247,9 @@ private fun AnkiPane(app: DesktopApp) {
     }
     if (!settings.ankiEnabled || connected == null) return
 
-    Section("Cards") {
+    Section(tr("Cards")) {
         Card {
-            SettingRow("Note type") {
+            SettingRow(tr("Note type")) {
                 // Mizune's own is offered before it's in Anki; choosing it makes it there
                 val noteTypes = (connected.noteTypes + MizuneNoteType.NAME).distinct()
                 Select(
@@ -1282,7 +1262,7 @@ private fun AnkiPane(app: DesktopApp) {
                 )
             }
             RowDivider()
-            SettingRow("Deck") {
+            SettingRow(tr("Deck")) {
                 val decks = (connected.decks + MizuneNoteType.DECK).distinct()
                 Select(
                     settings.ankiDeck, decks,
@@ -1294,19 +1274,18 @@ private fun AnkiPane(app: DesktopApp) {
                 )
             }
             RowDivider()
-            SettingRow("Tags", "Separated by spaces") {
+            SettingRow(tr("Tags"), tr("Separated by spaces")) {
                 TextInput(settings.ankiTags, settings::updateAnkiTags, width = 220.dp)
             }
             RowDivider()
             ToggleRow(
-                "Warn about duplicates",
-                "Ask before adding a card the deck already has. Off, it's added again",
+                tr("Warn about duplicates"),
+                tr("Ask before adding a card the deck already has. Off, it's added again"),
                 settings.ankiWarnDuplicates, settings::updateAnkiWarnDuplicates,
             )
         }
         Text(
-            "Mizune makes its own deck and note type in Anki for cards, unless you choose others. " +
-                "Japanese sentences, Lapis, JP Mining Note and Senren are known field by field too.",
+            tr("Mizune makes its own deck and note type in Anki for cards, unless you choose others. Japanese sentences, Lapis, JP Mining Note and Senren are known field by field too."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 2.dp, top = 8.dp),
@@ -1317,14 +1296,14 @@ private fun AnkiPane(app: DesktopApp) {
     val format = settings.ankiFormat
     if (format != null && fields.isNotEmpty()) {
         val preset = CardFormats.known(fields) != null
-        Section("Fields", note = if (preset) "A known format: set up already" else "Guessed from the field names") {
+        Section(tr("Fields"), note = if (preset) tr("A known format: set up already") else tr("Guessed from the field names")) {
             Card {
                 fields.forEachIndexed { index, field ->
                     if (index > 0) RowDivider()
                     val source = format.fields[field] ?: CardSource.None
                     SettingRow(field) {
                         Select(
-                            source.label, CardSource.entries.map { it.label },
+                            tr(source.label), CardSource.entries.map { tr(it.label) },
                             onSelect = { settings.saveCardFormat(format.copy(fields = format.fields + (field to CardSource.entries[it]))) },
                             width = 240.dp, muted = source == CardSource.None,
                         )
@@ -1335,7 +1314,7 @@ private fun AnkiPane(app: DesktopApp) {
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
                     TextAction(
-                        if (preset) "Reset to the $noteType defaults" else "Reset to the suggested fields",
+                        if (preset) tr("Reset to the {0} defaults", noteType) else tr("Reset to the suggested fields"),
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.bodySmall,
                         onClick = { settings.saveCardFormat(CardFormats.forNoteType(noteType, fields)) },
@@ -1345,9 +1324,9 @@ private fun AnkiPane(app: DesktopApp) {
         }
     }
 
-    Section("Media") {
+    Section(tr("Media")) {
         Card {
-            SettingRow("Audio around the line", "Kept before and after it, so the first and last sounds aren't cut") {
+            SettingRow(tr("Audio around the line"), tr("Kept before and after it, so the first and last sounds aren't cut")) {
                 val paddings = listOf(0.0, 0.15, 0.3, 0.5, 0.75)
                 Select(
                     seconds(settings.ankiAudioPadding), paddings.map(::seconds),
@@ -1357,10 +1336,10 @@ private fun AnkiPane(app: DesktopApp) {
             }
             RowDivider()
             SettingRow(
-                "Screenshot",
-                if (settings.ankiImageAnimated) "The whole line, moving, like a GIF" else "The frame on screen when you add the card",
+                tr("Screenshot"),
+                if (settings.ankiImageAnimated) tr("The whole line, moving, like a GIF") else tr("The frame on screen when you add the card"),
             ) {
-                val kinds = listOf("Animated", "Still")
+                val kinds = listOf(tr("Animated"), tr("Still"))
                 Select(
                     kinds[if (settings.ankiImageAnimated) 0 else 1], kinds,
                     onSelect = { settings.updateAnkiImageAnimated(it == 0) },
@@ -1369,8 +1348,8 @@ private fun AnkiPane(app: DesktopApp) {
             }
             RowDivider()
             SettingRow(
-                "Screenshot height",
-                if (settings.ankiImageAnimated) "AVIF: 15–60 KB a second at 360 px, by motion" else "AVIF: about 10 KB at 360 px",
+                tr("Screenshot height"),
+                if (settings.ankiImageAnimated) tr("AVIF: 15–60 KB a second at 360 px, by motion") else tr("AVIF: about 10 KB at 360 px"),
             ) {
                 val heights = listOf(240, 360, 480, 720)
                 Select(
@@ -1387,21 +1366,21 @@ private fun seconds(value: Double) = "%s s".format(value.toString().removeSuffix
 
 @Composable
 private fun KeyboardPane(settings: Settings) {
-    Section("Tutorial") {
+    Section(tr("Tutorial")) {
         Card {
             SettingRow(
-                "Player tutorial",
-                if (settings.playerTutorialSeen) "The short tour of the player shown the first time a video opens"
-                else "Shows the next time a video opens",
+                tr("Player tutorial"),
+                if (settings.playerTutorialSeen) tr("The short tour of the player shown the first time a video opens")
+                else tr("Shows the next time a video opens"),
             ) {
-                if (settings.playerTutorialSeen) SmallButton("Show again") { settings.updatePlayerTutorialSeen(false) }
+                if (settings.playerTutorialSeen) SmallButton(tr("Show again")) { settings.updatePlayerTutorialSeen(false) }
             }
         }
     }
-    Section("In the player") {
+    Section(tr("In the player")) {
         PlayerKeyList(settings)
     }
-    Section("Always") {
+    Section(tr("Always")) {
         Card {
             FIXED_KEYS.forEachIndexed { index, key ->
                 if (index > 0) RowDivider()
@@ -1424,14 +1403,14 @@ internal fun PlayerKeyList(settings: Settings) {
     var imported by remember { mutableStateOf<List<String>?>(null) }
     fun record(action: PlayerAction, slot: Int, pressed: KeyBinding) {
         recording = null
-        val reason = pressed.fixed ?: "That key can't be used".takeUnless { KeyBinding.known(pressed.key) }
+        val reason = pressed.fixed ?: tr("That key can't be used").takeUnless { KeyBinding.known(pressed.key) }
         if (reason != null) {
             said = action to reason
             return
         }
         val (next, from) = map.bind(action, slot, pressed)
         settings.updateKeyMap(next)
-        said = from?.let { action to "${pressed.label} was ${it.label}" }
+        said = from?.let { action to tr("{0} was {1}", pressed.label, it.label) }
     }
     Card {
         PlayerAction.entries.forEachIndexed { index, action ->
@@ -1465,24 +1444,24 @@ internal fun PlayerKeyList(settings: Settings) {
     }
     Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        SmallButton("Export…") {
+        SmallButton(tr("Export…")) {
             chooseKeyMapToSave()?.let { file -> runCatching { file.writeText(map.toJson()) } }
         }
-        SmallButton("Import…") {
+        SmallButton(tr("Import…")) {
             chooseKeyMapToOpen()?.let { file ->
                 val read = runCatching { KeyMap.fromJson(file.readText()) }
-                    .getOrElse { KeyMap.Read(map, listOf("Couldn't read ${file.name}")) }
+                    .getOrElse { KeyMap.Read(map, listOf(tr("Couldn't read {0}", file.name))) }
                 settings.updateKeyMap(read.map)
                 imported = read.problems
                 said = null
             }
         }
-        if (!map.isDefault) SmallButton("Reset to defaults") { settings.updateKeyMap(KeyMap.DEFAULT); said = null; imported = null }
+        if (!map.isDefault) SmallButton(tr("Reset to defaults")) { settings.updateKeyMap(KeyMap.DEFAULT); said = null; imported = null }
     }
     imported?.let { problems ->
         Spacer(Modifier.height(8.dp))
         Text(
-            if (problems.isEmpty()) "Imported." else "Imported, except: " + problems.joinToString("; ") + ".",
+            if (problems.isEmpty()) tr("Imported.") else tr("Imported, except: ") + problems.joinToString("; ") + ".",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1576,7 +1555,7 @@ private fun KeyButton(
         ) {
             when {
                 recording -> Text(
-                    "Press a key…",
+                    tr("Press a key…"),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.primary,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
@@ -1601,7 +1580,7 @@ private fun KeyButton(
                     .background(scheme.onSurfaceVariant)
                     .clickable(onClick = onRemove)
                     .pointerHoverIcon(PointerIcon.Hand)
-                    .semantics { contentDescription = "Remove" },
+                    .semantics { contentDescription = tr("Remove") },
                 contentAlignment = Alignment.Center,
             ) {
                 Text("×", fontSize = 11.sp, lineHeight = 11.sp, color = scheme.surface)
@@ -1618,11 +1597,11 @@ private val MODIFIER_KEYS = setOf(
 /** A key that can't be changed, and what it does. */
 internal class FixedKey(val caps: List<String>, val action: String, val note: String? = null)
 
-internal val FIXED_KEYS = listOf(
-    FixedKey(listOf("Esc"), "Close a lookup over the video, leave full screen, then back to the library"),
-    FixedKey(listOf(if (isMac) "⌘" else "Ctrl", "1–6"), "Anime4K mode A, B, C, A+A, B+B, C+A", if (isMac) "or Ctrl; turns it on" else "turns it on"),
-    FixedKey(listOf(if (isMac) "⌘" else "Ctrl", "0"), "Anime4K off", if (isMac) "or Ctrl" else null),
-    FixedKey(emptyList(), "Look up a word", "click or drag it; over the video, point at it"),
+internal val FIXED_KEYS get() = listOf(
+    FixedKey(listOf("Esc"), tr("Close a lookup over the video, leave full screen, then back to the library")),
+    FixedKey(listOf(if (isMac) "⌘" else "Ctrl", "1–6"), tr("Anime4K mode A, B, C, A+A, B+B, C+A"), if (isMac) tr("or Ctrl; turns it on") else tr("turns it on")),
+    FixedKey(listOf(if (isMac) "⌘" else "Ctrl", "0"), tr("Anime4K off"), if (isMac) tr("or Ctrl") else null),
+    FixedKey(emptyList(), tr("Look up a word"), tr("click or drag it; over the video, point at it")),
 )
 
 // --- pieces ---------------------------------------------------------------------------------
@@ -1781,13 +1760,25 @@ internal fun SmallButton(text: String, enabled: Boolean = true, onClick: () -> U
     )
 }
 
+/** Keep language names readable even when the current interface language was guessed wrong. */
+@Composable
+internal fun InterfaceLanguageSelect(settings: Settings) {
+    val codes = listOf<String?>(null) + InterfaceLanguage.options.keys
+    val system = tr("System")
+    val labels = codes.map { code ->
+        if (code != null) InterfaceLanguage.options.getValue(code)
+        else "$system · ${InterfaceLanguage.options.getValue(InterfaceLanguage.resolve(null, Locale.getDefault(Locale.Category.DISPLAY).language))}"
+    }
+    Select(labels[codes.indexOf(settings.uiLanguage)], labels, { settings.updateUiLanguage(codes[it]) }, width = 184.dp)
+}
+
 /** The language pickers. */
 @Composable
 private fun LanguageSelect(selected: String?, allowNone: Boolean, onSelect: (String?) -> Unit) {
     val options = (if (allowNone) listOf<String?>(null) else emptyList()) + SubtitleFiles.LANGUAGES.map { it.code }
     Select(
-        text = selected?.let { SubtitleFiles.language(it)?.name ?: it } ?: "Off",
-        options = options.map { code -> code?.let { SubtitleFiles.language(it)?.name ?: it } ?: "Off" },
+        text = selected?.let { languageLabel(it) } ?: tr("Off"),
+        options = options.map { code -> code?.let { languageLabel(it) } ?: tr("Off") },
         onSelect = { onSelect(options[it]) },
     )
 }

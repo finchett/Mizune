@@ -26,14 +26,14 @@ internal fun HighlightSettings(app: App, ankiEnabled: Boolean, frequencySetup: @
     val prefs = app.prefs
     var colours by remember { mutableStateOf(prefs.frequencyColours) }
     var palette by remember { mutableStateOf(prefs.frequencyPalette) }
-    SettingRow("Colour words by frequency", "Automatic lookup favours more common words.") {
+    SettingRow(tr("Colour words by frequency"), tr("Automatic lookup favours more common words.")) {
         Switch(colours, { colours = it; prefs.frequencyColours = it })
     }
     frequencySetup()
     if (colours) {
         val scheme = MaterialTheme.colorScheme
         val dark = scheme.surface.luminance() < .5f
-        listOf("Very common", "Common", "Less common", "Rare").forEachIndexed { i, label ->
+        listOf(tr("Very common"), tr("Common"), tr("Less common"), tr("Rare")).forEachIndexed { i, label ->
             val colour = palette.colour(i, dark, scheme.onSurface)
             var edit by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -41,14 +41,14 @@ internal fun HighlightSettings(app: App, ankiEnabled: Boolean, frequencySetup: @
                 Text(label, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium)
                 val limit = palette.thresholds.getOrNull(i)
                 if (limit == null) {
-                    Text("Over ${palette.thresholds.last()}", style = MaterialTheme.typography.labelLarge)
+                    Text(tr("Above {0}", palette.thresholds.last()), style = MaterialTheme.typography.labelLarge)
                 } else {
                     var open by remember { mutableStateOf(false) }
                     Box {
-                        TextButton({ open = true }) { Text("Up to $limit") }
+                        TextButton({ open = true }) { Text(tr("Up to {0}", limit)) }
                         DropdownMenu(open, { open = false }) {
                             FrequencyPalette.choices[i].forEach { rank ->
-                                DropdownMenuItem({ Text("Up to $rank") }, {
+                                DropdownMenuItem({ Text(tr("Up to {0}", rank)) }, {
                                     palette = palette.copy(thresholds = palette.thresholds.toMutableList().apply { set(i, rank) })
                                     prefs.frequencyPalette = palette
                                     open = false
@@ -77,28 +77,28 @@ internal fun HighlightSettings(app: App, ankiEnabled: Boolean, frequencySetup: @
 internal fun AnkiHighlightSettings(app: App, onboarding: Boolean = false) {
     val prefs = app.prefs
     var dim by remember { mutableStateOf(prefs.highlightWithAnki) }
-    SettingRow("Highlight words with Anki", "Dim known words and favour new words in automatic lookup.") {
+    SettingRow(tr("Highlight words with Anki"), tr("Dim known words and favour new words in automatic lookup.")) {
         Switch(dim, { dim = it; prefs.highlightWithAnki = it })
     }
     var showScores by remember { mutableStateOf(prefs.showComprehension) }
-    SettingRow("Show known word percentage", "Score Japanese text subtitles against your selected Anki decks.") {
+    SettingRow(tr("Show known word percentage"), tr("Score Japanese text subtitles against your selected Anki decks.")) {
         Switch(showScores, { showScores = it; prefs.showComprehension = it })
     }
     if (showScores && !onboarding) {
         var target by remember { mutableIntStateOf(prefs.comprehensionTarget) }
-        ChoiceRow("Known word target", "$target%", comprehensionTargets.map { "$it%" },
-            "Badge colours show how each video compares with this target.") {
+        ChoiceRow(tr("Known word target"), "$target%", comprehensionTargets.map { "$it%" },
+            tr("Badge colours show how each video compares with this target.")) {
             target = it.removeSuffix("%").toInt()
             prefs.comprehensionTarget = target
         }
     }
-    if (dim || showScores) SettingSwitchRow("Mature cards only", "Count words with a review interval of at least 21 days.",
+    if (dim || showScores) SettingSwitchRow(tr("Mature cards only"), tr("Count words with a review interval of at least 21 days."),
         prefs.matureOnly) { prefs.matureOnly = it }
     if (onboarding && !dim && !showScores) return
     var decks by remember { mutableStateOf(prefs.checkedDecks) }
     var choosing by remember { mutableStateOf(false) }
-    SettingRow("Decks to check", decks?.joinToString() ?: "Follow the deck for new cards.") {
-        TextButton({ choosing = true }) { Text("Choose") }
+    SettingRow(tr("Decks to check"), decks?.joinToString() ?: tr("Follow the deck for new cards.")) {
+        TextButton({ choosing = true }) { Text(tr("Choose")) }
     }
     if (choosing) DeckDialog(app, decks, { choosing = false }) {
         decks = it
@@ -111,7 +111,7 @@ internal fun AnkiHighlightSettings(app: App, onboarding: Boolean = false) {
 private fun ColourDialog(label: String, colour: Color, dark: Boolean, dismiss: () -> Unit, save: (Int?) -> Unit) {
     fun hex(rgb: Int) = (rgb and 0xFFFFFF).toString(16).padStart(6, '0').uppercase()
     var value by remember { mutableStateOf(hex(colour.toArgb())) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("$label words") }, text = {
+    AlertDialog(onDismissRequest = dismiss, title = { Text(tr("{0} words", label)) }, text = {
         Column {
             Row {
                 for (rgb in if (dark) FrequencyPalette.darkColours else FrequencyPalette.lightColours) {
@@ -119,16 +119,16 @@ private fun ColourDialog(label: String, colour: Color, dark: Boolean, dismiss: (
                         Box(Modifier.size(28.dp).semantics { contentDescription = hex(rgb) }.background(Color(rgb or 0xFF000000.toInt()), CircleShape))
                     }
                 }
-                TextButton({ save(null) }) { Text("Default") }
+                TextButton({ save(null) }) { Text(tr("Default")) }
             }
             OutlinedTextField(value, { input ->
                 val digits = input.removePrefix("#")
                 if (digits.length <= 6 && digits.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) value = digits
-            }, singleLine = true, label = { Text("Hex colour") }, prefix = { Text("#") })
+            }, singleLine = true, label = { Text(tr("Hex colour")) }, prefix = { Text("#") })
         }
     }, confirmButton = {
-        TextButton({ save(value.toInt(16)) }, enabled = value.length == 6) { Text("Apply") }
-    }, dismissButton = { TextButton(dismiss) { Text("Cancel") } })
+        TextButton({ save(value.toInt(16)) }, enabled = value.length == 6) { Text(tr("Apply")) }
+    }, dismissButton = { TextButton(dismiss) { Text(tr("Cancel")) } })
 }
 
 @Composable
@@ -138,16 +138,16 @@ private fun DeckDialog(app: App, decks: Set<String>?, dismiss: () -> Unit, save:
     LaunchedEffect(app) {
         choices = withContext(Dispatchers.IO) { runCatching { AnkiDroid(app).decks() }.getOrDefault(emptyList()) }
     }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Decks to check") }, text = {
+    AlertDialog(onDismissRequest = dismiss, title = { Text(tr("Decks to check")) }, text = {
         Column {
-            TextButton({ save(null) }) { Text("Follow the deck for new cards") }
+            TextButton({ save(null) }) { Text(tr("Follow the deck for new cards")) }
             val names = choices
             if (!names.isNullOrEmpty()) {
-                TextButton({ selection = names.toSet() }) { Text("Select all decks") }
+                TextButton({ selection = names.toSet() }) { Text(tr("Select all decks")) }
             }
             when {
-                names == null -> Text("Reading decks…")
-                names.isEmpty() -> Text(AnkiDroid.unavailable(app) ?: "Check the AnkiDroid connection in Settings.")
+                names == null -> Text(tr("Reading decks…"))
+                names.isEmpty() -> Text(AnkiDroid.unavailable(app) ?: tr("Check the AnkiDroid connection in Settings."))
                 else -> LazyColumn {
                     items((names + selection).distinct(), key = { it }) { name ->
                         val checked = name in selection
@@ -162,6 +162,6 @@ private fun DeckDialog(app: App, decks: Set<String>?, dismiss: () -> Unit, save:
             }
         }
     }, confirmButton = {
-        TextButton({ save(selection) }, enabled = selection.isNotEmpty() && !choices.isNullOrEmpty()) { Text("Apply") }
-    }, dismissButton = { TextButton(dismiss) { Text("Cancel") } })
+        TextButton({ save(selection) }, enabled = selection.isNotEmpty() && !choices.isNullOrEmpty()) { Text(tr("Apply")) }
+    }, dismissButton = { TextButton(dismiss) { Text(tr("Cancel")) } })
 }

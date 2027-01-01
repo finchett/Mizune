@@ -1,5 +1,6 @@
 // The player's settings as the options page shows and changes them: the
 // app's while they're shared with it, else the extension's own; and the theme those pages are in.
+import { tr } from './language';
 import { api, Colors, Hello, saveSettings, Settings, withDefaultKeys } from './shared';
 import { family, FAMILIES, luminance, resolve, ThemeMode } from './themes';
 
@@ -101,7 +102,7 @@ export async function readPlayer(settings: Settings, app: string | undefined): P
   if (!isShared(app)) return ownPlayer(settings);
   const hello = await api.runtime.sendMessage({ type: 'host', message: { type: 'hello' } });
   if (hello?.type === 'hello') return fromHello(hello);
-  return { ...ownPlayer(settings), error: 'Couldn’t read the app’s settings, so these are the extension’s own.' };
+  return { ...ownPlayer(settings), error: tr('Couldn’t read the app’s settings, so these are the extension’s own.') };
 }
 
 /**
@@ -119,8 +120,8 @@ export async function changePlayer(settings: Settings, app: string | undefined, 
         ...current,
         player: { ...current.player, ...change },
         error: /unknown|updateSettings/i.test(hello?.message ?? '')
-          ? 'This Mizune is too old to take settings from here. Update it, or turn off Use the Mizune app.'
-          : `Couldn’t change the app’s settings: ${hello?.message ?? 'no answer'}`,
+          ? tr('This Mizune is too old to take settings from here. Update it, or turn off Use the Mizune app.')
+          : tr("Couldn’t change the app’s settings: {0}", hello?.message ?? 'no answer'),
       };
     }
   } else {

@@ -19,8 +19,9 @@ import java.util.concurrent.TimeUnit
 import java.util.prefs.Preferences
 
 /**
- * Reads the image (PGS) subtitles of a real video with the bundled Tesseract models, a line at a
+ * Reads the image (PGS) subtitles of a real video with the selected Tesseract models, a line at a
  * time as the player would. Needs an MKV with PGS tracks in MIZUNE_TEST_PGS; skips itself otherwise.
+ * To compare tessdata_fast with tessdata_best, set MIZUNE_TEST_MODELS to each folder in turn.
  */
 class ImageSubtitleTest {
     private val video = System.getenv("MIZUNE_TEST_PGS")?.let(::File)
@@ -35,9 +36,15 @@ class ImageSubtitleTest {
         println("image tracks: ${images.map { "${it.name} [${it.language}] ${it.lineCount} lines" }}")
         assumeTrue("the video has image subtitles", images.isNotEmpty())
 
-        val dataDir = TesseractRecognizer.dataDir(Files.createTempDirectory("tessdata").toFile(), listOf("eng", "jpn"))
-        for (image in images) {
-            val model = ImageSubtitles.model(image) ?: continue
+        val supplied = System.getenv("MIZUNE_TEST_MODELS")?.let(::File)
+        val dataDir = supplied ?: testModels(Files.createTempDirectory("tessdata").toFile(), "eng", "jpn")
+        val readable = images.filter { image ->
+            OcrModel.supports(app.mizune.subs.SubtitleFiles.codeForTag(image.language).orEmpty()) &&
+                File(dataDir, OcrModel.forTrack(image.language).fileName).isFile
+        }
+        assertTrue("no model for any of the picture tracks", readable.isNotEmpty())
+        for (image in readable) {
+            val model = OcrModel.forTrack(image.language).name
             val track = ImageSubtitles.open(image, { TesseractRecognizer(dataDir, model) }, store = null)
             val lines = track.pictures!!
             val middle = image.lineCount / 2
@@ -71,6 +78,7 @@ class ImageSubtitleTest {
         val node = "app/mizune-pgs-test"
         Preferences.userRoot().node(node).removeNode()
         val app = DesktopApp(File(dir, "data").apply { mkdirs() }, File(dir, "cache"), Settings(node).apply { updatePlayerTutorialSeen(true) })
+        testModels(app.dataDir, "eng", "jpn")
         app.settings.updatePeekLanguage("en")
         val player = MpvPlayer().apply { property("mute", "yes") }
         val session = PlayerSession(app.settings, player, LocalVideo(link))

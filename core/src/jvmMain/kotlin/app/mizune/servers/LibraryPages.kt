@@ -174,6 +174,7 @@ class ShowPages<F : Any, D : Any>(
     private val tidy: () -> Boolean,
     /** What the local folders are called when a server has a group of its own: "this Mac", for one. */
     private val device: String = "this computer",
+    private val episodeLabel: (Int) -> String = Titles::defaultEpisodeLabel,
 ) {
     /** The mixed-in servers' shows that each of [shows] matches by name, before their episodes are looked at. */
     fun showCandidates(shows: List<LocalShow<D>>): Map<D, List<ServerCopy>> {
@@ -206,7 +207,7 @@ class ShowPages<F : Any, D : Any>(
 
     private fun fileCards(files: List<F>): List<Card.LocalFile<F>> {
         val names = files.map(local::fileName)
-        val titles = if (tidy()) Titles.episodes(names) else names.map { it.substringBeforeLast('.') }
+        val titles = if (tidy()) Titles.episodes(names, episodeLabel) else names.map { it.substringBeforeLast('.') }
         return titles.mapIndexed { i, title -> Card.LocalFile(files[i], local.key(files[i]), title, i + 1) }
     }
 

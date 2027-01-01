@@ -7,7 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import app.mizune.anki.AnkiDroid
 import app.mizune.dictionary.AndroidSql
-import app.mizune.dictionary.BundledDictionaries
+import app.mizune.ui.InterfaceLanguage
 import app.mizune.dictionary.CatalogDictionaries
 import app.mizune.dictionary.DictionaryDatabase
 import app.mizune.dictionary.DictionaryLookup
@@ -152,6 +152,7 @@ class App : Application() {
             defaultHandler?.uncaughtException(thread, error)
         }
         prefs = Prefs(this)
+        InterfaceLanguage.current = prefs.displayLanguage
         dictionaryDatabase = DictionaryDatabase { AndroidSql(this, "dictionaries.db") }
         lookup = DictionaryLookup(dictionaryDatabase)
         miningStore = MiningStore(java.io.File(filesDir, "mined_cards.jsonl"))
@@ -176,12 +177,7 @@ class App : Application() {
         )
         sendUsageStats()
         Thread {
-            dictionaryDatabase.deleteIncomplete()
-            synchronized(CatalogDictionaries.imports) {
-                // (it downloads while the bundled JMdict goes in, and goes in after it)
-                CatalogDictionaries.fetchDefaults(this, dictionaryDatabase)
-                BundledDictionaries.installMissing(this, dictionaryDatabase)
-            }
+            synchronized(CatalogDictionaries.imports) { dictionaryDatabase.deleteIncomplete() }
         }.start()
     }
 }

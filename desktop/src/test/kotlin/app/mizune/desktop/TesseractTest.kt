@@ -9,10 +9,23 @@ import java.awt.Font
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.awt.image.DataBufferByte
+import java.io.File
 import java.nio.file.Files
 
+/** The former bundled models remain fixtures for offline recognition and upgrade tests. */
+internal fun testModels(root: File, vararg models: String): File {
+    val dir = File(root, "tessdata").apply { mkdirs() }
+    for (model in models) {
+        val name = "$model.traineddata"
+        TesseractTest::class.java.getResourceAsStream("/tessdata/$name")!!.use { input ->
+            File(dir, name).outputStream().use { input.copyTo(it) }
+        }
+    }
+    return dir
+}
+
 /**
- * Tesseract loads and reads a line of text drawn here, with the bundled English model. Skips
+ * Tesseract loads and reads a line of text drawn here, with the English model. Skips
  * itself where there's no libtesseract, unless MIZUNE_TEST_TESSERACT is set (Windows CI, to
  * prove the bundled DLLs load); MIZUNE_TEST_RESOURCES points it at a packaged build's libraries.
  */
@@ -22,9 +35,14 @@ class TesseractTest {
         val loaded = runCatching { TesseractLib.INSTANCE }
         if (System.getenv("MIZUNE_TEST_TESSERACT") == null) assumeTrue("no libtesseract here", loaded.isSuccess)
         loaded.getOrThrow()
-        val dataDir = TesseractRecognizer.dataDir(Files.createTempDirectory("tessdata").toFile(), listOf("eng"))
-        val text = TesseractRecognizer(dataDir, "eng").use { it.read(picture("Subtitles read by Tesseract")) }
-        assertTrue("read \"$text\"", "Tesseract" in text && "Subtitles" in text)
+        val root = Files.createTempDirectory("tessdata").toFile()
+        try {
+            val dataDir = testModels(root, "eng")
+            val text = TesseractRecognizer(dataDir, "eng").use { it.read(picture("Subtitles read by Tesseract")) }
+            assertTrue("read \"$text\"", "Tesseract" in text && "Subtitles" in text)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     /** [text] in black on white, the size a subtitle line comes in, as grey pixels. */

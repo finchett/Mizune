@@ -3,6 +3,7 @@ package app.mizune
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import app.mizune.ui.InterfaceLanguage
 import android.view.MotionEvent
 import app.mizune.library.LibraryFile
 import app.mizune.triggers.ShoulderTriggers
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        InterfaceLanguage.current = (application as App).prefs.displayLanguage
         enableEdgeToEdge()
         hideSystemBars()
         val app = application as App

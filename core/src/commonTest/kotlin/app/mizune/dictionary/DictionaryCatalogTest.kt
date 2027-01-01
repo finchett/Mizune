@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 class DictionaryCatalogTest {
     @Test
@@ -15,6 +16,33 @@ class DictionaryCatalogTest {
     fun jitendexIsOnlyEverAdded() {
         assertFalse(DictionaryCatalog.JITENDEX.recommended)
         assertFalse(DictionaryCatalog.JITENDEX in DictionaryCatalog.DEFAULTS)
+    }
+
+    @Test
+    fun editionsMatchByLanguageAcrossReleases() {
+        val spanish = DictionaryCatalog.JMDICT.single { it.language == "es" }
+        assertEquals(spanish, DictionaryCatalog.jmdict("JMdict (Spanish) [2026-12-30]"))
+        assertTrue(spanish.url.endsWith("/JMdict_spanish.zip"))
+        assertEquals(DictionaryCatalog.ENGLISH, DictionaryCatalog.jmdict("JMdict [2026-09-18]"))
+        assertNull(DictionaryCatalog.jmdict("JMdict Forms [2026-12-30]"))
+        assertNull(DictionaryCatalog.jmdict("JMdict (Other)"))
+        val installed = listOf(DictionaryInfo(1, "JMdict (Spanish) [2026-12-30]", "1", 12, 0, true, 0))
+        assertNull(DictionaryCatalog.installed(DictionaryCatalog.ENGLISH, installed))
+        assertEquals(installed.first(), DictionaryCatalog.installed(spanish, installed))
+        assertEquals(9, DictionaryCatalog.JMDICT.map { it.id }.distinct().size)
+        assertTrue(DictionaryCatalog.JMDICT.none { it.recommended })
+    }
+
+    @Test
+    fun englishMatcherDoesNotReorderSpanishGlossesOrChooseAnEnglishHomophone() {
+        val word = entry("本").copy(definitions = listOf(
+            Definition("JMdict (Spanish)", """["libro","volumen"]""", "", ""),
+            Definition("JMdict (Spanish)", """["origen"]""", "", ""),
+        ))
+        val other = entry("本").copy(definitions = listOf(Definition("JMdict", """["origin"]""", "", "")))
+        val plain = PlainWords.plainEntry(found(word, other), "origin origen volumen")!!
+        assertEquals("libro, volumen", plain.meaning)
+        assertFalse(plain.inContext)
     }
 
     private fun entry(expression: String, vararg titles: String, tags: String = "") = TermEntry(

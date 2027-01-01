@@ -172,9 +172,10 @@ class LocalEngine(db: dynamic) {
     /** The dictionaries the app offers to download, and which of them are in. */
     private fun catalog(): JsonObject {
         val installed = database.dictionaries()
-        return jsonOf("type" to "catalog", "entries" to DictionaryCatalog.ENTRIES.map {
+        return jsonOf("type" to "catalog", "entries" to (DictionaryCatalog.JMDICT + DictionaryCatalog.ENTRIES).map {
             mapOf(
-                "id" to it.id, "name" to it.name, "description" to it.description, "url" to it.url,
+                "id" to it.id, "name" to if (it.language == null) it.name else "JMdict · ${it.name}",
+                "language" to it.language, "description" to it.description, "url" to it.url,
                 "megabytes" to it.megabytes, "recommended" to it.recommended,
                 "installed" to DictionaryCatalog.installed(it, installed)?.id,
             )
@@ -227,25 +228,10 @@ class LocalEngine(db: dynamic) {
      */
     fun importDictionary(name: String, data: Uint8Array, onProgress: (String) -> Unit): String = try {
         val info = YomitanImporter(database).import(name, { onProgress(jsonOf("file" to it.file, "terms" to it.terms, "meta" to it.meta).toString()) }) { ZipBytes(data) }
-        jitendexTakesOver(info.id)
+        DictionaryCatalog.place(database, info)
         JsonObject(dictionaries() + ("imported" to jsonOf("title" to info.title, "terms" to info.termCount, "meta" to info.metaCount))).toString()
     } catch (e: Exception) {
         ExtensionEngine.failure(e.message ?: "Couldn't import $name").toString()
-    }
-
-    /**
-     * As in the apps: Jitendex goes first in the results, in place of the JMdict it builds on, which
-     * is turned off; and a JMdict that comes after Jitendex starts off.
-     */
-    private fun jitendexTakesOver(imported: Long) {
-        val all = database.dictionaries()
-        val title = all.firstOrNull { it.id == imported }?.title ?: return
-        if (title.startsWith(DictionaryCatalog.JITENDEX.titlePrefix)) {
-            repeat(all.indexOfFirst { it.id == imported }) { database.move(imported, -1) }
-            all.filter { it.title.startsWith(DictionaryCatalog.JMDICT_PREFIX) }.forEach { database.setEnabled(it.id, false) }
-        } else if (title.startsWith(DictionaryCatalog.JMDICT_PREFIX) && all.any { it.title.startsWith(DictionaryCatalog.JITENDEX.titlePrefix) }) {
-            database.setEnabled(imported, false)
-        }
     }
 }
 

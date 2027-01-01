@@ -144,7 +144,7 @@ internal fun PhoneLookup(
     // Only take a drag that starts at the relevant scroll boundary. A drag that
     // scrolls to the top of a definition must not also close the dictionary.
     val switchMode = if (overVideo || simpleEntry == null) Modifier else Modifier.semantics {
-        customActions = listOf(CustomAccessibilityAction(if (simple) "Show dictionary" else "Show simple lookup") {
+        customActions = listOf(CustomAccessibilityAction(if (simple) tr("Show dictionary") else tr("Show simple lookup")) {
             settle(!simple)
             true
         })
@@ -192,13 +192,14 @@ internal fun PhoneLookup(
         }
     }
     Box(modifier.clipToBounds().then(switchMode)) {
-        if (lookup == null) {
-            if (setup != null) Text(setup, Modifier.align(Alignment.Center).padding(24.dp), textAlign = TextAlign.Center)
+        if (!hasDictionaries || lookup == null) {
+            val message = setup ?: if (!hasDictionaries) tr("No dictionaries yet. Download or import a dictionary in Settings › Dictionaries.") else null
+            if (message != null) Text(message, Modifier.align(Alignment.Center).padding(24.dp), textAlign = TextAlign.Center)
             return@Box
         }
         if (overVideo && simple && simpleEntry == null) {
             if (result != null || setup != null) {
-                Text(setup ?: "No meaning found for this selection.",
+                Text(setup ?: tr("No meaning found for this selection."),
                     Modifier.width(264.dp).padding(16.dp), textAlign = TextAlign.Center)
             }
             return@Box
@@ -232,7 +233,7 @@ internal fun PhoneLookup(
                     }
                     Text(entry.expression, textAlign = TextAlign.Center,
                         style = if (overVideo) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium)
-                    Text(simpleEntry.meaning, Modifier.padding(top = 6.dp),
+                    Text(simpleEntry.displayMeaning(), Modifier.padding(top = 6.dp),
                         style = if (overVideo) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center)
                     action(entry, true, decks.isNotEmpty())
@@ -272,9 +273,9 @@ private fun PhoneMarks(plain: PlainEntry, decks: Set<String>, palette: Frequency
     val marks = remember(plain) { PlainWords.marksOf(plain) }
     val scheme = MaterialTheme.colorScheme
     val hint = buildList {
-        marks.filter { rank == null || it.kind != MarkKind.Common }.forEach { add(it.says) }
+        marks.filter { rank == null || it.kind != MarkKind.Common }.forEach { add(it.hint()) }
         if (decks.isNotEmpty()) add(decks.joinToString())
-        if (rank != null) add("Frequency rank ${rank.toString().removeSuffix(".0")}")
+        if (rank != null) add(frequencyHint(rank))
     }.joinToString(" · ")
     if (hint.isEmpty()) return
     LookupHint(hint) { showHint ->
@@ -285,15 +286,15 @@ private fun PhoneMarks(plain: PlainEntry, decks: Set<String>, palette: Frequency
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (mark in marks) {
-                if (mark.kind != MarkKind.Common) MarkIcon(mark.kind, Modifier.size(16.dp).semantics { contentDescription = mark.says })
+                if (mark.kind != MarkKind.Common) MarkIcon(mark.kind, Modifier.size(16.dp).semantics { contentDescription = mark.hint() })
             }
             if (decks.isNotEmpty()) DeckIcon(decks.joinToString())
             if (rank != null) {
                 val band = palette.band(rank)
                 FrequencyIcon(band, palette.colour(band, scheme.surface.luminance() < .5f, scheme.onSurface),
-                    Modifier.semantics { contentDescription = "Frequency rank ${rank.toString().removeSuffix(".0")}" })
+                    Modifier.semantics { contentDescription = frequencyHint(rank) })
             } else if (marks.any { it.kind == MarkKind.Common }) {
-                MarkIcon(MarkKind.Common, Modifier.size(16.dp).semantics { contentDescription = "Common word" })
+                MarkIcon(MarkKind.Common, Modifier.size(16.dp).semantics { contentDescription = tr("Common word") })
             }
         }
     }
@@ -329,7 +330,7 @@ private enum class SaveIcon { Add, Working, Saved }
 internal fun SaveCardButton(simple: Boolean, inDeck: Boolean, added: Boolean, pending: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val ink = if (simple && !added) scheme.onSurface else scheme.primary
-    val label = if (added) "Saved" else if (inDeck) "Make Card" else "Save"
+    val label = if (added) tr("Saved") else if (inDeck) tr("Make Card") else tr("Save")
     val icon = when {
         pending -> SaveIcon.Working
         added -> SaveIcon.Saved
@@ -342,7 +343,7 @@ internal fun SaveCardButton(simple: Boolean, inDeck: Boolean, added: Boolean, pe
         Modifier.padding(top = if (simple) 12.dp else 0.dp).height(48.dp)
             .semantics {
                 if (!simple) contentDescription = label
-                if (pending) stateDescription = "Updating Anki"
+                if (pending) stateDescription = tr("Updating Anki")
             }
             .pointerInput(Unit) {
                 // Observe down before the scrollable delays its click indication.
@@ -362,7 +363,7 @@ internal fun SaveCardButton(simple: Boolean, inDeck: Boolean, added: Boolean, pe
             }
             .clickable(
                 interactionSource = null, indication = null, enabled = !pending, role = Role.Button,
-                onClickLabel = if (added) "Undo save" else label, onClick = onClick,
+                onClickLabel = if (added) tr("Undo save") else label, onClick = onClick,
             )
             .padding(vertical = if (simple) 6.dp else 0.dp)
             .graphicsLayer { scaleX = 1f - .055f * press.value; scaleY = scaleX }

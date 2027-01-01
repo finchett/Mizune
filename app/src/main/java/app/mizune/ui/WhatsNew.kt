@@ -103,54 +103,54 @@ fun UpdatePill(app: App, modifier: Modifier = Modifier) {
     if (readingNotes) {
         when (val state = update) {
             is AppUpdateState.Offered -> WhatsNewDialog(
-                eyebrow = "Out now",
+                eyebrow = tr("Out now"),
                 version = state.version,
                 notes = state.notes,
-                confirm = "Download",
+                confirm = tr("Download"),
                 onConfirm = {
                     readingNotes = false
                     app.updater.download()
                 },
-                later = "Not now",
+                later = tr("Not now"),
                 onDismiss = { readingNotes = false },
             )
             is AppUpdateState.Waiting -> WhatsNewDialog(
-                eyebrow = "Waiting for an unmetered connection",
+                eyebrow = tr("Waiting for an unmetered connection"),
                 version = state.version,
                 notes = state.notes,
-                confirm = "Download now",
+                confirm = tr("Download now"),
                 onConfirm = {
                     readingNotes = false
                     app.updater.download()
                 },
-                later = "Wait",
+                later = tr("Wait"),
                 onDismiss = { readingNotes = false },
             )
             is AppUpdateState.Downloading -> WhatsNewDialog(
-                eyebrow = "On its way · ${(state.progress * 100).toInt()}%",
+                eyebrow = tr("On its way · {0}%", (state.progress * 100).toInt()),
                 version = state.version,
                 notes = state.notes,
-                confirm = "OK",
+                confirm = tr("OK"),
                 onConfirm = { readingNotes = false },
                 onDismiss = { readingNotes = false },
             )
             is AppUpdateState.Ready -> WhatsNewDialog(
-                eyebrow = "Ready to install",
+                eyebrow = tr("Ready to install"),
                 version = state.version,
                 notes = state.notes,
-                confirm = "Update now",
+                confirm = tr("Update now"),
                 onConfirm = {
                     readingNotes = false
                     app.updater.install(context)
                 },
-                later = "Later",
+                later = tr("Later"),
                 onDismiss = { readingNotes = false },
             )
             is AppUpdateState.Installing -> WhatsNewDialog(
-                eyebrow = "Installing",
+                eyebrow = tr("Installing"),
                 version = state.version,
                 notes = state.notes,
-                confirm = "OK",
+                confirm = tr("OK"),
                 onConfirm = { readingNotes = false },
                 onDismiss = { readingNotes = false },
             )
@@ -160,11 +160,11 @@ fun UpdatePill(app: App, modifier: Modifier = Modifier) {
 }
 
 private fun pillText(update: AppUpdateState): String? = when (update) {
-    is AppUpdateState.Offered -> "✦  ${update.version} is out"
-    is AppUpdateState.Waiting -> "✦  ${update.version} is out"
-    is AppUpdateState.Downloading -> "✦  ${update.version} on its way · ${(update.progress * 100).toInt()}%"
-    is AppUpdateState.Ready -> "✦  What's new in ${update.version}"
-    is AppUpdateState.Installing -> "✦  Installing ${update.version}…"
+    is AppUpdateState.Offered -> tr("✦  {0} is out", update.version)
+    is AppUpdateState.Waiting -> tr("✦  {0} is out", update.version)
+    is AppUpdateState.Downloading -> tr("✦  {0} on its way · {1}%", update.version, (update.progress * 100).toInt())
+    is AppUpdateState.Ready -> tr("✦  What's new in {0}", update.version)
+    is AppUpdateState.Installing -> tr("✦  Installing {0}…", update.version)
     else -> null
 }
 
@@ -178,10 +178,10 @@ fun JustUpdated(app: App) {
         notes = null
     }
     WhatsNewDialog(
-        eyebrow = "Just updated",
+        eyebrow = tr("Just updated"),
         version = BuildConfig.VERSION_NAME,
         notes = shown,
-        confirm = "Let's go",
+        confirm = tr("Let's go"),
         onConfirm = ::close,
         onDismiss = ::close,
     )
@@ -208,14 +208,14 @@ fun WhatsNewDialog(
                     letterSpacing = 1.sp,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                Text("What's new in $version")
+                Text(tr("What's new in {0}", version))
             }
         },
         text = {
             if (notes.isNotBlank()) {
                 ReleaseNotesText(notes, Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()))
             } else {
-                Text("Fixes and polish.")
+                Text(tr("Fixes and polish."))
             }
         },
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },

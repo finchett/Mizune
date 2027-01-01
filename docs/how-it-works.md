@@ -4,9 +4,17 @@
 
 - Mizune imports Yomitan and Rikaitan zips: term banks, frequency lists and pitch accent.
   Structured content is rendered as it is, not flattened to text.
-- JMdict is bundled and installs on first launch. Jitendex, JPDB frequency and JMnedict are
-  offered during setup and downloaded from where their makers publish them. Everything is stored
-  in SQLite and searched on the device.
+- During setup, Mizune suggests a JMdict edition based on the peek language or the interface
+  language. Download the dictionaries you want, including JPDB frequency and JMnedict for names.
+  In Settings you can also download Jitendex. Dictionaries are stored in SQLite on the device.
+- A new translated edition of JMdict goes above English in the dictionary order. English can
+  supply definitions for words the translation lacks. Installing Jitendex turns off only the
+  English edition of JMdict. You can change the order or turn individual dictionaries off.
+- The full entry shows definitions in dictionary order. Simple lookup and Anki use the first
+  dictionary with meanings for the word. The English meaning matcher needs English subtitles
+  and English definitions. In other languages the meanings keep their dictionary order.
+  The translation on a card comes from the peek track even if the definition is in a different
+  language.
 - A lookup starts with the longest dictionary match and undoes conjugations such as
   食べさせられなかった → 食べる. Kuromoji checks ambiguous kana boundaries
   in context so that これがいい splits into これ, が and いい. Dragging across text
@@ -181,8 +189,12 @@ Other note types are matched by their field names.
   commonest letters wins.
 - Picture subtitles (Blu-ray PGS, DVD VobSub and broadcast DVB) inside an MKV file are decoded
   in the app and read with
-  [Tesseract](https://github.com/tesseract-ocr/tesseract) on the desktop, with English and
-  Japanese models bundled, and with Google's
+  [Tesseract](https://github.com/tesseract-ocr/tesseract) on the desktop. Download the
+  models for the languages you need in setup, in Settings or when opening a video. Mizune
+  checks each file against the size and checksum of a specific version before installing
+  the model in its data folder. Previously cached Japanese and English models move there
+  on upgrade. Clearing the cache leaves installed models in place. Remove them in Settings.
+  Android uses Google's
   [ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2) on Android, whose
   bundled Japanese model reads English too. Only tracks in the study or peek language that no
   text track covers are read. Their timing comes from the file, so they can be used a second

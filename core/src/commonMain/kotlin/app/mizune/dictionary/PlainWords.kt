@@ -114,7 +114,8 @@ object PlainWords {
                 at++
                 continue
             }
-            val english = senseRows(entry).firstOrNull()?.second.orEmpty().flatMap { SenseMatch.words(it.replace(NOTE, "")) }.toSet()
+            val english = senseRows(entry).firstOrNull()?.takeUnless { it.first.translated() }
+                ?.second.orEmpty().flatMap { SenseMatch.words(it.replace(NOTE, "")) }.toSet()
             val name = DictionaryCatalog.isOnlyAName(result)
             val suffix = afterName > 0 && DictionaryCatalog.followsAName(result)
             afterName = when {
@@ -178,10 +179,14 @@ object PlainWords {
     fun plainEntry(result: LookupResult, translation: String?, words: LineWords? = null): PlainEntry? {
         val first = result.entries.firstOrNull() ?: return null
         val others = words?.takeIf { it.text == result.text }?.around(result.start, first.sourceLength, first.expression).orEmpty()
+        // SenseMatch handles English. Keep the dictionary's own order for translated editions,
+        // even if an English-only reading happens to match a word in the subtitle.
+        val english = translation.takeUnless { first.firstMeanings().firstOrNull()?.translated() == true }
         val options = result.entries.takeWhile { it.sourceLength == first.sourceLength }.map { entry ->
             val rows = senseRows(entry)
             val senses = rows.map { it.second }
-            Triple(entry, rows, SenseMatch.best(senses, translation, others))
+            val match = if (rows.firstOrNull()?.first?.translated() == true) null else SenseMatch.best(senses, english, others)
+            Triple(entry, rows, match)
         }
         // the first of the best, so a tie goes to the dictionary's own order
         val (entry, rows, best) = options.maxBy { (_, rows, best) ->
@@ -190,7 +195,7 @@ object PlainWords {
         if (rows.isNotEmpty() && rows.all { it.first.dictionaryTitle.startsWith(DictionaryCatalog.JMNEDICT.titlePrefix) }) return nameEntry(entry, rows)
         val (definition, glosses) = rows.getOrNull(best ?: 0) ?: (null to emptyList())
         // the ones the translation says first; the rest as the dictionary has them
-        val scores = SenseMatch.scores(glosses, translation, others)
+        val scores = SenseMatch.scores(glosses, english, others)
         val shown = glosses.indices.sortedByDescending { scores[it] }.take(GLOSSES)
             .map { glosses[it].replace(NOTE, "").replace(LEADS_ON, "").trim() }
         // "fine; no, thank you", not "fine, no, thank you"
@@ -298,12 +303,11 @@ object PlainWords {
      * [entry]'s meanings in the first of its dictionaries, each with the definition it's from, without
      * the rows that only list other forms.
      */
-    private fun senseRows(entry: TermEntry): List<Pair<Definition, List<String>>> {
-        val title = entry.definitions.firstOrNull()?.dictionaryTitle ?: return emptyList()
-        return entry.definitions
-            .filter { it.dictionaryTitle == title && "forms" !in it.definitionTags.split(' ') }
-            .flatMap { definition -> senses(definition.glossaryJson).map { definition to it } }
-    }
+    private fun senseRows(entry: TermEntry): List<Pair<Definition, List<String>>> =
+        entry.firstMeanings().flatMap { definition -> senses(definition.glossaryJson).map { definition to it } }
+
+    private fun Definition.translated() =
+        DictionaryCatalog.jmdict(dictionaryTitle)?.let { it != DictionaryCatalog.ENGLISH } == true
 
     /**
      * A glossary's meanings, each as its glosses ("to get up", "to rise"), leaving out notes,

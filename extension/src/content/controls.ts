@@ -8,6 +8,7 @@
 // view's: while paused (not at a line's stop), and for two seconds after the pointer moves.
 // It lives in the overlay's shadow root.
 
+import { tr } from '../language';
 import { EASE } from './motion';
 import { h } from '../dom';
 import { capLabel } from './keys';
@@ -240,7 +241,7 @@ export class Controls {
     this.volumeArea.append(this.slider, this.speaker);
     this.element.append(this.play, time, this.scrub, this.lines, this.stop, this.volumeArea, this.cog, this.panel, this.full, this.hint, this.preview);
     this.cog.innerHTML = ICONS.cog();
-    this.cog.dataset.hint = 'Audio, subtitles and picture';
+    this.cog.dataset.hint = tr('Audio, subtitles and picture');
 
     this.play.addEventListener('click', () => this.events.togglePlay());
     this.previous.addEventListener('click', () => this.events.previousLine());
@@ -450,7 +451,7 @@ export class Controls {
     if (!up) return;
 
     this.play.textContent = state.paused ? '▶' : '❚❚';
-    this.play.dataset.hint = state.paused ? 'Play' : 'Pause';
+    this.play.dataset.hint = state.paused ? tr('Play') : tr('Pause');
     this.play.dataset.key = state.keys.PlayPause?.[0] ?? 'Space';
     // until the video's caught up with where it was sent, that's where the bar stays
     const sent = this.seekingTo;
@@ -468,20 +469,20 @@ export class Controls {
     this.stop.hidden = !state.lines || state.panel;
     const lineKeys = (move: string, stop: string) => {
       const keys = cap(state.keys[move]?.[0]), stopKeys = cap(state.keys[stop]?.[0]);
-      const stopping = stopKeys ? `${stopKeys} to stop at its end` : undefined;
-      return keys && stopping ? `${keys}, or ${stopping}` : keys ?? stopping ?? '';
+      const stopping = stopKeys ? tr("{0} to stop at its end", stopKeys) : undefined;
+      return keys && stopping ? tr("{0}, or {1}", keys, stopping) : keys ?? stopping ?? '';
     };
-    this.previous.dataset.hint = 'Previous line';
+    this.previous.dataset.hint = tr('Previous line');
     this.previous.dataset.key = lineKeys('PreviousLineAsSet', 'PreviousLineStop');
-    this.replay.dataset.hint = 'Replay this line';
+    this.replay.dataset.hint = tr('Replay this line');
     this.replay.dataset.key = cap(state.keys.ReplayLine?.[0]) ?? '';
-    this.next.dataset.hint = 'Next line';
+    this.next.dataset.hint = tr('Next line');
     this.next.dataset.key = lineKeys('NextLineAsSet', 'NextLineStop');
     if (this.drawn.stop !== state.stop) {
       this.drawn.stop = state.stop;
       this.stop.className = `icon stop ${state.stop}`;
     }
-    this.stop.dataset.hint = STOP_HINTS[state.stop];
+    this.stop.dataset.hint = tr(STOP_HINTS[state.stop]);
     this.stop.dataset.key = cap(state.keys.StopEveryLine?.[0]) ?? '';
 
     const volumeKey = `${state.muted}/${state.volume > 0.5 ? 2 : state.volume > 0 ? 1 : 0}`;
@@ -489,21 +490,21 @@ export class Controls {
       this.drawn.volume = volumeKey;
       this.speaker.innerHTML = ICONS.volume(state.volume, state.muted);
     }
-    this.speaker.dataset.hint = state.muted ? 'Unmute' : 'Mute';
+    this.speaker.dataset.hint = state.muted ? tr('Unmute') : tr('Mute');
     this.sliderFill.style.width = `${state.muted ? 0 : Math.round(state.volume * 100)}%`;
 
     if (this.drawn.panel !== String(state.panel)) {
       this.drawn.panel = String(state.panel);
       this.panel.innerHTML = ICONS.panel(state.panel);
     }
-    this.panel.dataset.hint = state.panel ? 'Put the panel away' : 'Bring the panel back';
+    this.panel.dataset.hint = state.panel ? tr('Put the panel away') : tr('Bring the panel back');
     this.panel.dataset.key = state.keys.Panel?.[0] ?? 'S';
     const full = String(state.fullscreen);
     if (this.drawn.full !== full) {
       this.drawn.full = full;
       this.full.innerHTML = ICONS.fullscreen(state.fullscreen);
     }
-    this.full.dataset.hint = state.fullscreen ? 'Leave full screen' : 'Full screen';
+    this.full.dataset.hint = state.fullscreen ? tr('Leave full screen') : tr('Full screen');
     this.full.dataset.key = state.keys.FullScreen?.[0] ?? 'F';
   }
 }

@@ -1,5 +1,8 @@
 package app.mizune.desktop
 
+import app.mizune.ui.frequencyHint
+import app.mizune.ui.hint
+import app.mizune.ui.tr
 import app.mizune.ui.DeckIcon
 import app.mizune.ui.FrequencyIcon
 import app.mizune.ui.MarkIcon
@@ -54,7 +57,7 @@ import app.mizune.dictionary.WordMark
 
 internal data class FrequencyMark(val rank: Double, val palette: FrequencyPalette) {
     val band = palette.band(rank)
-    val hint = "Frequency rank ${rank.toString().removeSuffix(".0")}"
+    val hint: String get() = frequencyHint(rank)
 }
 
 /**
@@ -69,7 +72,7 @@ internal fun WordMarks(marks: List<WordMark>, frequency: FrequencyMark?, deckMat
     var pointedAt by remember { mutableStateOf<String?>(null) }
     var says by remember { mutableStateOf("") }
     val shown = remember { MutableTransitionState(false) }
-    val deckHint = deckMatch?.let { "$it is already in Anki" }
+    val deckHint = deckMatch?.let { tr("{0} is already in Anki", it) }
     val deckNames = LocalSubtitleWords.current?.deckNames
     LaunchedEffect(pointedAt, deckNames) {
         val mark = pointedAt
@@ -77,7 +80,7 @@ internal fun WordMarks(marks: List<WordMark>, frequency: FrequencyMark?, deckMat
             if (!shown.targetState) delay(MARK_HINT_DELAY_MS)
             says = if (deckMatch != null && mark == deckHint && deckNames != null) {
                 val names = withContext(Dispatchers.IO) { runCatching { deckNames(deckMatch) }.getOrDefault(emptyList()) }
-                if (names.isEmpty()) "$deckMatch · Deck unavailable" else "$deckMatch is in " + names.joinToString(", ")
+                if (names.isEmpty()) tr("{0} · Deck unavailable", deckMatch) else tr("{0} is in ", deckMatch) + names.joinToString(", ")
             } else mark
             shown.targetState = true
         } else {
@@ -104,8 +107,9 @@ internal fun WordMarks(marks: List<WordMark>, frequency: FrequencyMark?, deckMat
             }
             @Composable
             fun dictionaryMark(mark: WordMark) {
-                Shaded(onPointer = { hovered(mark.says, it) }) {
-                    MarkIcon(mark.kind, Modifier.size(MARK_SIZE).semantics { contentDescription = mark.says })
+                val hint = mark.hint()
+                Shaded(onPointer = { hovered(hint, it) }) {
+                    MarkIcon(mark.kind, Modifier.size(MARK_SIZE).semantics { contentDescription = hint })
                 }
             }
             // Keep the deck beside the rightmost star, even when the dictionary supplies it.

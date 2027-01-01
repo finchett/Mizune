@@ -2,6 +2,8 @@
 
 package app.mizune.desktop
 
+import app.mizune.ui.tr
+import app.mizune.ui.displayMessage
 import app.mizune.ui.SubtitleSources
 import app.mizune.ui.UseSubtitleSourceDialog
 import app.mizune.ui.Scrollbar
@@ -142,8 +144,9 @@ import app.mizune.servers.Opening
 import app.mizune.servers.SubtitleProblem
 import app.mizune.subs.SubtitleTrack
 import app.mizune.subs.SubtitleFiles
-import app.mizune.subs.detail
-import app.mizune.subs.shortNameIn
+import app.mizune.ui.trackDetail
+import app.mizune.ui.trackTitle
+import app.mizune.ui.audioTitle
 import app.mizune.ui.FullscreenIcon
 import app.mizune.ui.FrameIcon
 import app.mizune.ui.FillIcon
@@ -207,7 +210,9 @@ class PlayerKeys {
 /** A [PlayerKeys.notice]. Each is its own object, so saying the same thing twice shows it again. */
 class Notice(val text: String)
 
-internal const val NO_SUBTITLES = "No text subtitles found for this video."
+internal val noDictionariesMessage: String get() = tr("No dictionaries yet. Download or import a dictionary in Settings › Dictionaries.")
+
+internal val NO_SUBTITLES: String get() = tr("No text subtitles found for this video.")
 
 @Composable
 internal fun PlayerScreen(
@@ -239,13 +244,19 @@ internal fun PlayerScreen(
     var next by remember { mutableStateOf<Video?>(null) }
     LaunchedEffect(session) { next = withContext(Dispatchers.IO) { runCatching { nextVideo(app, session.video) }.getOrNull() } }
 
-    var subtitleStatus by remember { mutableStateOf<String?>("Reading subtitles…") }
+    var subtitleStatus by remember { mutableStateOf<String?>(tr("Reading subtitles…")) }
     // the text tracks, read or not; picture tracks come in later
     var subtitlesRead by remember { mutableStateOf(false) }
     // shown in the panel header when a video's picture subtitles couldn't be opened
     var readingNote by remember { mutableStateOf<String?>(null) }
+    var waitingForModels by remember(session) { mutableStateOf(emptyList<SubtitleTrack>()) }
+    PictureDownloads(app, session, waitingForModels) { ready ->
+        waitingForModels = waitingForModels.filterNot { pending -> ready.any { it === pending } }
+        session.setTracks(session.tracks.value + ready)
+        subtitleStatus = null
+    }
     val opening by session.opening.collectAsState()
-    val refusal = (opening as? Opening.Failed)?.message
+    val refusal = (opening as? Opening.Failed)?.displayMessage()
     // The video shows a playback refusal even when a subtitle file is added afterwards.
     val panelStatus = if (refusal == null) subtitleStatus ?: NO_SUBTITLES else null
     LaunchedEffect(session) {
@@ -260,10 +271,14 @@ internal fun PlayerScreen(
         }
         val text = tracks.getOrElse {
             app.logError("subtitles ${session.video.key}", it)
-            subtitleStatus = if (server == null) "Couldn't read subtitles: ${it.message}"
-            else (problems.firstOrNull() ?: SubtitleProblem.of(it)).message(server)
-            subtitlesRead = true
-            return@LaunchedEffect
+            if (server == null) {
+                subtitleStatus = tr("Couldn't read subtitles: {0}", it.message)
+                subtitlesRead = true
+                return@LaunchedEffect
+            }
+            // A failed text track on a server needn't prevent reading embedded pictures.
+            if (problems.isEmpty()) problems += SubtitleProblem.of(it)
+            emptyList()
         }
         session.setTracks(text)
         // a server's pictures may still be to come, so nothing is said to be missing until they've been looked for
@@ -276,17 +291,20 @@ internal fun PlayerScreen(
             runCatching { app.openPictureTracks(session.video, text, playback) { problems += it } }
         }
         pictures.onSuccess { list ->
-            if (list.isEmpty()) return@onSuccess
+            val (ready, waiting) = list.partition(app.ocrModels::ready)
+            waitingForModels = waiting
+            if (ready.isEmpty()) return@onSuccess
             // Files may have been added or removed while the picture tracks were being read.
-            session.setTracks(session.tracks.value + list)
+            session.setTracks(session.tracks.value + ready)
             subtitleStatus = null
         }.onFailure {
             app.logError("picture subtitles ${session.video.key}", it)
-            if (server == null) readingNote = "Couldn't read picture subtitles" else problems += SubtitleProblem.of(it)
+            if (server == null) readingNote = tr("Couldn't read picture subtitles") else problems += SubtitleProblem.of(it)
         }
         if (server != null && playback != null) {
             val all = session.tracks.value
-            val note = problems.firstOrNull()?.message(server) ?: app.pictureSubtitleNote(playback, all)
+            val note = problems.firstOrNull()?.let { tr(it.message("{0}"), server) }
+                ?: app.pictureSubtitleNote(playback, all)?.let { tr(it) }
             subtitleStatus = if (all.isEmpty()) note ?: NO_SUBTITLES else null
             // with other subtitles to show, only a missing study or peek language is worth a note
             if (all.isNotEmpty() && listOfNotNull(settings.targetLanguage, settings.peekLanguage).any { code -> all.none { SubtitleFiles.isLanguage(it, code) } }) {
@@ -294,17 +312,19 @@ internal fun PlayerScreen(
             }
         }
 
+        // Don't start a competing subtitle search while the learner chooses an OCR model.
+        if (waitingForModels.any { SubtitleFiles.isLanguage(it, settings.targetLanguage) }) return@LaunchedEffect
         // none in the language studied: the subtitle sources may have some
         val before = subtitleStatus to readingNote
         findChosenSubtitles(app, session) { finding ->
             val none = session.tracks.value.isEmpty()
             when (finding) {
                 is SubtitleSources.Finding.Looking -> {
-                    val said = "Looking on ${finding.source.name}…"
+                    val said = tr("Looking on {0}…", finding.source.name)
                     if (none) subtitleStatus = said else readingNote = said
                 }
                 is SubtitleSources.Finding.LiningUp -> {
-                    val said = "Lining up subtitles from ${finding.source.name}…"
+                    val said = tr("Lining up subtitles from {0}…", finding.source.name)
                     if (none) subtitleStatus = said else readingNote = said
                 }
                 is SubtitleSources.Finding.Found -> {
@@ -322,18 +342,19 @@ internal fun PlayerScreen(
     val pictureUp by session.player.pictureUp.collectAsState()
     val setupStatus by app.setupStatus.collectAsState()
     var hasDictionaries by remember { mutableStateOf(true) }
-    LaunchedEffect(setupStatus) {
-        hasDictionaries = withContext(Dispatchers.IO) { app.database.dictionaries().any { it.enabled } }
+    val dictionaryChanges = app.dictionaryChanges
+    LaunchedEffect(setupStatus, dictionaryChanges) {
+        hasDictionaries = withContext(Dispatchers.IO) { app.database.dictionaries().any { it.enabled && it.termCount > 0 } }
     }
 
-    var lookup by remember { mutableStateOf<ActiveLookup?>(null) }
+    var lookup by remember(dictionaryChanges) { mutableStateOf<ActiveLookup?>(null) }
     // each lookup gets a generation so a slow automatic lookup can't overwrite a newer one
     var generation by remember { mutableIntStateOf(0) }
 
     val deck = deckWords?.highlighted
     val frequency = settings.frequencyColours
     // Reuse the same dictionary boundaries for automatic lookup, colour, hover and simple entries.
-    val splitLines = remember(setupStatus) { mutableStateMapOf<String, LineWords>() }
+    val splitLines = remember(setupStatus, dictionaryChanges) { mutableStateMapOf<String, LineWords>() }
     fun split(text: String): LineWords? {
         if (!settings.simpleLookup && !frequency && deck == null) return null
         return splitLines[text] ?: lineWords(app, text)
@@ -344,7 +365,7 @@ internal fun PlayerScreen(
         splitLines[words.text] = words
     }
 
-    val styles = remember(setupStatus, deckWords, frequency, settings.frequencyPalette) {
+    val styles = remember(setupStatus, dictionaryChanges, deckWords, frequency, settings.frequencyPalette) {
         SubtitleWords(splitLines, deck, settings.frequencyPalette, frequency, deckWords?.all, deckWords?.namesFor, ::keep)
     }
 
@@ -461,6 +482,7 @@ internal fun PlayerScreen(
 
     // covered until the picture, the subtitles and the line's lookup are all in, then played
     var loading by remember { mutableStateOf(true) }
+    val loadingLookup by rememberUpdatedState(lookup)
     LaunchedEffect(session) {
         // the server is waited for however long it takes, as there's nothing to play until it answers
         if (session.opening.first { it !is Opening.Waiting } is Opening.Failed) {
@@ -470,7 +492,7 @@ internal fun PlayerScreen(
         withTimeoutOrNull(LOADING_LIMIT_MS) {
             snapshotFlow {
                 val cue = primary?.cues?.getOrNull(lookedUpLine)?.takeIf { it.text.isNotEmpty() }
-                val looked = cue == null || lookup?.let { it.lineIndex == lookedUpLine && it.result != null } == true
+                val looked = cue == null || loadingLookup?.let { it.lineIndex == lookedUpLine && it.result != null } == true
                 pictureUp && subtitlesRead && looked
             }.first { it }
         }
@@ -519,7 +541,7 @@ internal fun PlayerScreen(
         app.anki.add(word, VideoClips.ForCard(settings, source, session.player.propertyString("aid"), frameAt, app.anki.mediaDir))
     }
 
-    DisposableEffect(keys, settings.ankiEnabled) {
+    DisposableEffect(keys, settings.ankiEnabled, dictionaryChanges) {
         keys.onAddCard = {
             if (settings.ankiEnabled) lookup?.result?.entries?.firstOrNull()?.let(::addCard)
         }
@@ -575,9 +597,12 @@ internal fun PlayerScreen(
             ) }
         }
     } else null
+    // SenseMatch understands English. Follow the selected track, which can override the peek setting.
+    val secondary by session.secondary.collectAsState()
+    val english = remember(secondary) { secondary?.takeIf { SubtitleFiles.isLanguage(it, "en") } }
     fun translationOf(at: ActiveLookup): String? {
         val cue = primary?.cues?.getOrNull(at.lineIndex)?.takeIf { it.text == at.text } ?: return null
-        return session.secondary.value?.translationFor(cue.start, cue.end)
+        return english?.translationFor(cue.start, cue.end)
     }
     val simpleEntry: @Composable (ActiveLookup, Modifier) -> Unit = { at, modifier ->
         SimpleEntry(at, translationOf(at), splitLines[at.text], hasDictionaries, setupStatus, saveButton, modifier = modifier)
@@ -711,7 +736,7 @@ internal fun PlayerScreen(
             stepped = generation to next
         }
     }
-    DisposableEffect(keys, session) {
+    DisposableEffect(keys, session, styles) {
         keys.onStepWord = ::stepWord
         onDispose { keys.onStepWord = {} }
     }
@@ -723,7 +748,7 @@ internal fun PlayerScreen(
         if (resumeAfterPopup) session.play()
         resumeAfterPopup = false
     }.takeIf { popupOpen }
-    DisposableEffect(keys, closePopup != null) {
+    DisposableEffect(keys, closePopup != null, dictionaryChanges) {
         keys.onDismiss = closePopup
         onDispose { keys.onDismiss = null }
     }
@@ -1067,7 +1092,7 @@ private fun VideoArea(
                 .onPointerEvent(PointerEventType.Exit) { overControls = false },
         ) {
             TextAction(
-                "‹ Library",
+                tr("‹ Library"),
                 onClick = onBack,
                 color = Color.White,
                 hoverColor = Color.White,
@@ -1097,7 +1122,7 @@ private fun NextEpisode(title: String, accent: Color, onPlay: () -> Unit) {
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("Next episode", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
+        Text(tr("Next episode"), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 title,
@@ -1193,7 +1218,7 @@ private fun Controls(
                         scrubbing = null
                         onScrubbing(false)
                     },
-                    modifier = Modifier.semantics { contentDescription = "Seek" }
+                    modifier = Modifier.semantics { contentDescription = tr("Seek") }
                         .onGloballyPositioned {
                             trackX = it.positionInWindow().x
                             trackWidth = it.size.width
@@ -1261,7 +1286,7 @@ private fun VolumeControl(settings: Settings, session: PlayerSession, color: Col
                 Modifier.padding(start = 2.dp, end = 4.dp).width(VOLUME_WIDTH).height(14.dp)
                     .hoverable(interaction)
                     .pointerHoverIcon(PointerIcon.Hand)
-                    .semantics { contentDescription = "Volume" }
+                    .semantics { contentDescription = tr("Volume") }
                     // no waiting for the release, or for the pointer to travel before a drag counts
                     .pointerInput(Unit) {
                         awaitEachGesture {
@@ -1288,7 +1313,7 @@ private fun VolumeControl(settings: Settings, session: PlayerSession, color: Col
                 drawRoundRect(if (hovered || held) accent else Color.White, Offset(0f, y), Size(size.width * fraction, h), radius)
             }
         }
-        val hint = if (muted) "Unmute" else "Mute"
+        val hint = if (muted) tr("Unmute") else tr("Mute")
         Hint(hint, null) {
             IconAction(
                 {
@@ -1327,7 +1352,7 @@ private fun ShaderMenu(app: DesktopApp, session: PlayerSession, onMenu: (Boolean
                 .hoverable(interaction)
                 .clickable(interaction, indication = null) { show(true) }
                 .pointerHoverIcon(PointerIcon.Hand)
-                .semantics { contentDescription = "Shaders" }
+                .semantics { contentDescription = tr("Shaders") }
                 .padding(5.dp),
         ) {
             ShaderIcon(if (settings.anime4kPreset != Anime4K.Preset.OFF) accent else Color.White)
@@ -1337,7 +1362,7 @@ private fun ShaderMenu(app: DesktopApp, session: PlayerSession, onMenu: (Boolean
             fun item(title: String, selected: Boolean, detail: String? = null, onClick: () -> Unit) =
                 MenuChoice(title, selected, detail, onClick = onClick)
             MenuGroup("Anime4K", first = true)
-            if (!session.player.runsShaders) MenuNote("Needs OpenGL, which isn't available here")
+            if (!session.player.runsShaders) MenuNote(tr("Needs OpenGL, which isn't available here"))
             Anime4K.Preset.entries.forEach { preset ->
                 // Auto says which of Fast and Best it went with
                 val note = if (preset == Anime4K.Preset.AUTO) {
@@ -1345,10 +1370,10 @@ private fun ShaderMenu(app: DesktopApp, session: PlayerSession, onMenu: (Boolean
                 } else null
                 item(preset.label, settings.anime4kPreset == preset, note) { settings.updateAnime4kPreset(preset) }
             }
-            MenuDisclosure("Advanced", open = advanced) { advanced = !advanced }
+            MenuDisclosure(tr("Advanced"), open = advanced) { advanced = !advanced }
             if (advanced) {
-                MenuGroup("Mode")
-                item("By video", settings.anime4kMode == null, Anime4K.modeFor(videoHeight).label) { settings.updateAnime4kMode(null) }
+                MenuGroup(tr("Mode"))
+                item(tr("By video"), settings.anime4kMode == null, Anime4K.modeFor(videoHeight).label) { settings.updateAnime4kMode(null) }
                 Anime4K.Mode.entries.forEach { mode ->
                     item(mode.label, settings.anime4kMode == mode) { settings.updateAnime4kMode(mode) }
                 }
@@ -1450,8 +1475,8 @@ private fun StudyPanel(
                                         lookup = lookup,
                                         hasDictionaries = hasDictionaries,
                                         setupStatus = setupStatus,
-                                        noDictionariesMessage = "No dictionaries yet. Import a Yomitan dictionary under Settings.",
-                                        nothingFoundMessage = "Nothing to look up here. Click or drag across a word to try another spot.",
+                                        noDictionariesMessage = noDictionariesMessage,
+                                        nothingFoundMessage = tr("Nothing to look up here. Click or drag across a word to try another spot."),
                                         entryAction = cardButton,
                                     )
                                 } else if (setupStatus != null) {
@@ -1487,7 +1512,7 @@ private fun PanelHeader(app: DesktopApp, session: PlayerSession, keys: PlayerKey
         Modifier.fillMaxWidth().height(HeaderHeight).movesWindow().padding(start = 8.dp, end = 8.dp + HeaderEnd),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextAction("‹ Library", onClick = onBack)
+        TextAction(tr("‹ Library"), onClick = onBack)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             LinedUpNote(app, session) {
                 if (note != null) {
@@ -1539,7 +1564,7 @@ private fun TrackMenu(
     Box {
         IconAction(
             onClick = { show(true) },
-            modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = "Tracks" },
+            modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = tr("Tracks") },
             color = color,
             hoverColor = hoverColor,
         ) { TimingCog(app, session, it) }
@@ -1556,34 +1581,34 @@ private fun TrackMenu(
             }
             val warning = LocalAnkiWarning.current
             if (warning != null) AnkiBanner(warning)
-            MenuGroup("Picture", first = warning == null)
+            MenuGroup(tr("Picture"), first = warning == null)
             MenuToggles(
                 listOf(
-                    MenuToggle("Fill", settings.videoFill, { FillIcon(it) }, settings::updateVideoFill),
-                    MenuToggle("Frame", settings.roundedCorners, { FrameIcon(it) }, settings::updateRoundedCorners),
+                    MenuToggle(tr("Fill"), settings.videoFill, { FillIcon(it) }, settings::updateVideoFill),
+                    MenuToggle(tr("Frame"), settings.roundedCorners, { FrameIcon(it) }, settings::updateRoundedCorners),
                 ),
             )
             if (audioTracks.isNotEmpty()) {
-                section("audio", "Audio", audioTracks.firstOrNull { it.id == audioTrack }?.name) {
+                section("audio", "Audio", audioTracks.firstOrNull { it.id == audioTrack }?.audioTitle()) {
                     folded("audio", audioTracks, { SubtitleFiles.codeForTag(it.language) == "ja" }, { it.id == audioTrack }) { track ->
-                        item(track.name, track.id == audioTrack, track.detail) { session.selectAudio(track) }
+                        item(track.audioTitle(), track.id == audioTrack, track.detail) { session.selectAudio(track) }
                     }
                 }
             }
-            MenuGroup("Subtitles")
+            MenuGroup(tr("Subtitles"))
             if (tracks.isNotEmpty()) {
-                section("study", "Study", primary?.let(::timingTitle) ?: "None") {
+                section("study", tr("Study"), primary?.let(::timingTitle) ?: tr("None")) {
                     folded("study", tracks, { SubtitleFiles.isJapanese(it) }, { it === primary }) { track ->
                         val known = LocalKnownWords.current
                         val score = if (open && known != null && SubtitleFiles.isJapanese(track)) {
                             rememberComprehension(app, known, session.video, track)
                         } else null
-                        val detail = if (score?.percent == null) track.detail else "${score.label} · ${track.detail}"
-                        item(track.shortNameIn(tracks), track === primary, detail) { session.selectPrimary(track) }
+                        val detail = if (score?.percent == null) track.trackDetail() else "${score.label} · ${track.trackDetail()}"
+                        item(track.trackTitle(tracks), track === primary, detail) { session.selectPrimary(track) }
                     }
                 }
-                section("translation", "Translation", secondary?.let(::timingTitle) ?: "None") {
-                    item("None", secondary == null) { session.selectSecondary(null) }
+                section("translation", tr("Translation"), secondary?.let(::timingTitle) ?: tr("None")) {
+                    item(tr("None"), secondary == null) { session.selectSecondary(null) }
                     val peek = settings.peekLanguage
                     fun rank(track: SubtitleTrack) = when (SubtitleFiles.effectiveLanguage(track)) {
                         peek -> 0
@@ -1591,16 +1616,16 @@ private fun TrackMenu(
                         else -> 2
                     }
                     folded("translation", tracks.filter { it !== primary }.sortedBy(::rank), { rank(it) < 2 }, { it === secondary }) { track ->
-                        item(track.shortNameIn(tracks), track === secondary, track.detail) { session.selectSecondary(track) }
+                        item(track.trackTitle(tracks), track === secondary, track.trackDetail()) { session.selectSecondary(track) }
                     }
                 }
             }
             if (primary != null || secondary != null) {
-                section("timing", "Timing", timingStatus(app.subtitleSources, session, primary, secondary)) {
+                section("timing", tr("Timing"), timingStatus(app.subtitleSources, session, primary, secondary)) {
                     TimingItems(app, session, timingScope)
                 }
             }
-            section("files", "Add subtitles…") {
+            section("files", tr("Add subtitles…")) {
                 SubtitleFileItems(app, session, timingScope) {
                     show(false)
                     keys.sourcePickerOpen = true
@@ -1631,7 +1656,7 @@ internal fun <T> ColumnScope.FoldedChoices(
     }
     main.forEach { row(it) }
     val open = unfolded || rest.any(selected)
-    MenuFold("Other languages", rest.size, open, onClick = onFold)
+    MenuFold(tr("Other languages"), rest.size, open, onClick = onFold)
     MenuFoldBody(open) { rest.forEach { row(it) } }
 }
 
@@ -1653,7 +1678,7 @@ private const val JUMP_WAIT_MS = 2_000L
 /** How far into a line a paused jump lands, so the frame shown is the line's own. */
 private const val LAND_MARGIN_S = 0.05
 
-internal const val PEEK_OFF = "Peeking is off. Choose a peek language in Settings, or a translation track under ⚙."
+internal val PEEK_OFF: String get() = tr("Peeking is off. Choose a peek language in Settings, or a translation track under ⚙.")
 
 @Composable
 private fun CurrentLine(
@@ -1718,9 +1743,9 @@ private fun CurrentLine(
             val translation = secondary?.translationFor(cue.start, cue.end)
             // with no translation to show, saying so only while peeking
             val english = translation ?: (if (secondary == null) {
-                if (peekOff) PEEK_OFF else "No subtitles in your peek language. Pick a translation track under ⚙."
+                if (peekOff) PEEK_OFF else tr("No subtitles in your peek language. Pick a translation track under ⚙.")
             } else {
-                "Nothing here in your peek language."
+                tr("Nothing here in your peek language.")
             }).takeIf { peeking }
             if (english != null) {
                 val englishAlpha by animateFloatAsState(if (peeking) 1f else 0f, label = "englishAlpha")
@@ -1747,11 +1772,15 @@ private fun CurrentLine(
  * What happens when the line playing ends, from the stop-at-end setting and the keys pressed
  * since, as the stop button's hint says it.
  */
-private enum class LineStop(val hint: String) {
-    EVERY_LINE("Stopping at the end of each line"),
-    HELD("Stops held off by H or L: click to stop again"),
-    THIS_LINE("Stopping at the end of this line"),
-    NONE("Stop at the end of each line"),
+private enum class LineStop {
+    EVERY_LINE, HELD, THIS_LINE, NONE;
+
+    val hint: String get() = when (this) {
+        EVERY_LINE -> tr("Stopping at the end of each line")
+        HELD -> tr("Stops held off by H or L: click to stop again")
+        THIS_LINE -> tr("Stopping at the end of this line")
+        NONE -> tr("Stop at the end of each line")
+    }
 }
 
 @Composable
@@ -1791,7 +1820,7 @@ internal fun FullLookupButton(
     accent: Color = MaterialTheme.colorScheme.primary,
 ) {
     val full = !app.settings.simpleLookup
-    val hint = if (full) "Back to simple lookup" else "Full lookup"
+    val hint = if (full) tr("Back to simple lookup") else tr("Full lookup")
     val layout by animateFloatAsState(if (full) 1f else 0f, tween(GROW_MS, easing = FastOutSlowInEasing), label = "lookupLayout")
     Hint(hint, null) {
         IconAction(
@@ -1827,19 +1856,19 @@ private fun LineButtons(
     /** "↑, or J to stop at its end", with whichever of the two actions have keys. */
     fun lineKeys(move: PlayerAction, stop: PlayerAction): String? {
         val keys = keyMap.label(move)
-        val stopKeys = keyMap.label(stop)?.let { "$it to stop at its end" }
-        return if (keys != null && stopKeys != null) "$keys, or $stopKeys" else keys ?: stopKeys
+        val stopKeys = keyMap.label(stop)?.let { tr("{0} to stop at its end", it) }
+        return if (keys != null && stopKeys != null) tr("{0}, or {1}", keys, stopKeys) else keys ?: stopKeys
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Hint("Previous line", lineKeys(PlayerAction.PreviousLineAsSet, PlayerAction.PreviousLineStop)) {
+        Hint(tr("Previous line"), lineKeys(PlayerAction.PreviousLineAsSet, PlayerAction.PreviousLineStop)) {
             IconAction({ session.previousLine(stopAtEnd = stopping) }, color = color, hoverColor = hoverColor) {
                 LineSkipIcon(it, forward = false)
             }
         }
-        Hint("Replay this line", keyMap.label(PlayerAction.ReplayLine)) {
+        Hint(tr("Replay this line"), keyMap.label(PlayerAction.ReplayLine)) {
             IconAction({ session.replayLine(stopAtEnd = true) }, color = color, hoverColor = hoverColor) { ReplayIcon(it) }
         }
-        Hint("Next line", lineKeys(PlayerAction.NextLineAsSet, PlayerAction.NextLineStop)) {
+        Hint(tr("Next line"), lineKeys(PlayerAction.NextLineAsSet, PlayerAction.NextLineStop)) {
             IconAction({ session.nextLine(stopAtEnd = stopping) }, color = color, hoverColor = hoverColor) {
                 LineSkipIcon(it, forward = true)
             }
@@ -1881,7 +1910,7 @@ private fun LineStopButton(
 @Composable
 private fun PanelButton(app: DesktopApp, color: Color, hoverColor: Color) {
     val hidden = app.settings.panelHidden
-    val hint = if (hidden) "Bring the panel back" else "Put the panel away"
+    val hint = if (hidden) tr("Bring the panel back") else tr("Put the panel away")
     Hint(hint, app.settings.keyMap.label(PlayerAction.Panel)) {
         IconAction(
             { app.settings.updatePanelHidden(!hidden) },
@@ -1894,7 +1923,7 @@ private fun PanelButton(app: DesktopApp, color: Color, hoverColor: Color) {
 
 @Composable
 private fun FullscreenButton(keys: PlayerKeys, key: String?, color: Color, hoverColor: Color) {
-    val hint = if (keys.fullscreen) "Leave full screen" else "Full screen"
+    val hint = if (keys.fullscreen) tr("Leave full screen") else tr("Full screen")
     Hint(hint, key) {
         IconAction(
             { keys.onToggleFullscreen() },
@@ -2047,8 +2076,8 @@ private fun BoxScope.LineOverVideo(
                                             lookup = lookup,
                                             hasDictionaries = hasDictionaries,
                                             setupStatus = setupStatus,
-                                            noDictionariesMessage = "No dictionaries yet. Import a Yomitan dictionary under Settings.",
-                                            nothingFoundMessage = "Nothing to look up here. Point at another word to try another spot.",
+                                            noDictionariesMessage = noDictionariesMessage,
+                                            nothingFoundMessage = tr("Nothing to look up here. Point at another word to try another spot."),
                                             entryAction = cardButton,
                                         )
                                     }
@@ -2122,9 +2151,9 @@ private fun BoxScope.LineOverVideo(
                     if (peeking) {
                         BasicText(
                             translation ?: when {
-                                secondary != null -> "Nothing here in your peek language"
+                                secondary != null -> tr("Nothing here in your peek language")
                                 app.settings.peekLanguage == null -> PEEK_OFF
-                                else -> "No subtitles in your peek language"
+                                else -> tr("No subtitles in your peek language")
                             },
                             style = MaterialTheme.typography.titleLarge.copy(
                                 color = if (translation != null) Color.White else Color.White.copy(alpha = 0.7f),

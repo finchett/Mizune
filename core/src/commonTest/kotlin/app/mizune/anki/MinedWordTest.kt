@@ -62,6 +62,20 @@ class MinedWordTest {
         assertEquals("eaten or food", word.copy(entry = jitendex).shortDefinition())
     }
 
+    @Test fun definitionLanguageIsIndependentOfSentenceTranslation() {
+        val spanish = Definition("JMdict (Spanish) [2026-12-30]", """["primer día","estreno"]""", "n", "")
+        val definitions = listOf(spanish) + entry.definitions
+        val card = word.copy(entry = entry.copy(definitions = definitions))
+        assertEquals("primer día, estreno", card.field(CardSource.ShortDefinition))
+        assertEquals("<i>(n)</i> primer día; estreno", card.field(CardSource.Definition))
+        assertEquals(word.translation, card.field(CardSource.Translation))
+        assertEquals("primer día, estreno", card.copy(translation = null).shortDefinition())
+        val forms = spanish.copy(definitionTags = "forms")
+        val fallback = word.copy(entry = entry.copy(definitions = listOf(forms) + entry.definitions))
+        assertEquals(word.shortDefinition(), fallback.shortDefinition())
+        assertEquals(word.field(CardSource.Definition), fallback.field(CardSource.Definition))
+    }
+
     @Test fun boldInTheMiddle() {
         val line = word.copy(sentence = "それより衣装って全部そろった？", wordStart = 4, wordLength = 2)
         assertEquals("それより<b>衣装</b>って全部そろった？", line.field(CardSource.SentenceBold))

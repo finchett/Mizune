@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -122,7 +123,7 @@ fun PlayerTutorial(
                     TutorialDots(TutorialStep.entries.size, step.ordinal)
                     Spacer(Modifier.weight(1f))
                     Text(
-                        "${step.ordinal + 1} of ${TutorialStep.entries.size}",
+                        tr("{0} of {1}", step.ordinal + 1, TutorialStep.entries.size),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                     )
@@ -142,12 +143,12 @@ fun PlayerTutorial(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!last) TextAction("Skip", onClick = onFinish, modifier = Modifier.padding(start = 8.dp))
+                if (!last) TextAction(tr("Skip"), onClick = onFinish, modifier = Modifier.padding(start = 8.dp))
                 Spacer(Modifier.weight(1f))
-                if (step.ordinal > 0) TextAction("‹  Back", onClick = ::back, modifier = Modifier.padding(end = 14.dp))
+                if (step.ordinal > 0) TextAction(tr("‹  Back"), onClick = ::back, modifier = Modifier.padding(end = 14.dp))
                 Button(onClick = ::next, shape = RoundedCornerShape(10.dp), elevation = null) {
                     Text(
-                        if (last) "Start watching" else "Next  →",
+                        if (last) tr("Start watching") else tr("Next  →"),
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
@@ -165,21 +166,22 @@ private fun StepText(step: TutorialStep, ankiEnabled: Boolean, keyMap: KeyMap) {
     // as tall as the tallest step, so the buttons stay put from one to the next
     Column(Modifier.fillMaxWidth().heightIn(min = 214.dp)) {
         val (title, body) = when (step) {
-            TutorialStep.Words -> "Look up any word" to buildString {
-                append("Click a word to see its meaning, or drag to look up a selection.")
-                append(" When the panel is open, Mizune looks up a word on each new line.")
+            TutorialStep.Words -> tr("Look up any word") to buildString {
+                append(tr("Click a word to see its meaning, or drag to look up a selection."))
+                append(tr(" When the panel is open, Mizune looks up a word on each new line."))
                 if (previousWord.isNotEmpty() || nextWord.isNotEmpty()) {
-                    append(" You can move word by word across line breaks.")
+                    append(tr(" You can move word by word across line breaks."))
                 }
             }
-            TutorialStep.Lines -> "Move line by line" to
-                "Missed something? Jump straight back to the line instead of hunting for it."
-            TutorialStep.Peek -> "Peek at the translation" to
-                (keyMap.label(PlayerAction.Peek)?.let { "Hold $it, or press and hold the line" } ?: "Press and hold the line") +
-                ", and the translation appears under the Japanese. " +
-                "Let go and it's gone, so you only look when you need to."
-            TutorialStep.Playback -> "Play, pause and the rest" to
-                "A few more you'll reach for. Every shortcut is in Settings › Keyboard."
+            TutorialStep.Lines -> tr("Move line by line") to
+                tr("Missed something? Jump straight back to the line instead of hunting for it.")
+            TutorialStep.Peek -> tr("Peek at the translation") to
+                (keyMap.label(PlayerAction.Peek)?.let {
+                    tr("Hold {0}, or press and hold the line, to see the translation under the Japanese.", it)
+                } ?: tr("Press and hold the line to see the translation under the Japanese.")) +
+                    tr(" Let go to hide the translation.")
+            TutorialStep.Playback -> tr("Play, pause and the rest") to
+                tr("A few more you'll reach for. Every shortcut is in Settings › Keyboard.")
         }
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
         Spacer(Modifier.height(8.dp))
@@ -189,26 +191,26 @@ private fun StepText(step: TutorialStep, ankiEnabled: Boolean, keyMap: KeyMap) {
             TutorialStep.Words -> Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Hint(previousWord, PlayerAction.PreviousWord.label)
                 Hint(nextWord, PlayerAction.NextWord.label)
-                if (ankiEnabled) Hint(keyMap.caps(PlayerAction.AddCard), "Save the word as an Anki card")
+                if (ankiEnabled) Hint(keyMap.caps(PlayerAction.AddCard), tr("Save the word as an Anki card"))
             }
             TutorialStep.Lines -> Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Hint(keyMap.caps(PlayerAction.PreviousLineAsSet) + keyMap.caps(PlayerAction.NextLineAsSet), "The previous or next line")
-                Hint(keyMap.caps(PlayerAction.PreviousLine) + keyMap.caps(PlayerAction.NextLine), "The same, and keep playing")
-                Hint(keyMap.caps(PlayerAction.PreviousLineStop) + keyMap.caps(PlayerAction.NextLineStop), "Previous or next, stopping when it ends")
-                Hint(keyMap.caps(PlayerAction.ReplayLine), "Hear this line again")
+                Hint(keyMap.caps(PlayerAction.PreviousLineAsSet) + keyMap.caps(PlayerAction.NextLineAsSet), tr("The previous or next line"))
+                Hint(keyMap.caps(PlayerAction.PreviousLine) + keyMap.caps(PlayerAction.NextLine), tr("The same, and keep playing"))
+                Hint(keyMap.caps(PlayerAction.PreviousLineStop) + keyMap.caps(PlayerAction.NextLineStop), tr("Previous or next, stopping when it ends"))
+                Hint(keyMap.caps(PlayerAction.ReplayLine), tr("Hear this line again"))
             }
-            TutorialStep.Peek -> Hint(keyMap.keysFor(PlayerAction.Peek).map { it.label }, "Hold to peek, let go to hide")
+            TutorialStep.Peek -> Hint(keyMap.keysFor(PlayerAction.Peek).map { it.label }, tr("Hold to peek, let go to hide"))
             TutorialStep.Playback -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Hint(keyMap.caps(PlayerAction.PlayPause), "Play or pause")
-                    Hint(keyMap.caps(PlayerAction.SeekBack) + keyMap.caps(PlayerAction.SeekForward), "5 s back or forward")
-                    Hint(keyMap.caps(PlayerAction.StopEveryLine), "Stop after every line")
+                    Hint(keyMap.caps(PlayerAction.PlayPause), tr("Play or pause"))
+                    Hint(keyMap.caps(PlayerAction.SeekBack) + keyMap.caps(PlayerAction.SeekForward), tr("5 s back or forward"))
+                    Hint(keyMap.caps(PlayerAction.StopEveryLine), tr("Stop after every line"))
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Hint(keyMap.caps(PlayerAction.Panel), "Put the panel away")
-                    Hint(keyMap.caps(PlayerAction.FullScreen), "Full screen")
-                    Hint(keyMap.caps(PlayerAction.FillFit), "Fill the area, or fit it all")
-                    Hint(listOf("Esc"), "Back to your library")
+                    Hint(keyMap.caps(PlayerAction.Panel), tr("Put the panel away"))
+                    Hint(keyMap.caps(PlayerAction.FullScreen), tr("Full screen"))
+                    Hint(keyMap.caps(PlayerAction.FillFit), tr("Fill the area, or fit it all"))
+                    Hint(listOf("Esc"), tr("Back to your library"))
                 }
             }
         }

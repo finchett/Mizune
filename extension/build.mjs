@@ -50,7 +50,6 @@ const entries = {
 
 // Mizune's own code, built for JavaScript (core's js target), which the engine runs
 const repo = join(here, '..');
-const BUNDLED = 'JMdict_english.zip';
 if (!process.env.MIZUNE_SKIP_CORE) {
   execFileSync(join(repo, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew'), ['-q', ':core:jsBrowserProductionLibraryDistribution'], { cwd: repo, stdio: 'inherit' });
 }
@@ -123,9 +122,6 @@ async function build(target) {
   }
   // SQLite finds its WebAssembly beside the engine's script
   cpSync(join(here, 'node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm'), join(out, 'sqlite3.wasm'));
-  // the dictionary that comes built in, the apps' own
-  mkdirSync(join(out, 'dictionaries'));
-  cpSync(join(repo, 'app/src/main/assets/dictionaries', BUNDLED), join(out, 'dictionaries', BUNDLED));
   const common = {
     outdir: out,
     bundle: true,

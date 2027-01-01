@@ -146,7 +146,7 @@ class ExtensionEngine(
     private fun hello(setup: Setup): JsonObject = jsonOf(
         "type" to "hello",
         "protocol" to PROTOCOL,
-        "dictionaries" to database.dictionaries().count { it.enabled },
+        "dictionaries" to database.dictionaries().count { it.enabled && it.termCount > 0 },
         "anki" to setup.ankiEnabled,
     ).let { JsonObject(it + setup.hello().mapValues { (_, v) -> toJson(v) }) }
 

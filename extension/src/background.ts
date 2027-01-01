@@ -2,12 +2,14 @@
 // when the app isn't installed; the subtitle files each tab's page found; which tabs Mizune's
 // on in, and the toolbar button that turns it on and off there; and the parts of a card only the
 // background can make (a picture of the tab, and in Chrome the tab's audio).
+import { loadLanguage, tr } from './language';
 import { askEngine, engineReady, engineRunsHere } from './engine-client';
 import { landed, resumeInstalls, runInstaller } from './installs';
 import { family } from './themes';
 import { countUse } from './usage';
 import { api, encodeStill, ENGINE_CHANNEL, FoundShow, FoundTrack, Hello, isGecko, isSitePage, keysFor, listen, loadSettings, meanLuma, mergeShow, Settings, siteOf, SiteKind, StillFormat, TabStatus, TabVideo, ToBackground, ToContent } from './shared';
 
+const languageReady = loadLanguage();
 const HOST = 'app.mizune.host';
 
 // ---- Mizune ---------------------------------------------------------------------------------
@@ -29,7 +31,7 @@ function connect(): chrome.runtime.Port {
     const why = api.runtime.lastError?.message ?? (opened as any).error?.message ?? '';
     const message = /not found|no such native application/i.test(why)
       ? 'notInstalled'
-      : `Mizune stopped${why ? ': ' + why : ''}`;
+      : tr("Mizune stopped{0}", why ? ': ' + why : '');
     for (const resolve of pending.values()) resolve({ type: 'error', message });
     pending.clear();
     if (port === opened) port = null;
@@ -88,7 +90,10 @@ new BroadcastChannel(ENGINE_CHANNEL).onmessage = (event: MessageEvent) => {
   const data = event.data;
   if (data?.to !== 'client') return;
   if (data.kind === 'progress') lastImportProgress = Date.now();
-  else if (data.kind === 'reply' && data.message?.type === 'dictionaries' && data.message.imported !== undefined) lastImportProgress = 0;
+  else if (data.kind === 'reply' && data.message?.type === 'dictionaries' && data.message.imported !== undefined) {
+    lastImportProgress = 0;
+    void settingsChanged();
+  }
 };
 /** Whether a dictionary's going into the extension's own engine. */
 const importing = () => Date.now() - lastImportProgress < 60_000;
@@ -170,7 +175,7 @@ async function offscreenDocument() {
     await api.offscreen.createDocument({
       url: 'offscreen.html',
       reasons: ['WORKERS' as chrome.offscreen.Reason, 'USER_MEDIA' as chrome.offscreen.Reason],
-      justification: "Runs Mizune's dictionary engine, and records the line being spoken for an Anki card's audio",
+      justification: tr("Runs Mizune's dictionary engine, and records the line being spoken for an Anki card's audio"),
     });
   } catch (e) {
     // another call made it meanwhile
@@ -248,17 +253,17 @@ async function toggleTab(tabId: number) {
     // on a video Mizune has nothing to show for, the click would seem to have done nothing
     const status: TabStatus | null = await send(tabId, { type: 'status' });
     const none = onTabs.get(tabId) !== 'other' && status?.type === 'status' && status.watching && status.japanese === false;
-    if (none) await say(tabId, 'This video has no Japanese subtitles');
+    if (none) await say(tabId, tr('This video has no Japanese subtitles'));
     return;
   }
   const url = (await api.tabs.get(tabId).catch(() => null))?.url;
   // a tab of Netflix's or YouTube's from before Mizune was installed or updated: its page hasn't
   // Mizune till it's loaded again, which is left to whoever's watching (it starts the video again)
-  if (siteOf(url)) await say(tabId, 'Reload this tab to start Mizune');
-  else if (!(await say(tabId, 'This page has no video'))) {
+  if (siteOf(url)) await say(tabId, tr('Reload this tab to start Mizune'));
+  else if (!(await say(tabId, tr('This page has no video')))) {
     // a page of the browser's own, which nothing can be put in: the button's tooltip is all there is
     // to say so with (and only once it's been clicked there: which page a tab's on isn't Mizune's to know before)
-    await api.action.setTitle({ tabId, title: 'Mizune can’t run on this page' }).catch(() => {});
+    await api.action.setTitle({ tabId, title: tr('Mizune can’t run on this page') }).catch(() => {});
   }
 }
 
@@ -298,7 +303,7 @@ async function setTab(tabId: number, on: boolean): Promise<boolean> {
       await api.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content.js'] });
       answered = await send(tabId, message);
     } catch (e) {
-      console.warn('Mizune could not start on this page', e);
+      console.warn(tr('Mizune could not start on this page'), e);
     }
   }
   if (answered) {
@@ -324,12 +329,13 @@ const ICONS = {
  * the tab's page changes, so they're set again for each page.
  */
 async function drawButton(tabId: number) {
-  await onRead;
+  await Promise.all([onRead, languageReady]);
   const status: TabStatus | null = await send(tabId, { type: 'status' });
   const on = onTabs.has(tabId);
   const look = on ? 'on' : status?.type === 'status' && status.watching && status.japanese ? 'can' : 'off';
   const keys = await shortcut();
-  const title = `Mizune: click to turn it ${on ? 'off' : 'on'} in this tab${keys ? ` (${keys})` : ''}`;
+  const action = tr(on ? 'Mizune: click to turn it off in this tab' : 'Mizune: click to turn it on in this tab');
+  const title = action + (keys ? ` (${keys})` : '');
   await Promise.all([api.action.setIcon({ tabId, path: ICONS[look] }), api.action.setTitle({ tabId, title })]).catch(() => {});
 }
 
@@ -445,7 +451,7 @@ listen<ToBackground>((message, sender) => {
       // or one about to ask the installer, which is started with the engine
       return startEngine().then(() => ({ ok: true }));
     case 'installLanded':
-      return landed(message.name, message.builtIn).then(() => ({ ok: true }));
+      return landed(message.name).then(() => ({ ok: true }));
     case 'openOptions':
       return (message.pane ? openOptionsAt(message.pane) : api.runtime.openOptionsPage()).then(() => ({ ok: true }));
     case 'trackFound':
@@ -489,12 +495,12 @@ async function still(tab: chrome.tabs.Tab, rect: { x: number; y: number; width: 
   const scale = bitmap.width / viewportWidth;
   const x = Math.max(0, rect.x * scale), y = Math.max(0, rect.y * scale);
   const width = Math.min(bitmap.width - x, rect.width * scale), height = Math.min(bitmap.height - y, rect.height * scale);
-  if (width < 16 || height < 16) return { type: 'still', image: null, reason: 'The video is too small for a picture' };
+  if (width < 16 || height < 16) return { type: 'still', image: null, reason: tr('The video is too small for a picture') };
   const canvas = new OffscreenCanvas(Math.round(width), Math.round(height));
   const context = canvas.getContext('2d')!;
   context.drawImage(bitmap, x, y, width, height, 0, 0, canvas.width, canvas.height);
 
-  if (meanLuma(context.getImageData(0, 0, canvas.width, canvas.height).data) < 3) return { type: 'still', image: null, reason: 'The browser shows this video to extensions as black' };
+  if (meanLuma(context.getImageData(0, 0, canvas.width, canvas.height).data) < 3) return { type: 'still', image: null, reason: tr('The browser shows this video to extensions as black') };
 
   const picture = await encodeStill(canvas, canvas.width, canvas.height, format);
   return { type: 'still', image: picture.image, imageType: picture.type };

@@ -1,6 +1,8 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import app.mizune.library.NaturalOrder
+import app.mizune.ui.episodeLabel
 import app.mizune.library.isVideoName
 import app.mizune.servers.LocalLibrary
 import app.mizune.servers.LocalShow
@@ -25,10 +27,11 @@ internal fun showPages(app: DesktopApp): ShowPages<File, File> = ShowPages(
     mixed = app.settings::serverShowsMixed,
     title = { app.settings.title(it) },
     tidy = { app.settings.tidyNames },
+    episodeLabel = ::episodeLabel,
     device = when {
-        isMac -> "this Mac"
-        isWindows -> "this PC"
-        else -> "this computer"
+        isMac -> tr("this Mac")
+        isWindows -> tr("this PC")
+        else -> tr("this computer")
     },
 )
 

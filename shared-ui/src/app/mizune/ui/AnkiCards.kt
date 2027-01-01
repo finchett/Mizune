@@ -97,13 +97,16 @@ class AnkiCards(
     fun isAdded(word: MinedWord) = word.key in notes
 
     /** Adds a card of [word]; [anyway] even if Anki has it already. */
-    fun add(word: MinedWord, media: CardMedia, anyway: Boolean = false) = run(word, "Adding ${word.entry.expression} to Anki…") {
+    fun add(word: MinedWord, media: CardMedia, anyway: Boolean = false) = run(word, tr("Adding {0} to Anki…", word.entry.expression)) {
         try {
             val target = target().let { if (anyway) it.copy(allowDuplicates = true) else it }
             val added = CardWriter(connect()).add(word, target, media)
             notes[word.key] = added.noteId
-            val missing = added.missing.joinToString(" or ").ifEmpty { null }
-            "Added ${word.entry.expression} to Anki" + (missing?.let { " (no $it)" } ?: "")
+            val missing = added.missing.joinToString(tr(" or ")) {
+                if (it == "screenshot") tr("screenshot") else it
+            }.ifEmpty { null }
+            tr("Added {0} to Anki", word.entry.expression) +
+                (missing?.let { tr(" (no {0})", it) } ?: "")
         } catch (e: CardWriter.Duplicate) {
             // A rejected save on Android must never turn into an undo of an existing note.
             if (asksAboutDuplicates) {
@@ -122,11 +125,11 @@ class AnkiCards(
     }
 
     /** Deletes the note made of [word]. */
-    fun remove(word: MinedWord) = run(word, "Removing ${word.entry.expression} from Anki…") {
-        val id = notes[word.key] ?: throw AnkiException("That card isn't known to be in Anki")
+    fun remove(word: MinedWord) = run(word, tr("Removing {0} from Anki…", word.entry.expression)) {
+        val id = notes[word.key] ?: throw AnkiException(tr("That card isn't known to be in Anki"))
         CardWriter(connect()).remove(id)
         notes.remove(word.key)
-        "Removed ${word.entry.expression} from Anki"
+        tr("Removed {0} from Anki", word.entry.expression)
     }
 
     /** Runs [work] after any earlier request, showing [working] meanwhile and then how it went. */
@@ -140,10 +143,10 @@ class AnkiCards(
                 _status.value = try {
                     Status.Done(withAnkiOpen(work))
                 } catch (e: AnkiException) {
-                    Status.Failed(e.message ?: "Anki refused the card")
+                    Status.Failed(e.message ?: tr("Anki refused the card"))
                 } catch (e: Exception) {
                     logError("anki card ${word.entry.expression}", e)
-                    Status.Failed("Couldn't change the card: ${e.message}")
+                    Status.Failed(tr("Couldn't change the card: {0}", e.message))
                 }
                 clearJob = scope.launch {
                     delay(4_000)
@@ -161,12 +164,12 @@ class AnkiCards(
             val start = startAnki ?: throw e
             val state = start()
             when (state) {
-                AnkiStart.NotFound -> throw AnkiException("Mizune couldn't find Anki to open. It's free from apps.ankiweb.net")
+                AnkiStart.NotFound -> throw AnkiException(tr("Mizune couldn't find Anki to open. It's free from apps.ankiweb.net"))
                 AnkiStart.Unsupported -> throw e
                 else -> Unit
             }
             // Anki takes a while to start; a running one that doesn't answer may be loading its profile
-            _status.value = Status.Working(if (state == AnkiStart.Opening) "Opening Anki…" else "Waiting for Anki…")
+            _status.value = Status.Working(if (state == AnkiStart.Opening) tr("Opening Anki…") else tr("Waiting for Anki…"))
             val until = System.currentTimeMillis() + if (state == AnkiStart.Opening) 60_000 else 15_000
             while (System.currentTimeMillis() < until) {
                 delay(1_500)
@@ -176,8 +179,8 @@ class AnkiCards(
                 }
             }
             throw AnkiException(
-                if (start() == AnkiStart.Running) "Anki's open, but AnkiConnect isn't answering. Is the add-on installed?"
-                else "Anki didn't open",
+                if (start() == AnkiStart.Running) tr("Anki's open, but AnkiConnect isn't answering. Is the add-on installed?")
+                else tr("Anki didn't open"),
             )
         }
     }
@@ -211,7 +214,7 @@ fun CardButton(
         modifier.size(size).clip(CircleShape)
             .hoverable(interaction, enabled)
             .clickable(interaction, indication = null, enabled = enabled, onClick = if (added) onRemove else onAdd)
-            .semantics { contentDescription = if (added) "Remove from Anki" else "Add to Anki" },
+            .semantics { contentDescription = if (added) tr("Remove from Anki") else tr("Add to Anki") },
     ) {
         drawCircle(fill)
         val stroke = 1.3.dp.toPx()

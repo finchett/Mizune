@@ -7,6 +7,16 @@ import { FAMILIES, ThemeMode } from './themes';
  */
 export const api: typeof chrome = (globalThis as any).browser ?? (globalThis as any).chrome;
 
+/** The languages the app offers to peek in (SubtitleFiles.LANGUAGES). */
+export const LANGUAGES: [string, string][] = [
+  ['ar', 'Arabic'], ['zh', 'Chinese'], ['nl', 'Dutch'], ['en', 'English'], ['fr', 'French'], ['de', 'German'],
+  ['hi', 'Hindi'], ['id', 'Indonesian'], ['it', 'Italian'], ['ja', 'Japanese'], ['ko', 'Korean'], ['pl', 'Polish'],
+  ['pt', 'Portuguese'], ['ru', 'Russian'], ['es', 'Spanish'], ['th', 'Thai'], ['tr', 'Turkish'], ['uk', 'Ukrainian'],
+  ['vi', 'Vietnamese'],
+];
+
+export const browserLanguage = api?.i18n?.getUILanguage?.().split('-')[0].toLowerCase() ?? 'en';
+
 export const isGecko = navigator.userAgent.includes('Firefox');
 
 export interface Cue {
@@ -212,7 +222,7 @@ export const DEFAULT_SETTINGS: Settings = {
   warnDuplicates: true,
   targetLanguage: 'ja',
   lineSize: 30,
-  peekLanguage: 'en',
+  peekLanguage: LANGUAGES.some(([code]) => code === browserLanguage && code !== 'ja') ? browserLanguage : 'en',
   pauseOnLookup: true,
   simpleLookup: false,
   copyLines: false,
@@ -280,8 +290,10 @@ function withoutOldDefaults(keys: Record<string, string[]>): Record<string, stri
 }
 
 export async function loadSettings(): Promise<Settings> {
-  const stored: Partial<Settings> = (await api.storage.local.get('settings')).settings ?? {};
-  return { ...DEFAULT_SETTINGS, ...stored, keys: withDefaultKeys(withoutOldDefaults(stored.keys ?? {})) };
+  const { settings, interfaceLanguage } = await api.storage.local.get(['settings', 'interfaceLanguage']);
+  const stored: Partial<Settings> = settings ?? {};
+  const peekLanguage = interfaceLanguage === 'es' || interfaceLanguage === 'en' ? interfaceLanguage : DEFAULT_SETTINGS.peekLanguage;
+  return { ...DEFAULT_SETTINGS, peekLanguage, ...stored, keys: withDefaultKeys(withoutOldDefaults(stored.keys ?? {})) };
 }
 
 export async function saveSettings(changes: Partial<Settings>): Promise<Settings> {
@@ -456,8 +468,8 @@ export type ToBackground =
   /** The app's version if it's on this computer, whichever engine answers lookups; null if it isn't. */
   | { type: 'appInstalled' }
   | { type: 'keepAlive' }
-  /** From Chrome's offscreen document, which has no storage: a dictionary has gone in ([builtIn]: the built-in one). */
-  | { type: 'installLanded'; name: string; builtIn: boolean }
+  /** From Chrome's offscreen document, which has no storage: a dictionary has gone in. */
+  | { type: 'installLanded'; name: string }
   /** The settings, at [pane] ("Anki") if it's given. */
   | { type: 'openOptions'; pane?: string }
   | { type: 'trackFound'; track: FoundTrack }

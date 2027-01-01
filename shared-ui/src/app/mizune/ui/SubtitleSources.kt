@@ -21,6 +21,9 @@ import app.mizune.subs.sync.TrackTimings
 import java.io.IOException
 import java.util.UUID
 
+internal fun sourceProblem(error: Throwable, source: String): String =
+    tr(SourceClient.explain(error, "{0}"), source)
+
 /**
  * The subtitle sources the user added, each with their own token (kept in [secrets]), and the
  * files chosen for each video ([chosen]). Calls that go over the network or the disk block, so keep
@@ -103,12 +106,12 @@ class SubtitleSources(
         for (source in sources) {
             val lookup = lookup(source)
             if (lookup == null) {
-                problems[source.id] = "Mizune can't read the token. Remove the source and add it again."
+                problems[source.id] = tr("Mizune can't read the token. Remove the source and add it again.")
                 continue
             }
             runCatching { lookup.client.check() }
                 .onSuccess { problems.remove(source.id) }
-                .onFailure { problems[source.id] = SourceClient.explain(it, source.name) }
+                .onFailure { problems[source.id] = sourceProblem(it, source.name) }
         }
     }
 
@@ -216,7 +219,7 @@ class SubtitleSources(
 
     private fun announce(videoKey: String, track: String, result: SubtitleSync.Result?) {
         result ?: return
-        val text = if (result.unmoved) "Subtitles already in time" else "Lined up, ${result.describe()}"
+        val text = if (result.unmoved) tr("Subtitles already in time") else tr("Lined up, {0}", result.describe())
         announcements[videoKey] = Announcement(text, track, canUndo = !result.unmoved)
         fresh[videoKey] = true
     }
@@ -269,7 +272,7 @@ class SubtitleSources(
                     }
                     timing?.signal
                 }
-                val kept = choose(videoKey, found.name, found.bytes) ?: throw SourceLookup.NothingThere("Mizune couldn't read ${found.name}.")
+                val kept = choose(videoKey, found.name, found.bytes) ?: throw SourceLookup.NothingThere(tr("Mizune couldn't read {0}.", found.name))
                 timings.set(videoKey, kept.key, found.sync?.copy(against = timing?.against.orEmpty()))
                 announce(videoKey, kept.key, found.sync)
                 chosen.markLooked(videoKey)
@@ -279,7 +282,7 @@ class SubtitleSources(
                 if (note == null) note = e.message
             } catch (e: Exception) {
                 settled = false
-                if (note == null) note = SourceClient.explain(e, source.name)
+                if (note == null) note = sourceProblem(e, source.name)
                 logError("subtitle source ${source.name}", e)
             }
         }

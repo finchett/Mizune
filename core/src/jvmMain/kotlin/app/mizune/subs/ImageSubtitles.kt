@@ -63,7 +63,7 @@ class ImageSubtitleTrack internal constructor(
 class SubtitleImage(val width: Int, val height: Int, val pixels: ByteArray)
 
 /** Pixels of white margin around each picture; OCR reads text touching the edge badly. */
-internal const val PICTURE_MARGIN = 12
+const val PICTURE_MARGIN = 12
 
 /** How dark a pixel of [luma] (0–255) and [alpha] is drawn: as it would look on black, inverted. */
 internal fun ink(luma: Int, alpha: Int): Byte = (255 - luma * alpha / 255).toByte()
@@ -114,7 +114,7 @@ actual class PictureLines(
     private val store: LineStore? = null,
 ) : AutoCloseable {
     private val lines = track.lines
-    private val japanese = SubtitleFiles.codeForTag(track.language) == "ja"
+    private val language = SubtitleFiles.codeForTag(track.language)
     private val texts = AtomicReferenceArray<String?>(lines.size)
     private val read = AtomicInteger()
     private val urgent = LinkedBlockingDeque<Int>()
@@ -188,7 +188,7 @@ actual class PictureLines(
                 }
                 if (texts.get(next) != null) continue
                 val text = try {
-                    track.image(next)?.let { ImageSubtitles.clean(recognizer.read(it), japanese) }.orEmpty()
+                    track.image(next)?.let { ImageSubtitles.clean(recognizer.read(it), language) }.orEmpty()
                 } catch (e: IOException) {
                     continue // its picture couldn't be fetched: tried again when next asked for
                 } catch (e: Exception) {
@@ -228,7 +228,7 @@ actual class PictureLines(
 }
 
 object ImageSubtitles {
-    /** Languages OCR models are bundled for, as Tesseract names them (on Android, ML Kit reads both with one model). */
+    /** The default for the bundled ML Kit recogniser. Desktop supplies its own catalogue. */
     private val MODELS = mapOf("en" to "eng", "ja" to "jpn")
 
     /** Whether a media server's picture track in [codec] is of a kind that can be read. */
@@ -241,13 +241,18 @@ object ImageSubtitles {
     fun model(track: ImageSubtitleTrack): String? = SubtitleFiles.codeForTag(track.language)?.let(::model)
 
     /**
-     * The image tracks worth reading: in one of [languages] (the target and peek language), with a
-     * bundled model, and in a language no text track already covers.
+     * Discover picture tracks that match the requested languages and have no matching text track.
+     * Include models available for download, so the player can offer them before starting OCR.
      */
-    fun tracksToRead(text: List<SubtitleTrack>, images: List<ImageSubtitleTrack>, languages: List<String>) =
+    fun tracksToRead(
+        text: List<SubtitleTrack>,
+        images: List<ImageSubtitleTrack>,
+        languages: List<String>,
+        supports: (String) -> Boolean = { model(it) != null },
+    ) =
         images.filter { image ->
             val code = SubtitleFiles.codeForTag(image.language) ?: return@filter false
-            code in languages && model(code) != null && image.lineCount > 0 &&
+            code in languages && supports(code) && image.lineCount > 0 &&
                 text.none { SubtitleFiles.isLanguage(it, code) }
         }
 
@@ -262,12 +267,15 @@ object ImageSubtitles {
     private val CJK = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}ー・、。「」『』！？…（）]")
 
     /** Tidies OCR output: no blank lines, and none of the spaces Tesseract puts between Japanese characters. */
-    fun clean(text: String, japanese: Boolean): String = text.lines()
+    fun clean(text: String, japanese: Boolean): String = clean(text, if (japanese) "ja" else "en")
+
+    fun clean(text: String, language: String?): String = text.lines()
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .joinToString("\n") { line ->
             // a lone "|" (Tesseract) or "l" (ML Kit) is the usual misreading of the word "I"
-            if (!japanese) line.replace(Regex("\\s+"), " ").replace(LONE_I, "I")
+            if (language == "en") line.replace(Regex("\\s+"), " ").replace(LONE_I, "I")
+            else if (language != "ja" && language != "zh") line
             else buildString {
                 line.forEachIndexed { i, c ->
                     val drop = c.isWhitespace() &&

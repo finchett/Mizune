@@ -29,7 +29,15 @@ data class TermEntry(
     val definitions: List<Definition>,
     val frequencies: List<Frequency>,
     val pitchPositions: List<Int>,
-)
+) {
+    /** Simple lookup and a card's definition use the first dictionary with actual meanings.
+     * An entry listing only alternate spellings shouldn't hide the next dictionary. */
+    fun firstMeanings(): List<Definition> {
+        val meanings = definitions.filter { "forms" !in it.definitionTags.split(' ') }
+        val first = meanings.firstOrNull()?.dictionaryTitle ?: return emptyList()
+        return meanings.filter { it.dictionaryTitle == first }
+    }
+}
 
 data class LookupResult(
     val text: String,

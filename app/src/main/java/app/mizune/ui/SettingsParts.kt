@@ -105,15 +105,15 @@ fun LanguageRow(
     SettingRow(title = title, description = described) {
         Box {
             OutlinedButton(onClick = { open = true }) {
-                Text((choice?.let { SubtitleFiles.language(it)?.name ?: it } ?: "Off") + "  ▾")
+                Text((choice?.let(::languageLabel) ?: tr("Off")) + "  ▾")
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 if (allowNone) {
-                    DropdownMenuItem(text = { Text("Off") }, onClick = { choice = null; onSelect(null); open = false })
+                    DropdownMenuItem(text = { Text(tr("Off")) }, onClick = { choice = null; onSelect(null); open = false })
                 }
                 SubtitleFiles.LANGUAGES.forEach { language ->
                     DropdownMenuItem(
-                        text = { Text(language.name) },
+                        text = { Text(languageLabel(language.code)) },
                         onClick = { choice = language.code; onSelect(language.code); open = false },
                     )
                 }
@@ -124,10 +124,10 @@ fun LanguageRow(
 
 /** Said wherever a peek language is picked: the subtitles are the user's own, and which can't be read. */
 fun peekLanguageNote(code: String): String {
-    val name = SubtitleFiles.language(code)?.name ?: code
-    val files = "Mizune doesn't translate or download subtitles, so $name ones need to be in the video or in a file beside it."
+    val name = languageLabel(code)
+    val files = tr("To peek in {0}, use a subtitle track in the video or add a subtitle file. Mizune doesn’t translate subtitles.", name)
     if (ImageSubtitles.model(code) != null) return files
-    return "$files Picture subtitles can only be read in English and Japanese for now."
+    return files + " " + tr("Picture subtitles can only be read in English and Japanese on Android.")
 }
 
 /**
@@ -151,13 +151,13 @@ fun AppFooter(version: String, update: AppUpdateState, updatePill: @Composable (
         Column(Modifier.weight(1f)) {
             Text("Mizune", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Version $version" + if (update == AppUpdateState.UpToDate) " · the latest" else "",
+                tr("Version {0}", version) + if (update == AppUpdateState.UpToDate) tr(" · the latest") else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             (update as? AppUpdateState.Waiting)?.let {
                 Text(
-                    "${it.version} waits for an unmetered connection",
+                    tr("{0} waits for an unmetered connection", it.version),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

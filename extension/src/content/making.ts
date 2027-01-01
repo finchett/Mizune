@@ -6,6 +6,7 @@
 // video is moved into it to play the line again (it can't be drawn anywhere else), so what's in the
 // hole is what the card's picture is taken from, and nothing of Mizune's is over it. A video that
 // can't be moved is drawn into it instead, and the card's picture shown there once it's taken.
+import { tr } from '../language';
 import { h } from '../dom';
 import { EASE } from './motion';
 import { origin } from './origin';
@@ -121,9 +122,9 @@ export class Making {
     const state = h('span', 'making-what');
     state.append(this.icon, this.stateText);
     this.doneButton.type = 'button';
-    this.doneButton.append('Continue', h('kbd', undefined, 'Space'));
+    this.doneButton.append(tr('Continue'), h('kbd', undefined, 'Space'));
     this.play.type = 'button';
-    this.play.setAttribute('aria-label', 'Play the line');
+    this.play.setAttribute('aria-label', tr('Play the line'));
     this.play.addEventListener('click', () => {
       if (this.onPlay && !this.isPlaying) this.onPlay();
     });
@@ -261,7 +262,7 @@ export class Making {
     this.element.dataset.state = state;
     if (state === 'recording') this.played = true;
     this.play.classList.toggle('playing', state === 'recording');
-    this.stateText.textContent = state === 'added' ? `Added to ${this.spec.deck || 'Anki'}` : 'New card';
+    this.stateText.textContent = state === 'added' ? tr("Added to {0}", this.spec.deck || 'Anki') : tr('New card');
   }
 
   /** How far through the line it's been said, 0 to 1: the line lit up that far, the word caught once it's reached. */

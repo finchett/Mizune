@@ -14,7 +14,7 @@ new Worker('engine.js', { type: 'module' });
 // page has no storage, so the background keeps what's landed
 runInstaller({
   ready: () => engineReady(),
-  landed: (name, builtIn) => chrome.runtime.sendMessage({ type: 'installLanded', name, builtIn }),
+  landed: (name) => chrome.runtime.sendMessage({ type: 'installLanded', name }),
 });
 
 let recording: {

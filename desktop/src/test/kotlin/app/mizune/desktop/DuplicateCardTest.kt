@@ -16,12 +16,14 @@ import app.mizune.anki.Picture
 import app.mizune.dictionary.Definition
 import app.mizune.dictionary.TermEntry
 import app.mizune.ui.AppTheme
+import app.mizune.ui.InterfaceLanguage
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.net.InetSocketAddress
@@ -41,6 +43,7 @@ class DuplicateCardTest {
     /** AnkiConnect with one deck and the Sentences+ note type; notes are their first fields, in order. */
     private class FakeAnkiConnect {
         val notes = mutableListOf<String>()
+        var savedFields: JSONObject? = null
         val first = CardFormats.JapaneseSentencesPlus.fields.keys.first()
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { exchange ->
@@ -63,6 +66,7 @@ class DuplicateCardTest {
                             val note = params.getJSONObject("note")
                             val value = note.getJSONObject("fields").getString(first)
                             check(value !in notes || note.getJSONObject("options").getBoolean("allowDuplicate")) { "duplicate added" }
+                            savedFields = note.getJSONObject("fields")
                             notes += value
                             notes.size.toLong()
                         }
@@ -90,6 +94,46 @@ class DuplicateCardTest {
         entry = TermEntry("今日", "きょう", 1, emptyList(), listOf(Definition("Test", """["today"]""", "n", "")), emptyList(), emptyList()),
         translation = null, videoName = "Show 01", start = 1.0, end = 3.0,
     )
+
+    /** Optional test with an unmodified JMdict Spanish zip from the catalogue. */
+    @Test
+    fun spanishPreviewAndCardUseTheInstalledDictionaryAndSeparatePeekTrack() {
+        val zip = System.getenv("MIZUNE_TEST_SPANISH_DICTIONARY")?.let(::File)
+        assumeTrue("set MIZUNE_TEST_SPANISH_DICTIONARY", zip?.isFile == true)
+        val anki = FakeAnkiConnect()
+        val dir = Files.createTempDirectory("mizune-card").toFile()
+        val key = "app/${dir.name}"
+        val old = InterfaceLanguage.current
+        val settings = Settings(key).apply {
+            updateUiLanguage("es")
+            updatePeekLanguage("fr")
+            updateAnkiUrl(anki.url)
+            updateAnkiDeck("Mining")
+            updateAnkiNoteType(CardFormats.JapaneseSentencesPlus.noteType)
+            saveCardFormat(CardFormats.JapaneseSentencesPlus)
+        }
+        val app = DesktopApp(dir, File(dir, "cache"), settings)
+        try {
+            app.importDictionary(zip!!) {}
+            val sample = sampleWord(app, PEEKS.getValue("fr"))
+            assertTrue(sample.shortDefinition().contains("clima"))
+            settings.updateUiLanguage("en")
+            val after = sampleWord(app, PEEKS.getValue("fr"))
+            assertEquals(sample.shortDefinition(), after.shortDefinition())
+            app.anki.add(after.copy(audioFile = null, imageFile = null), NoMedia)
+            val limit = System.nanoTime() + 5_000_000_000L
+            while (anki.count() == 0 && System.nanoTime() < limit) Thread.sleep(10)
+            assertEquals(1, anki.count())
+            assertEquals(sample.shortDefinition(), anki.savedFields!!.getString("VocabDef"))
+            assertEquals(PEEKS.getValue("fr"), anki.savedFields!!.getString("SentEng"))
+        } finally {
+            InterfaceLanguage.current = old
+            app.close()
+            anki.stop()
+            Preferences.userRoot().node(key).removeNode()
+            dir.deleteRecursively()
+        }
+    }
 
     @Test
     fun asksThenCancelsAddsAnywayOrStopsAsking() = runDesktopComposeUiTest(width = 900, height = 600) {

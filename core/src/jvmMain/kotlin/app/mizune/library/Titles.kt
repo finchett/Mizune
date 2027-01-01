@@ -105,19 +105,20 @@ object Titles {
      * Titles for the videos in one folder, given their file names, in the same order: cleaned,
      * and when they're episodes of one series, just which episode each is.
      */
-    fun episodes(names: List<String>): List<String> {
+    fun episodes(names: List<String>, episodeLabel: (Int) -> String = ::defaultEpisodeLabel): List<String> {
         val cleaned = names.map(::clean)
         if (cleaned.size < 2) return cleaned
         val shared = sharedPrefix(cleaned)
         if (shared.trim().lowercase().trimEnd('.') in counters) return cleaned
-        val parsed = cleaned.map { episode(it.substring(shared.length)) }
-        if (parsed.any { it == null }) return cleaned
-        val seasons = parsed.mapNotNull { it!!.season }.toSet()
+        val parsed = cleaned.map { episode(it.substring(shared.length)) ?: return cleaned }
+        val seasons = parsed.mapNotNull { it.season }.toSet()
         return parsed.map { e ->
-            val label = if (seasons.size > 1) "S${e!!.season ?: 1} E${e.number}" else "Episode ${e!!.number}"
+            val label = if (seasons.size > 1) "S${e.season ?: 1} E${e.number}" else episodeLabel(e.number)
             if (e.title.isEmpty()) label else "$label · ${e.title}"
         }
     }
+
+    internal fun defaultEpisodeLabel(number: Int) = "Episode $number"
 
     /** An episode's number, and its season's where the name says which. */
     data class EpisodeNumber(val season: Int?, val episode: Int)

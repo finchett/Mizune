@@ -2,6 +2,7 @@
 // the row's end, the word, the meaning its line uses, and Save word. Also Save word's round
 // version for the full lookup's entries, the marks' icons, and the switch's picture, a card between
 // lines growing into the full entry.
+import { tr } from '../language';
 import { Entry, LookupResult, MarkKind, Plain } from '../shared';
 import { frequencyIcon, starPath } from '../word-colours';
 import { colour, frequencyBand, host } from './vocabulary';
@@ -100,8 +101,8 @@ export class SaveWord {
   private mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   private path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   private words = h('span', 'sw-words');
-  private save = h('span', 'sw-save', 'Save word');
-  private done = h('span', 'sw-done', 'Saved');
+  private save = h('span', 'sw-save', tr('Save word'));
+  private done = h('span', 'sw-done', tr('Saved'));
   private keyBox = h('span', 'sw-key');
   private keyCap = h('span', 'sw-cap');
   private end = h('span', 'sw-end');
@@ -130,7 +131,7 @@ export class SaveWord {
   update(state: SaveWordState) {
     this.state = state;
     this.element.disabled = !state.enabled;
-    this.element.setAttribute('aria-label', state.added ? 'Saved; take it out of Anki' : 'Save word');
+    this.element.setAttribute('aria-label', state.added ? tr('Saved; take it out of Anki') : tr('Save word'));
     const key = state.key ? capLabel(state.key) : '';
     if (this.keyCap.textContent !== key) {
       this.keyCap.textContent = key;
@@ -214,7 +215,7 @@ export class SaveDot {
   update(state: SaveWordState) {
     this.state = state;
     this.element.disabled = !state.enabled;
-    this.element.title = state.added ? 'Saved; take it out of Anki' : 'Save word';
+    this.element.title = state.added ? tr('Saved; take it out of Anki') : tr('Save word');
     this.motion.set(state.added);
     this.draw();
   }
@@ -296,7 +297,7 @@ function marksRow({ marks, rank, deckWord }: Plain): HTMLElement {
         if (deck) {
           const answer = await host({ type: 'deckNames', word: deck }).catch(() => null);
           if (request !== hover) return;
-          hint.textContent = answer?.decks?.length ? `${deck} is in ${answer.decks.join(', ')}` : `${deck} · Deck unavailable`;
+          hint.textContent = answer?.decks?.length ? tr("{0} is in {1}", deck, answer.decks.join(', ')) : tr("{0} · Deck unavailable", deck);
         } else hint.textContent = says;
         hint.classList.add('shown');
         shown = true;
@@ -315,16 +316,23 @@ function marksRow({ marks, rank, deckWord }: Plain): HTMLElement {
     icon.addEventListener('pointerleave', () => show(null));
     row.append(icon);
   };
-  for (const mark of marks) if (mark.kind !== 'common') add(markIcon(mark.kind), mark.says);
+  for (const mark of marks) {
+    if (mark.kind === 'common') continue;
+    const labels = mark.says.split(', ').map((label, index) => {
+      if (!index) return tr(label);
+      return tr(label[0].toUpperCase() + label.slice(1)).toLowerCase();
+    });
+    add(markIcon(mark.kind), labels.join(', '));
+  }
   if (deckWord) {
     const icon = h('span', 'mark');
     icon.innerHTML = MARK_SVG(`<g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><rect x="1" y="5" width="11" height="8" rx="1.5"/><path d="M4 2H13.5Q15 2 15 3.5V10"/></g>`);
-    add(icon, `${deckWord} is already in Anki`, deckWord);
+    add(icon, tr("{0} is already in Anki", deckWord), deckWord);
   }
   const band = frequencyBand(rank);
   const common = marks.find((mark) => mark.kind === 'common');
-  if (band != null) add(frequencyIcon(band, colour(band)), `Frequency rank ${rank}`);
-  else if (common) add(markIcon('common'), common.says);
+  if (band != null) add(frequencyIcon(band, colour(band)), tr("Frequency rank {0}", rank));
+  else if (common) add(markIcon('common'), tr(common.says));
   row.append(hint);
   return row;
 }
@@ -414,7 +422,7 @@ export class LayoutSwitch {
     this.full = full;
     this.element.innerHTML = layoutIcon(full);
     this.element.style.setProperty('--full', `${(full * 100).toFixed(1)}%`);
-    const hint = full > 0.5 ? 'Back to simple lookup' : 'Full lookup';
+    const hint = full > 0.5 ? tr('Back to simple lookup') : tr('Full lookup');
     this.element.dataset.hint = hint;
     this.element.setAttribute('aria-label', hint);
   }

@@ -2,6 +2,7 @@
 // and the episode, which opens the show's seasons and episodes to pick another from. It sits
 // over the video, whether or not the study panel's out, and comes and goes with the controls. The show
 // is the one the site's page described (page.ts); without one, it's the site's name alone.
+import { tr } from '../language';
 import { FoundEpisode, FoundSeason, FoundShow } from '../shared';
 import { EASE } from './motion';
 import { h } from '../dom';
@@ -136,8 +137,8 @@ export class Episodes {
     const hadShow = !show.hidden;
     leave.hidden = !this.events.back;
     leave.innerHTML = CHEVRON_LEFT;
-    leave.append(h('span', undefined, this.site || 'Back'));
-    leave.title = this.site ? `Back to ${this.site}` : 'Back';
+    leave.append(h('span', undefined, this.site || tr('Back')));
+    leave.title = this.site ? tr("Back to {0}", this.site) : tr('Back');
     const playing = this.playing;
     const title = this.show?.title || null;
     show.replaceChildren();
@@ -155,7 +156,7 @@ export class Episodes {
       const chevron = h('span', 'ep-chevron');
       chevron.innerHTML = CHEVRON_DOWN;
       show.append(chevron);
-      show.title = 'Seasons and episodes';
+      show.title = tr('Seasons and episodes');
     } else {
       show.removeAttribute('title');
     }
@@ -360,8 +361,8 @@ export class Episodes {
       }
       if (episode.number) still.append(h('span', 'ep-number', episode.number));
       const words = h('span', 'ep-words');
-      words.append(h('span', 'ep-name', episode.title || (episode.number ? `Episode ${episode.number}` : 'Episode')));
-      const meta = [current ? 'Playing' : '', episode.minutes ? `${episode.minutes} min` : ''].filter(Boolean).join(' · ');
+      words.append(h('span', 'ep-name', episode.title || (episode.number ? tr("Episode {0}", episode.number) : tr('Episode'))));
+      const meta = [current ? tr('Playing') : '', episode.minutes ? `${episode.minutes} min` : ''].filter(Boolean).join(' · ');
       if (meta) words.append(h('span', 'ep-meta', meta));
       row.append(still, words);
       if (!current) {

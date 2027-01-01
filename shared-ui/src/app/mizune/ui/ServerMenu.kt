@@ -24,9 +24,9 @@ val ColorScheme.warningInk: Color
 
 /** What a server's row in the settings says under its name. */
 fun serverDetail(account: ServerAccount, status: ServerStatus?): String = when (status) {
-    ServerStatus.SignedOut -> "Signed out"
-    ServerStatus.Unreachable -> "Can't be reached"
-    else -> "${account.kind.name} · signed in as ${account.userName}"
+    ServerStatus.SignedOut -> tr("Signed out")
+    ServerStatus.Unreachable -> tr("Can't be reached")
+    else -> tr("{0} · signed in as {1}", account.kind.name, account.userName)
 }
 
 /** What a server icon's menu holds: how the server is, how its shows are listed and what to do about it. */
@@ -47,7 +47,7 @@ fun ColumnScope.ServerMenu(
     MenuGroup(account.name, note = account.kind.name, first = true)
     val wrong = servers.problem(account)
     if (wrong == null) {
-        MenuNote("Signed in as ${account.userName}")
+        MenuNote(tr("Signed in as {0}", account.userName))
     } else {
         Text(
             wrong,
@@ -56,16 +56,16 @@ fun ColumnScope.ServerMenu(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
-    MenuGroup("Server shows")
+    MenuGroup(tr("Server shows"))
     val mixed = store.serverShowsMixed(account.id)
-    MenuChoice("Mixed in", selected = mixed) { close { store.setServerShowsMixed(account.id, true) } }
-    MenuChoice("In their own group", selected = !mixed) { close { store.setServerShowsMixed(account.id, false) } }
+    MenuChoice(tr("Mixed in"), selected = mixed) { close { store.setServerShowsMixed(account.id, true) } }
+    MenuChoice(tr("In their own group"), selected = !mixed) { close { store.setServerShowsMixed(account.id, false) } }
     HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
     if (status == ServerStatus.Unreachable) {
-        MenuChoice("Try again", selected = false) { close { scope.launch(Dispatchers.IO) { servers.check() } } }
+        MenuChoice(tr("Try again"), selected = false) { close { scope.launch(Dispatchers.IO) { servers.check() } } }
     }
     if (status == ServerStatus.SignedOut) {
-        MenuChoice("Sign in…", selected = false) { close { servers.openSignIn(account) } }
+        MenuChoice(tr("Sign in…"), selected = false) { close { servers.openSignIn(account) } }
     }
-    MenuChoice("Server settings…", selected = false) { close(onOpenSettings) }
+    MenuChoice(tr("Server settings…"), selected = false) { close(onOpenSettings) }
 }

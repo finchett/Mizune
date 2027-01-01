@@ -31,8 +31,8 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then echo build=true >> "$GITHUB_OUTPUT"; exit 0; fi
           files=$(git diff --name-only HEAD^1 HEAD)
           echo "$files"
-          # what the desktop builds read: desktop takes shared-ui's sources and app's assets
-          if echo "$files" | grep -qE '^(desktop/|core/|shared-ui/|app/src/main/assets/|gradle/|kotlin-js-store/|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|gradlew(\.bat)?$|scripts/windows-dll-deps\.py$|\.github/workflows/desktop\.yml$)'; then
+          # The desktop builds include the sources in shared-ui.
+          if echo "$files" | grep -qE '^(desktop/|core/|shared-ui/|gradle/|kotlin-js-store/|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|gradlew(\.bat)?$|scripts/windows-dll-deps\.py$|\.github/workflows/desktop\.yml$)'; then
             echo build=true >> "$GITHUB_OUTPUT"
           else
             echo "Nothing the desktop builds read has changed, so they're skipped."
@@ -171,7 +171,7 @@ jobs:
             echo 'Depends: libmpv2 | libmpv1' >> $control
           fi
           # and WebKitGTK, which draws the Anki pane's card (LinuxCardWebView.kt)
-          echo 'Recommends: libtesseract5, tesseract-ocr-jpn, libwebkit2gtk-4.1-0' >> $control
+          echo 'Recommends: libtesseract5, libwebkit2gtk-4.1-0' >> $control
           cat $control
           dpkg-deb --root-owner-group -b unpacked "dist/Mizune-$version-linux-x64.deb"
       - name: Install it and play something

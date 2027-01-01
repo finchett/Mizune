@@ -1,6 +1,7 @@
 package app.mizune.anki
 
 import app.mizune.dictionary.Definition
+import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.GlossaryHtml
 import app.mizune.dictionary.TermEntry
@@ -52,8 +53,7 @@ data class MinedWord(
         CardSource.WordAsSeen -> escape(sentence.substring(wordStart.coerceIn(0, sentence.length), (wordStart + wordLength).coerceIn(0, sentence.length)))
         CardSource.PitchAccent -> entry.pitchPositions.joinToString(", ") { PitchAccent.html(entry.reading, it) }
         CardSource.PitchNumber -> entry.pitchPositions.joinToString(",")
-        CardSource.Definition -> entry.definitions.groupBy { it.dictionaryTitle }.values.firstOrNull()
-            ?.let(::definitionsHtml).orEmpty()
+        CardSource.Definition -> definitionsHtml(entry.firstMeanings())
         CardSource.ShortDefinition -> escape(shortDefinition())
         CardSource.AllDefinitions -> entry.definitions.groupBy { it.dictionaryTitle }.entries.joinToString("") { (title, list) ->
             "<div><i>(${escape(title)})</i></div>" + definitionsHtml(list)
@@ -73,8 +73,7 @@ data class MinedWord(
      * Bracketed notes ("(to be) ...", "(esp. ...)") are dropped, and repeats skipped.
      */
     fun shortDefinition(count: Int = 3): String {
-        val senses = entry.definitions.groupBy { it.dictionaryTitle }.values.firstOrNull().orEmpty()
-            .filter { "forms" !in it.definitionTags.split(' ') }
+        val senses = entry.firstMeanings()
         val picked = LinkedHashMap<String, String>()
         for (sense in senses) {
             for (gloss in GlossaryHtml.glosses(sense.glossaryJson)) {
@@ -85,10 +84,10 @@ data class MinedWord(
             if (picked.size == count) break
         }
         val words = picked.values.toList()
-        return when (words.size) {
-            0, 1 -> words.joinToString()
-            else -> words.dropLast(1).joinToString(", ") + " or " + words.last()
-        }
+        val title = senses.firstOrNull()?.dictionaryTitle ?: return ""
+        val english = DictionaryCatalog.jmdict(title) == DictionaryCatalog.ENGLISH || title.startsWith(DictionaryCatalog.JITENDEX.titlePrefix)
+        if (!english || words.size < 2) return words.joinToString(if (words.any { ',' in it }) "; " else ", ")
+        return words.dropLast(1).joinToString(", ") + " or " + words.last()
     }
 
     private fun definitionsHtml(definitions: List<Definition>): String {

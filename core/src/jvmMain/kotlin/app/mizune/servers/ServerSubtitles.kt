@@ -69,6 +69,7 @@ class ServerSubtitles(
     private val cache: EmbeddedSubtitleCache,
     private val languages: () -> List<String>,
     private val logError: (String, Throwable) -> Unit,
+    private val supportsPictures: (String) -> Boolean = { ImageSubtitles.model(it) != null },
     private val ocr: (ImageSubtitleTrack, identity: String) -> SubtitleTrack,
 ) {
     /** Tracks that aren't kept, as some are still to be had. */
@@ -159,7 +160,7 @@ class ServerSubtitles(
         return when {
             pictures.isEmpty() -> null
             readable.isEmpty() -> "Mizune can only read picture subtitles that are PGS, VobSub or DVB tracks inside the video."
-            readable.none { ImageSubtitles.model(SubtitleFiles.codeForTag(it.language)!!) != null } ->
+            readable.none { supportsPictures(SubtitleFiles.codeForTag(it.language)!!) } ->
                 "Mizune can only read picture subtitles in English and Japanese."
             else -> null
         }
@@ -177,7 +178,7 @@ class ServerSubtitles(
         problem: (SubtitleProblem) -> Unit,
     ): List<SubtitleTrack> {
         val needed = languages().filter { code ->
-            ImageSubtitles.model(code) != null && text.none { SubtitleFiles.isLanguage(it, code) }
+            supportsPictures(code) && text.none { SubtitleFiles.isLanguage(it, code) }
         }
         val inside = playback.subtitles.filter {
             it.picture && !it.external && ImageSubtitles.reads(it.codec) && SubtitleFiles.codeForTag(it.language) in needed
@@ -208,7 +209,7 @@ class ServerSubtitles(
         missing?.let(problem)
         // a source for each block, so a long showing doesn't use up one budget
         val images = found.map { index -> index.open { at, length -> playback.ranges().bytes(at, length) } }
-        return ImageSubtitles.tracksToRead(text, images, needed).map { ocr(it, identity) }
+        return ImageSubtitles.tracksToRead(text, images, needed, supportsPictures).map { ocr(it, identity) }
     }
 
     /** What the subtitles of the video kept under [key] are read from, which changes when they may have. */

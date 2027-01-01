@@ -133,7 +133,7 @@ private fun Words(step: GuideStep, modifier: Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TutorialDots(GuideStep.entries.size, step.ordinal)
             Spacer(Modifier.weight(1f))
-            Text("${step.ordinal + 1} of ${GuideStep.entries.size}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            Text(tr("{0} of {1}", step.ordinal + 1, GuideStep.entries.size), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(14.dp))
         AnimatedContent(
@@ -152,19 +152,16 @@ private fun Words(step: GuideStep, modifier: Modifier) {
 private fun ColumnScope.StepText(step: GuideStep) {
     val scheme = MaterialTheme.colorScheme
     val (title, body) = when (step) {
-        GuideStep.Words -> "Tap any word" to
-            "Tap a word in the line and its meaning opens below it. Drag across a few characters to look up " +
-            "exactly those."
-        GuideStep.Lookup -> "Swipe up for the dictionary" to
-            "In the study panel, swipe up on the meaning to open the full dictionary. " +
-            "To return to simple lookup, scroll to the top of the dictionary, then swipe down."
-        GuideStep.Lines -> "Swipe through the lines" to
-            "Swipe the panel sideways to move a line at a time, instead of hunting for what you missed."
-        GuideStep.Peek -> "Hold to peek" to
-            "Press and hold the line, or anywhere on the panel, and the translation appears. Let go and it's " +
-            "gone, so you only look when you need to."
-        GuideStep.Video -> "The video" to
-            "Everything's a gesture, so nothing sits over the picture."
+        GuideStep.Words -> tr("Tap any word") to
+            tr("Tap a word in the line and its meaning opens below it. Drag across a few characters to look up exactly those.")
+        GuideStep.Lookup -> tr("Swipe up for the dictionary") to
+            tr("In the study panel, swipe up on the meaning to open the full dictionary. To return to simple lookup, scroll to the top of the dictionary, then swipe down.")
+        GuideStep.Lines -> tr("Swipe through the lines") to
+            tr("Swipe the panel sideways to move a line at a time, instead of hunting for what you missed.")
+        GuideStep.Peek -> tr("Hold to peek") to
+            tr("Press and hold the line, or anywhere on the panel, and the translation appears. Let go and it's gone, so you only look when you need to.")
+        GuideStep.Video -> tr("The video") to
+            tr("Everything's a gesture, so nothing sits over the picture.")
     }
     Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
     Spacer(Modifier.height(8.dp))
@@ -174,18 +171,18 @@ private fun ColumnScope.StepText(step: GuideStep) {
         when (step) {
             GuideStep.Words, GuideStep.Lookup -> {}
             GuideStep.Lines -> {
-                Hint("Swipe left", "The next line")
-                Hint("Swipe right", "The line before")
-                Hint("Double-tap", "Stop at the end of every line, or not")
-                Hint("Tap", "Play or pause")
+                Hint(tr("Swipe left"), tr("The next line"))
+                Hint(tr("Swipe right"), tr("The line before"))
+                Hint(tr("Double-tap"), tr("Stop at the end of every line, or not"))
+                Hint(tr("Tap"), tr("Play or pause"))
             }
-            GuideStep.Peek -> Hint("Hold", "Show the translation")
+            GuideStep.Peek -> Hint(tr("Hold"), tr("Show the translation"))
             GuideStep.Video -> {
-                Hint("Tap", "Play or pause")
-                Hint("Double-tap edge", "5 s back or forward; keep tapping for more")
-                Hint("Drag sideways", "Scrub through")
-                Hint("Pinch", "Fill the area, or fit it all")
-                Hint("Drag the divider", "Size the video and the panel")
+                Hint(tr("Tap"), tr("Play or pause"))
+                Hint(tr("Double-tap edge"), tr("5 s back or forward; keep tapping for more"))
+                Hint(tr("Drag sideways"), tr("Scrub through"))
+                Hint(tr("Pinch"), tr("Fill the area, or fit it all"))
+                Hint(tr("Drag the divider"), tr("Size the video and the panel"))
             }
         }
     }
@@ -201,7 +198,7 @@ internal fun Hint(gesture: String, text: String) {
                 gesture,
                 style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 modifier = Modifier
                     .background(scheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(6.dp))
                     .border(1.dp, scheme.onSurface.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
@@ -218,12 +215,12 @@ private fun Footer(step: GuideStep, last: Boolean, onSkip: () -> Unit, onBack: (
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (!last) TextButton(onClick = onSkip) { Text("Skip") }
+        if (!last) TextButton(onClick = onSkip) { Text(tr("Skip")) }
         Spacer(Modifier.weight(1f))
-        if (step.ordinal > 0) TextButton(onClick = onBack) { Text("Back") }
+        if (step.ordinal > 0) TextButton(onClick = onBack) { Text(tr("Back")) }
         Spacer(Modifier.width(4.dp))
         Button(onClick = onNext, shape = RoundedCornerShape(12.dp)) {
-            Text(if (last) "Start watching" else "Next")
+            Text(if (last) tr("Start watching") else tr("Next"))
         }
     }
 }

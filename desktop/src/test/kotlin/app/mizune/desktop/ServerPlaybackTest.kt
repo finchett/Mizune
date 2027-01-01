@@ -452,6 +452,7 @@ class ServerPlaybackTest {
 
     @Test(timeout = 60_000)
     fun latePictureTracksKeepTheChosenFileAndItsTiming() {
+        testModels(app.dataDir, "jpn")
         fake.file = "/pictures.mkv"
         fake.pictureTrack = "PGSSUB"
         fake.pictureGate = CountDownLatch(1)
@@ -509,6 +510,7 @@ class ServerPlaybackTest {
     /** `pictures.mkv`, from `mkvmerge.mkv`'s sources (see core's CuedSubtitlesTest): video, English SRT, Japanese PGS. */
     @Test(timeout = 60_000)
     fun picturesAreTimedFromTheStreamAndFetchedAsTheirLinesAreAskedFor() {
+        testModels(app.dataDir, "jpn")
         fake.pictureTrack = "PGSSUB"
         fake.file = "/pictures.mkv"
         val playback = app.serverPlayback(episode)
@@ -529,7 +531,7 @@ class ServerPlaybackTest {
         val lines = track.pictures!!
         assumeTrue(
             "no Tesseract here",
-            runCatching { TesseractRecognizer(TesseractRecognizer.dataDir(File(dir, "ocr"), listOf("jpn")), "jpn").close() }.isSuccess,
+            runCatching { TesseractRecognizer(app.ocrModels.directory, "jpn").close() }.isSuccess,
         )
         lines.start()
         lines.want(2, ahead = 1)

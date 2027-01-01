@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import app.mizune.ui.Scrollbar
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -81,33 +82,33 @@ fun UpdatePill(app: DesktopApp, onRestartToUpdate: () -> Unit, modifier: Modifie
     if (open) {
         when (update) {
             is UpdateState.Offered, is UpdateState.Waiting -> WhatsNewDialog(
-                eyebrow = if (update is UpdateState.Waiting) "Waiting for an unmetered connection" else "Out now",
+                eyebrow = if (update is UpdateState.Waiting) tr("Waiting for an unmetered connection") else tr("Out now"),
                 version = update.version(),
                 notes = update.notes(),
-                confirm = if (update is UpdateState.Waiting) "Download now" else "Download",
+                confirm = if (update is UpdateState.Waiting) tr("Download now") else tr("Download"),
                 onConfirm = {
                     open = false
                     app.updater.download()
                 },
-                later = if (update is UpdateState.Waiting) "Wait" else "Not now",
+                later = if (update is UpdateState.Waiting) tr("Wait") else tr("Not now"),
                 onDismiss = { open = false },
             )
             is UpdateState.Downloading -> WhatsNewDialog(
-                eyebrow = "On its way · ${(update.progress * 100).toInt()}%",
+                eyebrow = tr("On its way · {0}%", (update.progress * 100).toInt()),
                 version = update.version,
                 notes = update.notes,
-                confirm = "OK",
+                confirm = tr("OK"),
                 onConfirm = { open = false },
                 onDismiss = { open = false },
             )
             is UpdateState.Ready -> WhatsNewDialog(
-                eyebrow = "Ready to install",
+                eyebrow = tr("Ready to install"),
                 version = update.version,
                 notes = update.notes,
-                confirm = "Restart now",
+                confirm = tr("Restart now"),
                 onConfirm = onRestartToUpdate,
-                later = "Later",
-                aside = "Installs when you quit, if you'd rather wait",
+                later = tr("Later"),
+                aside = tr("Installs when you quit, if you'd rather wait"),
                 onDismiss = { open = false },
             )
             else -> {}
@@ -128,11 +129,11 @@ private fun UpdateState.notes() = when (this) {
 }
 
 private fun pillText(update: UpdateState): String? = when (update) {
-    is UpdateState.Offered -> "✦  ${update.version} is out"
-    is UpdateState.Waiting -> "✦  ${update.version} is out"
-    is UpdateState.Downloading -> "✦  ${update.version} on its way · ${(update.progress * 100).toInt()}%"
-    is UpdateState.Ready -> "✦  What's new in ${update.version}"
-    is UpdateState.Available -> "✦  ${update.version} is out"
+    is UpdateState.Offered -> tr("✦  {0} is out", update.version)
+    is UpdateState.Waiting -> tr("✦  {0} is out", update.version)
+    is UpdateState.Downloading -> tr("✦  {0} on its way · {1}%", update.version, (update.progress * 100).toInt())
+    is UpdateState.Ready -> tr("✦  What's new in {0}", update.version)
+    is UpdateState.Available -> tr("✦  {0} is out", update.version)
     else -> null
 }
 
@@ -163,10 +164,10 @@ fun JustUpdated(app: DesktopApp) {
         return
     }
     WhatsNewDialog(
-        eyebrow = "Just updated",
+        eyebrow = tr("Just updated"),
         version = APP_VERSION,
         notes = shown,
-        confirm = "Let's go",
+        confirm = tr("Let's go"),
         onConfirm = ::close,
         onDismiss = ::close,
     )
@@ -251,7 +252,7 @@ private fun WhatsNewDialog(
                         letterSpacing = 1.sp,
                         color = scheme.primary,
                     )
-                    Text("What's new in $version", style = MaterialTheme.typography.headlineSmall, color = scheme.onSurface)
+                    Text(tr("What's new in {0}", version), style = MaterialTheme.typography.headlineSmall, color = scheme.onSurface)
                 }
             }
             HorizontalDivider(color = scheme.hairline)
@@ -263,7 +264,7 @@ private fun WhatsNewDialog(
                 }
             } else {
                 Text(
-                    "Fixes and polish.",
+                    tr("Fixes and polish."),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
                 )

@@ -40,8 +40,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.mizune.media.AudioTrack
 import app.mizune.subs.SubtitleTrack
-import app.mizune.subs.detail
-import app.mizune.subs.shortNameIn
 
 /** Video options with a compact overview and a page for each set of choices. */
 @Composable
@@ -74,8 +72,8 @@ fun PlayerOptionsCard(
     var open by remember { mutableStateOf<String?>(null) }
     Column(modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Options", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = onDone) { Text("Done") }
+            Text(tr("Options"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onDone) { Text(tr("Done")) }
         }
         if (warning != null) Box(Modifier.padding(end = 8.dp)) { warning() }
         BoxWithConstraints(Modifier.padding(end = 8.dp)) {
@@ -85,26 +83,26 @@ fun PlayerOptionsCard(
             val rowHeight = if (wide) 46.dp else 52.dp
 
             val audioChoices = audioTracks.map { track ->
-                Choice(track.name, track.detail, track.id == audioTrack) {
+                Choice(track.audioTitle(), track.detail, track.id == audioTrack) {
                     onAudio(track)
                     open = null
                 }
             }
             val studyChoices = tracks.map { track ->
                 val score = if (open == "study" || track === primary) studyScore?.invoke(track) else null
-                val detail = if (score == null) track.detail else "$score · ${track.detail}"
-                Choice(track.shortNameIn(tracks), detail, track === primary) {
+                val detail = listOfNotNull(score, track.trackDetail()).joinToString(" · ")
+                Choice(track.trackTitle(tracks), detail, track === primary) {
                     onPrimary(track)
                     open = null
                 }
             }
-            val noTranslation = Choice("None", null, secondary == null) {
+            val noTranslation = Choice(tr("None"), null, secondary == null) {
                 onSecondary(null)
                 open = null
             }
             val translationChoices = listOf(noTranslation) +
                 tracks.filter { it !== primary }.map { track ->
-                    Choice(track.shortNameIn(tracks), track.detail, track === secondary) {
+                    Choice(track.trackTitle(tracks), track.trackDetail(), track === secondary) {
                         onSecondary(track)
                         open = null
                     }
@@ -112,9 +110,9 @@ fun PlayerOptionsCard(
 
             @Composable
             fun picture(first: Boolean) {
-                Label("Picture", if (first) 4.dp else gap)
+                Label(tr("Picture"), if (first) 4.dp else gap)
                 CompositionLocalProvider(LocalMenuRowHeight provides 44.dp) {
-                    MenuSegments(listOf("Whole picture", "Fill the area"), if (fill) 1 else 0, Modifier) { onFill(it == 1) }
+                    MenuSegments(listOf(tr("Whole picture"), tr("Fill the area")), if (fill) 1 else 0, Modifier) { onFill(it == 1) }
                 }
             }
 
@@ -126,12 +124,12 @@ fun PlayerOptionsCard(
             @Composable
             fun subtitleFiles() {
                 files ?: return
-                ActionRow("Choose a file…", null, rowHeight, onClick = files.onChoose)
-                ActionRow("Use a source…", null, rowHeight, onClick = files.onUseSource)
+                ActionRow(tr("Choose a file…"), null, rowHeight, onClick = files.onChoose)
+                ActionRow(tr("Use a source…"), null, rowHeight, onClick = files.onUseSource)
                 files.problem?.let { MenuNote(it) }
-                if (files.chosen.isNotEmpty()) Label("Added files", gap)
+                if (files.chosen.isNotEmpty()) Label(tr("Added files"), gap)
                 files.chosen.forEach { name ->
-                    ActionRow(name, "Remove", rowHeight) { files.onRemove(name) }
+                    ActionRow(name, tr("Remove"), rowHeight) { files.onRemove(name) }
                 }
             }
 
@@ -148,7 +146,7 @@ fun PlayerOptionsCard(
                         TimingActionRow(row, tone, lineUps.onAction)
                         if (i == 0) {
                             lineUps.strip?.let { Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) { it() } }
-                            MenuNote("Fine-tune")
+                            MenuNote(tr("Fine-tune"))
                             TimingSteps(offset, onOffset)
                         }
                     }
@@ -157,32 +155,32 @@ fun PlayerOptionsCard(
 
             @Composable
             fun watching() {
-                Label("While watching", gap)
+                Label(tr("While watching"), gap)
                 Field {
-                    SwitchRow("Stop at each line", autoPause, onAutoPause, rowHeight)
+                    SwitchRow(tr("Stop at each line"), autoPause, onAutoPause, rowHeight)
                     HorizontalDivider(Modifier.padding(start = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    SwitchRow("Lock landscape", landscapeLock, onLandscapeLock, rowHeight)
+                    SwitchRow(tr("Lock landscape"), landscapeLock, onLandscapeLock, rowHeight)
                 }
             }
 
             @Composable
             fun subtitles() {
-                Label("Subtitles", 4.dp)
+                Label(tr("Subtitles"), 4.dp)
                 if (tracks.isNotEmpty()) {
-                    section("study", "Study", primary?.let(::timingTitle) ?: "None") { Choices(studyChoices, wide) }
-                    section("translation", "Translation", secondary?.let(::timingTitle) ?: "None") { Choices(translationChoices, wide) }
+                    section("study", tr("Study"), primary?.let(::timingTitle) ?: tr("None")) { Choices(studyChoices, wide) }
+                    section("translation", tr("Translation"), secondary?.let(::timingTitle) ?: tr("None")) { Choices(translationChoices, wide) }
                 }
                 if (tracks.isNotEmpty() || offset != 0.0) {
-                    section("timing", "Timing", lineUps?.summary) { timing() }
+                    section("timing", tr("Timing"), lineUps?.summary) { timing() }
                 }
-                if (files != null) section("files", "Add subtitles…") { subtitleFiles() }
+                if (files != null) section("files", tr("Add subtitles…")) { subtitleFiles() }
             }
 
             @Composable
             fun playback() {
                 picture(first = true)
                 if (audioChoices.isNotEmpty()) {
-                    section("audio", "Audio", audioChoices.firstOrNull { it.selected }?.title) { Choices(audioChoices, wide) }
+                    section("audio", tr("Audio"), audioChoices.firstOrNull { it.selected }?.title) { Choices(audioChoices, wide) }
                 }
             }
 
@@ -329,7 +327,7 @@ private fun TimingSteps(offset: Double, onOffset: (Double) -> Unit) {
             step("−1", -1.0)
             step("−0.1", -0.1)
             Text(
-                if (offset == 0.0) "In sync" else "%+.1f s".format(offset),
+                if (offset == 0.0) tr("In sync") else "%+.1f s".format(offset),
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = if (offset == 0.0) scheme.onSurfaceVariant else scheme.primary,
                 textAlign = TextAlign.Center,

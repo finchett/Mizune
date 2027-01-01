@@ -45,12 +45,24 @@ class ImageSubtitlesTest {
 
     @Test
     fun picturesAreReadOnlyInLanguagesWithAModel() {
-        // only English and Japanese models are bundled: a Spanish peek language needs text subtitles
+        // The bundled mobile model serves English and Japanese. Desktop offers additional models.
         val spanish = ImageSubtitleTrack("t", "spa", listOf(show(1.0), clear(2.0)))
         val english = ImageSubtitleTrack("t", "eng", listOf(show(1.0), clear(2.0)))
         assertNull(ImageSubtitles.model("es"))
         assertTrue(ImageSubtitles.tracksToRead(emptyList(), listOf(spanish, english), listOf("ja", "es")).isEmpty())
         assertEquals(listOf(english), ImageSubtitles.tracksToRead(emptyList(), listOf(spanish, english), listOf("ja", "en")))
+        val selected = listOf("ja", "es")
+        val images = listOf(spanish, english)
+        assertEquals(listOf(spanish), ImageSubtitles.tracksToRead(emptyList(), images, selected) { it == "es" })
+        val text = SubtitleTrack("Translation", "es-419", listOf(Cue(0.0, 1.0, "Hola")))
+        assertTrue(ImageSubtitles.tracksToRead(listOf(text), images, selected) { true }.isEmpty())
+    }
+
+    @Test
+    fun editingOcrOutputDependsOnLanguage() {
+        assertEquals("l'amore", ImageSubtitles.clean("  l'amore ", "it"))
+        assertEquals("今天很好", ImageSubtitles.clean("今 天 很 好", "zh"))
+        assertEquals("안녕 세상", ImageSubtitles.clean("안녕 세상", "ko"))
     }
 
     @Test

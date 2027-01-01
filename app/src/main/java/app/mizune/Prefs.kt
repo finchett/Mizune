@@ -3,6 +3,10 @@ package app.mizune
 import app.mizune.ui.comprehensionTargets
 import app.mizune.ui.FrequencyPalette
 import android.content.Context
+import android.app.LocaleManager
+import android.os.Build
+import android.os.LocaleList
+import app.mizune.ui.InterfaceLanguage
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.edit
 import app.mizune.anki.AnkiException
@@ -19,7 +23,7 @@ import app.mizune.subs.sources.SubtitleSource
 import org.json.JSONArray
 import org.json.JSONObject
 
-class Prefs(context: Context) : ServerStore, KeptProgress, SourceStore {
+class Prefs(private val context: Context) : ServerStore, KeptProgress, SourceStore {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val positions = context.getSharedPreferences("positions", Context.MODE_PRIVATE)
     private val perVideo = context.getSharedPreferences("per_video", Context.MODE_PRIVATE)
@@ -126,15 +130,46 @@ class Prefs(context: Context) : ServerStore, KeptProgress, SourceStore {
         get() = prefs.getBoolean("shoulder_triggers", true)
         set(value) = prefs.edit { putBoolean("shoulder_triggers", value) }
 
+    private val appLanguage = mutableStateOf(prefs.getString("ui_language", null))
+
+    // Android 13 shares this selection with Settings on the phone.
+    var uiLanguage: String?
+        get() = if (Build.VERSION.SDK_INT >= 33) {
+            context.getSystemService(LocaleManager::class.java)?.applicationLocales?.takeUnless { it.isEmpty }?.get(0)?.language
+        } else appLanguage.value
+        set(code) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.getSystemService(LocaleManager::class.java)?.applicationLocales =
+                    if (code == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(code)
+            } else {
+                appLanguage.value = code
+                prefs.edit { putString("ui_language", code) }
+            }
+            InterfaceLanguage.current = InterfaceLanguage.resolve(code, deviceLanguage)
+        }
+
+    internal val deviceLanguage: String get() {
+        val locales = android.content.res.Resources.getSystem().configuration.locales
+        return (0 until locales.size()).map { locales[it].language }.firstOrNull { it in InterfaceLanguage.options } ?: "en"
+    }
+
+    val displayLanguage get() = InterfaceLanguage.resolve(uiLanguage, deviceLanguage)
+    val peekLanguageChosen get() = prefs.contains("peek_language")
+
     /** The language you are studying: the line track is chosen in it. */
     var targetLanguage: String
         get() = prefs.getString("target_language", "ja") ?: "ja"
         set(value) = prefs.edit { putString("target_language", value) }
 
+    private val peek = mutableStateOf(prefs.getString("peek_language", "en")?.takeIf { it.isNotEmpty() })
+
     /** The language a hold on the line reveals, or null for none. */
     var peekLanguage: String?
-        get() = prefs.getString("peek_language", "en")?.takeIf { it.isNotEmpty() }
-        set(value) = prefs.edit { putString("peek_language", value ?: "") }
+        get() = peek.value
+        set(value) {
+            peek.value = value
+            prefs.edit { putString("peek_language", value ?: "") }
+        }
 
     /** The single theme chosen before themes came in families, or "system"; read once to carry it over. */
     val theme: String?

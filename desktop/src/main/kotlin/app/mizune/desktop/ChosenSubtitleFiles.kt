@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -87,10 +88,10 @@ internal fun ColumnScope.SubtitleFileItems(app: DesktopApp, session: PlayerSessi
     val packPicker = rememberSubtitlePackPicker(DesktopSignInViews)
     var problem by remember(session) { mutableStateOf<String?>(null) }
     problem?.let { MenuNote(it) }
-    MenuAction("Choose a file…") {
+    MenuAction(tr("Choose a file…")) {
         val start = (session.video as? LocalVideo)?.file?.parentFile
         val file = chooseSubtitleFile(start) ?: return@MenuAction
-        problem = "Lining up ${file.name}…"
+        problem = tr("Lining up {0}…", file.name)
         scope.launch {
             problem = packPicker.chooseLocal(
                 sources, session, file.name,
@@ -100,10 +101,10 @@ internal fun ColumnScope.SubtitleFileItems(app: DesktopApp, session: PlayerSessi
             ) { session.addChosen(it) }
         }
     }
-    MenuAction("Use a source…", onClick = onUseSource)
-    if (chosen.isNotEmpty()) MenuGroup("Added files")
+    MenuAction(tr("Use a source…"), onClick = onUseSource)
+    if (chosen.isNotEmpty()) MenuGroup(tr("Added files"))
     chosen.forEach { name ->
-        MenuAction(name, "Remove") {
+        MenuAction(name, tr("Remove")) {
             session.removeChosen(name)
             scope.launch(Dispatchers.IO) { sources.unchoose(session.video.key, name) }
         }

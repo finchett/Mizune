@@ -1,6 +1,7 @@
 // What Mizune draws over the site's video: the line, the lookup above it, a notice, and a
 // prompt. It lives in a shadow root, so the site's styles can't reach it, and sits in the
 // full-screen element when there is one, so it stays in view.
+import { tr } from '../language';
 import { paintWords } from './vocabulary';
 import { origin, placeInPage, placingInPage } from './origin';
 import { Colors, Entry } from '../shared';
@@ -505,7 +506,7 @@ export class Overlay {
         const file = input.files?.[0];
         if (file) this.events.file(file);
       });
-      const choose = h('button', 'main', 'Choose a file…');
+      const choose = h('button', 'main', tr('Choose a file…'));
       choose.addEventListener('click', () => input.click());
       row.append(input, choose);
     }
@@ -555,9 +556,9 @@ export class Overlay {
     const parts: Node[] = [h('h2', undefined, spec.title), h('p', undefined, spec.body)];
     if (spec.code) {
       const code = h('div', 'code');
-      const copy = h('button', undefined, 'Copy');
+      const copy = h('button', undefined, tr('Copy'));
       copy.addEventListener('click', () => {
-        navigator.clipboard.writeText(spec.code!.value).then(() => (copy.textContent = 'Copied'), () => {});
+        navigator.clipboard.writeText(spec.code!.value).then(() => (copy.textContent = tr('Copied')), () => {});
       });
       code.append(h('span', 'label', spec.code.label), h('span', 'value', spec.code.value), copy);
       parts.push(code);
@@ -577,7 +578,7 @@ export class Overlay {
         item.append(words);
         list.append(item);
       }
-      how.append(h('summary', undefined, 'Show me how'), list);
+      how.append(h('summary', undefined, tr('Show me how')), list);
       parts.push(how);
     }
     const row = h('div', 'buttons');
@@ -586,7 +587,7 @@ export class Overlay {
       const box = h('input');
       box.type = 'checkbox';
       box.addEventListener('change', () => spec.quiet!(box.checked));
-      label.append(box, 'Don’t show this again');
+      label.append(box, tr('Don’t show this again'));
       row.append(label);
     }
     for (const b of spec.buttons) {

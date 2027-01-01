@@ -34,6 +34,7 @@ import app.mizune.subs.extractEmbedded
 import app.mizune.subs.sync.SpeechCache
 import app.mizune.subs.sync.TrackTimings
 import app.mizune.ui.AnkiCards
+import app.mizune.ui.tr
 import app.mizune.ui.MediaServers
 import app.mizune.ui.ServerLibrary
 import app.mizune.ui.SubtitleSources
@@ -63,8 +64,12 @@ class DesktopApp(
     /** Whether each card's marks were last drawn above a progress line, by video. */
     internal val lineUnderMarks = HashMap<String, Boolean>()
     private val subtitleCache = EmbeddedSubtitleCache(File(cacheDir, "subtitles"))
+    internal val ocrModels = OcrModels(dataDir, cacheDir, ::logError)
     private val serverSubtitles by lazy {
-        ServerSubtitles(subtitleCache, { listOfNotNull(settings.targetLanguage, settings.peekLanguage) }, ::logError, ::ocr)
+        ServerSubtitles(
+            subtitleCache, { listOfNotNull(settings.targetLanguage, settings.peekLanguage) },
+            ::logError, OcrModel.Companion::supports, ::ocr,
+        )
     }
     val thumbnails: Thumbnails = Thumbnails(cacheDir) { servers.server(it) }
     /**
@@ -145,7 +150,7 @@ class DesktopApp(
     }
 
     private val _setupStatus = MutableStateFlow<String?>(null)
-    /** Progress while a bundled dictionary is being installed, else null. */
+    /** The dictionary currently being installed, if any. */
     val setupStatus: StateFlow<String?> = _setupStatus.asStateFlow()
 
     /** A session on [player] for [video], which for a media server's video also asks the server for it. */
@@ -172,7 +177,7 @@ class DesktopApp(
         }
     }
 
-    /** One import at a time: the bundled JMdict on first launch, then whatever's downloaded. */
+    /** Serialise catalogue downloads and manual imports while writing the database. */
     private val imports = Any()
 
     /** Where each dictionary [installFromCatalog] was asked for has got to. */
@@ -187,81 +192,53 @@ class DesktopApp(
     private val _catalogInstalls = MutableStateFlow<Map<String, CatalogInstall>>(emptyMap())
     val catalogInstalls: StateFlow<Map<String, CatalogInstall>> = _catalogInstalls.asStateFlow()
 
-    /** Downloads and imports [entries] one after another in the background, skipping any already under way. */
-    fun installFromCatalog(entries: List<DictionaryCatalog.Entry>) {
-        // (one that's in may be asked for again, having been removed since)
-        val todo = entries.filter { val state = _catalogInstalls.value[it.id]; state == null || state is CatalogInstall.Failed || state == CatalogInstall.Done }
-        if (todo.isEmpty()) return
-        _catalogInstalls.update { it + todo.map { entry -> entry.id to CatalogInstall.Queued } }
-        Thread({ todo.forEach(::install) }, "dictionary-install").apply { isDaemon = true }.start()
+    /** Download only on request. The installed copies and their order survive app updates. */
+    @Synchronized
+    fun installFromCatalog(entry: DictionaryCatalog.Entry) {
+        val state = _catalogInstalls.value[entry.id]
+        if (state != null && state !is CatalogInstall.Failed && state != CatalogInstall.Done) return
+        _catalogInstalls.update { it + (entry.id to CatalogInstall.Queued) }
+        Thread({ install(entry) }, "dictionary-install").apply { isDaemon = true }.start()
     }
 
     private fun install(entry: DictionaryCatalog.Entry) {
         fun status(state: CatalogInstall) = _catalogInstalls.update { it + (entry.id to state) }
         val zip = File(cacheDir, "dictionaries/${entry.id}.zip")
         try {
-            // (in already: asked for twice, the second as the first landed)
             if (DictionaryCatalog.installed(entry, database.dictionaries()) != null) return status(CatalogInstall.Done)
             DictionaryCatalog.download(entry, zip) { status(CatalogInstall.Downloading(it)) }
             status(CatalogInstall.Queued)
             synchronized(imports) {
-                status(CatalogInstall.Importing(0))
-                val info = YomitanImporter(database).import(zip.name, { status(CatalogInstall.Importing(it.terms)) }) { zip.inputStream() }
-                if (entry == DictionaryCatalog.JITENDEX) {
-                    // first in the results, in place of the JMdict it builds on
-                    repeat(database.dictionaries().indexOfFirst { it.id == info.id }) { database.move(info.id, -1) }
-                    database.dictionaries().filter { it.title.startsWith(DictionaryCatalog.JMDICT_PREFIX) }
-                        .forEach { database.setEnabled(it.id, false) }
+                // A manual import may have completed during the download.
+                if (DictionaryCatalog.installed(entry, database.dictionaries()) == null) {
+                    status(CatalogInstall.Importing(0))
+                    importDictionary(zip) { status(CatalogInstall.Importing(it.terms)) }
                 }
             }
-            if (entry.recommended) settings.defaultLanded(entry)
             status(CatalogInstall.Done)
         } catch (e: Exception) {
             logError("install ${entry.id}", e)
             status(CatalogInstall.Failed(e.message ?: e.toString()))
         } finally {
             zip.delete()
+            File(zip.path + ".part").delete()
         }
     }
 
-    /**
-     * On a new install the default dictionaries, the frequency list and the names, are downloaded
-     * by themselves, as nothing lets them be bundled: asked for at each start until they're in.
-     * They download while the bundled JMdict goes in, and go in after it.
-     */
-    private fun fetchDefaults() {
-        val installed = database.dictionaries()
-        val wanted = DictionaryCatalog.DEFAULTS.filter { entry ->
-            if (!settings.onboarded) settings.wantDefault(entry)
-            val there = settings.defaultWanted(entry) && DictionaryCatalog.installed(entry, installed) != null
-            if (there) settings.defaultLanded(entry)
-            settings.defaultWanted(entry)
+    internal fun importDictionary(zip: File, progress: (YomitanImporter.Progress) -> Unit) = synchronized(imports) {
+        try {
+            _setupStatus.value = tr("Installing a dictionary…")
+            val info = YomitanImporter(database).import(zip.name, progress) { zip.inputStream() }
+            DictionaryCatalog.place(database, info)
+            dictionaryChanges++
+        } finally {
+            _setupStatus.value = null
         }
-        if (wanted.isNotEmpty()) installFromCatalog(wanted)
     }
 
-    /** Removes interrupted imports, installs bundled dictionaries not yet installed, and sends for the default ones on a new install. Slow; call off the UI thread. */
+    /** Keep the dictionaries the user installed, including JMdict from earlier releases. */
     fun prepareDictionaries() = synchronized(imports) {
         database.deleteIncomplete()
-        fetchDefaults()
-        for (name in BUNDLED) {
-            if (settings.isBundledInstalled(name)) continue
-            val label = name.removeSuffix(".zip").replace('_', ' ')
-            val resource = "/dictionaries/$name"
-            if (javaClass.getResource(resource) == null) continue
-            try {
-                _setupStatus.value = "Setting up $label…"
-                YomitanImporter(database).import(name, { progress ->
-                    _setupStatus.value = "Setting up $label… ${progress.terms} terms"
-                }) { javaClass.getResourceAsStream(resource)!! }
-                settings.setBundledInstalled(name)
-            } catch (e: Exception) {
-                logError("bundled $name", e)
-                _setupStatus.value = "Couldn't set up $label: ${e.message}"
-                return@synchronized
-            }
-        }
-        _setupStatus.value = null
     }
 
     /**
@@ -340,7 +317,7 @@ class DesktopApp(
     /** The study and peek languages that pictures would have to supply. */
     private fun pictureLanguages(text: List<SubtitleTrack>) =
         listOfNotNull(settings.targetLanguage, settings.peekLanguage).filter { code ->
-            ImageSubtitles.model(code) != null && text.none { SubtitleFiles.isLanguage(it, code) }
+            OcrModel.supports(code) && text.none { SubtitleFiles.isLanguage(it, code) }
         }
 
     private fun openPictureTracks(video: File, text: List<SubtitleTrack>): List<SubtitleTrack> {
@@ -348,17 +325,20 @@ class DesktopApp(
         val languages = pictureLanguages(text)
         if (languages.isEmpty()) return emptyList()
         val images = RandomAccessFile(video, "r").use { MatroskaSubtitleExtractor(it.channel).extractAll().second }
-        return ocr(identity(video), ImageSubtitles.tracksToRead(text, images, languages))
+        return ocr(identity(video), ImageSubtitles.tracksToRead(text, images, languages, OcrModel.Companion::supports))
     }
 
     private fun ocr(identity: String, tracks: List<ImageSubtitleTrack>): List<SubtitleTrack> = tracks.map { ocr(it, identity) }
 
     private fun ocr(track: ImageSubtitleTrack, identity: String): SubtitleTrack {
-        val model = ImageSubtitles.model(track)!!
+        val model = OcrModel.forTrack(track.language)
+        ocrModels.checkInstalled()
+        // Keep the existing store for English and Japanese. Their model files haven't changed.
+        val version = if (model.code == "en" || model.code == "ja") "ocr" else "ocr|${model.blob}"
         return ImageSubtitles.open(
             track,
-            newRecognizer = { TesseractRecognizer(TesseractRecognizer.dataDir(cacheDir, listOf(model)), model) },
-            store = subtitleCache.lineStore("$identity|ocr|${track.name}|${track.lineCount}"),
+            newRecognizer = { TesseractRecognizer(ocrModels.directory, model.name) },
+            store = subtitleCache.lineStore("$identity|$version|${track.name}|${track.lineCount}"),
         )
     }
 
@@ -373,8 +353,4 @@ class DesktopApp(
         .sortedBy { it.name }
 
     private fun identity(video: File) = "${video.absolutePath}|${video.length()}|${video.lastModified()}"
-
-    companion object {
-        private val BUNDLED = listOf("JMdict_english.zip")
-    }
 }

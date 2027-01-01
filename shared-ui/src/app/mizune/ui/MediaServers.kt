@@ -13,6 +13,7 @@ import app.mizune.servers.DiscoveredServer
 import app.mizune.servers.JellyfinDiscovery
 import app.mizune.servers.JellyfinServer
 import app.mizune.servers.MediaServer
+import app.mizune.servers.Opening
 import app.mizune.servers.PlexServer
 import app.mizune.servers.ServerAccount
 import app.mizune.servers.ServerKind
@@ -22,6 +23,13 @@ import app.mizune.servers.ServerStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
+
+internal fun Opening.Failed.displayMessage(): String = when (this) {
+    is Opening.Failed.Unreachable -> tr("Mizune couldn't reach {0}.", server)
+    is Opening.Failed.SignedOut -> tr("{0} needs you to sign in again.", server)
+    is Opening.Failed.Refused -> tr("{0} wouldn't play this video: {1}", server, reason)
+    is Opening.Failed.HttpError -> tr("{0} wouldn't play this video: it answered HTTP {1}", server, status)
+}
 
 /**
  * The media servers someone has signed in to. Accounts are in [ServerStore] and their tokens in
@@ -177,8 +185,11 @@ fun mediaServer(account: ServerAccount, token: String, client: ClientInfo): Medi
 
 /** What a problem with [account]'s server is, or null while there's none to speak of. */
 fun MediaServers.problem(account: ServerAccount): String? = when (status(account)) {
-    ServerStatus.Unreachable -> "Can't be reached at ${account.addresses.first().substringAfter("://").trimEnd('/')}"
-    ServerStatus.SignedOut -> if (hasNoToken(account)) "Mizune isn't signed in to this server." else "The server signed Mizune out."
+    ServerStatus.Unreachable -> {
+        val address = account.addresses.first().substringAfter("://").trimEnd('/')
+        tr("Can't be reached at {0}", address)
+    }
+    ServerStatus.SignedOut -> if (hasNoToken(account)) tr("Mizune isn't signed in to this server.") else tr("The server signed Mizune out.")
     else -> null
 }
 

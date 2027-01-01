@@ -1,5 +1,6 @@
 // The sites Mizune reads the subtitles of itself, listed at the end of the welcome. Each is shown
 // by its own logo, as it is, only to say which site is meant.
+import { tr } from './language';
 import { h } from './dom';
 
 export interface WatchSite {
@@ -26,7 +27,7 @@ function siteLogo(site: WatchSite): HTMLImageElement {
 export function siteList(sites: WatchSite[]): HTMLElement {
   const list = h('div', 'site-list');
   list.setAttribute('role', 'list');
-  list.append(h('span', 'site-list-label', 'Works on'));
+  list.append(h('span', 'site-list-label', tr('Works on')));
   for (const site of sites) {
     const item = h('span', 'site');
     item.setAttribute('role', 'listitem');

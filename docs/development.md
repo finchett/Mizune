@@ -122,6 +122,19 @@ MIZUNE_TEST_SERVER_SHOTS="$PWD/shots" ./gradlew :desktop:test --tests '*ServerSc
 
 On-device Android tests are in `app/src/androidTest` and are run by hand, as described there.
 
+## Interface translations
+
+Desktop and Android share `shared-ui/src/app/mizune/ui/Language.kt`. Call `tr` with a complete
+English message and put its Spanish translation in
+`core/src/jvmMain/resources/app/mizune/i18n/es.json`. Leave names and content from the user,
+the server or a dictionary out of the key. Use numbered placeholders such as `{0}` for values
+that can move within the sentence. Missing translations fall back to the English message.
+`InterfaceLanguageTest` checks the placeholders and language selection.
+
+The browser extension has its own catalogue in `extension/src/es.json`. Its store and browser
+messages live in `extension/public/_locales`. Changes to the interface language should leave
+saved subtitle choices, dictionary order and Anki field names alone.
+
 ## Debugging
 
 Some phones turn off logcat for third-party apps, so crashes go to `files/last_crash.txt` and
@@ -148,7 +161,7 @@ shared-ui/  Compose shared by both apps: dictionary panel, glossary renderer, th
 app/        Android
   player/      MpvView (libmpv surface), PlayerSession (playback state, line stepping)
   subs/        sidecar and embedded subtitle loading via SAF
-  dictionary/  AndroidSql, bundled dictionaries
+  dictionary/  AndroidSql, dictionary downloads
   triggers/    Shizuku user service for the RedMagic shoulder buttons
   ui/          library, player, settings
 desktop/    Compose Desktop

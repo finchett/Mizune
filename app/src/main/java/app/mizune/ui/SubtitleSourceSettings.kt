@@ -35,9 +35,9 @@ fun SubtitleSourcesSection(sources: SubtitleSources, modifier: Modifier = Modifi
     var tagging by remember { mutableStateOf<SubtitleSource?>(null) }
     LaunchedEffect(sources.sources.map { it.id }) { withContext(Dispatchers.IO) { sources.check() } }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsSection("Subtitle sources") {
+        SettingsSection(tr("Subtitle sources")) {
             if (sources.sources.isEmpty()) {
-                SettingRow("No subtitle sources", "Add a site you have an account on to look for subtitles there.")
+                SettingRow(tr("No subtitle sources"), tr("Add a site you have an account on to look for subtitles there."))
             }
             sources.sources.forEachIndexed { i, source ->
                 if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -53,14 +53,14 @@ fun SubtitleSourcesSection(sources: SubtitleSources, modifier: Modifier = Modifi
                         )
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        OutlinedButton(onClick = { tagging = source }) { Text("Tags…") }
-                        OutlinedButton(onClick = { removing = source }) { Text("Remove…") }
+                        OutlinedButton(onClick = { tagging = source }) { Text(tr("Tags…")) }
+                        OutlinedButton(onClick = { removing = source }) { Text(tr("Remove…")) }
                     }
                 }
             }
             // the footer strip that adds one, as the servers have
             Text(
-                "+ Add a source…",
+                tr("+ Add a source…"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxWidth()
@@ -70,7 +70,7 @@ fun SubtitleSourcesSection(sources: SubtitleSources, modifier: Modifier = Modifi
             )
         }
         Text(
-            SUBTITLE_SOURCES_NOTE + " To choose a subtitle file yourself, whatever its name, use Add subtitles in the player's options.",
+            SUBTITLE_SOURCES_NOTE + tr(" To choose a subtitle file yourself, whatever its name, use Add subtitles in the player's options."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),

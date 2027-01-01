@@ -10,7 +10,7 @@ import java.io.RandomAccessFile
 import java.nio.file.Files
 
 /**
- * Decoded VobSub and DVB lines read with the bundled English model. Skips itself where there's no
+ * Decoded VobSub and DVB lines read with the English model. Skips itself where there's no
  * libtesseract. `vobsub-dvb.mkv` is core's `ffmpeg-vobsub-dvb.mkv` (see its DiscPicturesTest).
  */
 class DiscPicturesOcrTest {
@@ -22,7 +22,7 @@ class DiscPicturesOcrTest {
             val video = File(dir, "video.mkv")
             javaClass.getResourceAsStream("/vobsub-dvb.mkv")!!.use { video.writeBytes(it.readBytes()) }
             val tracks = RandomAccessFile(video, "r").use { MatroskaSubtitleExtractor(it.channel).extractAll().second }
-            val data = TesseractRecognizer.dataDir(File(dir, "ocr"), listOf("eng"))
+            val data = testModels(dir, "eng")
             TesseractRecognizer(data, "eng").use { recognizer ->
                 for (track in tracks) {
                     val text = ImageSubtitles.clean(recognizer.read(track.image(1)!!), japanese = false)

@@ -1,6 +1,7 @@
 // A lookup's entries as the app's dictionary panel draws them (Panels.kt): the word and its
 // reading, how it was deinflected, frequencies and pitch, then each dictionary's senses. The
 // popup over the video and the study panel both draw them here.
+import { tr } from '../language';
 import { Entry, LookupResult } from '../shared';
 import { glossaryText, renderGlossary } from './glossary';
 import { h } from '../dom';
@@ -31,11 +32,11 @@ export function renderLookup(
 ) {
   const scroll = box.scrollTop;
   if (result === 'noDictionaries' || result === 'noLocalDictionaries') {
-    box.replaceChildren(h('div', 'message', messages[result]));
+    box.replaceChildren(h('div', 'message', tr(messages[result])));
     return;
   }
   if (!result.entries.length) {
-    box.replaceChildren(h('div', 'message', messages.nothingFound));
+    box.replaceChildren(h('div', 'message', tr(messages.nothingFound)));
     return;
   }
   // each entry's Save word kept from one drawing to the next, so one going into Anki moves
@@ -70,9 +71,9 @@ function term(entry: Entry, dot: SaveDot | null): HTMLElement {
 
   if (entry.reasons.length || entry.frequencies.length || entry.pitch.length) {
     const row = h('div', 'row');
-    if (entry.reasons.length) row.append(h('span', 'reasons', '« ' + entry.reasons.join(' « ')));
+    if (entry.reasons.length) row.append(h('span', 'reasons', '« ' + entry.reasons.map((reason) => tr(reason)).join(' « ')));
     entry.frequencies.forEach((f) => row.append(h('span', 'chip tertiary', `${f.dictionary} ${f.display}`)));
-    if (entry.pitch.length) row.append(h('span', 'chip primary', 'pitch ' + entry.pitch.map((p) => `[${p}]`).join(' ')));
+    if (entry.pitch.length) row.append(h('span', 'chip primary', tr('pitch ') + entry.pitch.map((p) => `[${p}]`).join(' ')));
     term.append(row);
   }
 
@@ -104,7 +105,7 @@ function term(entry: Entry, dot: SaveDot | null): HTMLElement {
     });
     definitions.filter(isForms).forEach((d) => {
       const forms = glossaryText(d.glossary).split('\n').map((l) => l.replace(/^\d+\.\s*/, '').trim()).filter(Boolean);
-      block.append(h('div', 'forms', 'Other forms: ' + forms.join('、')));
+      block.append(h('div', 'forms', tr('Other forms: ') + forms.join('、')));
     });
     term.append(block);
   }

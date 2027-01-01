@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import app.mizune.ui.Scrollbar
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.AnimatedContent
@@ -109,14 +110,14 @@ fun ExtensionWhatsNew(version: String, notes: String, onClose: () -> Unit) {
             ) {
                 if (notes.isNotBlank()) {
                     TextAction(
-                        if (others) "‹  Back" else "What else is new  ›",
+                        if (others) tr("‹  Back") else tr("What else is new  ›"),
                         onClick = { others = !others },
                         color = scheme.primary,
                     )
                 }
                 Spacer(Modifier.weight(1f))
                 Button(onClick = onClose, shape = RoundedCornerShape(8.dp), elevation = null) {
-                    Text("Let's go", style = MaterialTheme.typography.labelLarge)
+                    Text(tr("Let's go"), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -131,17 +132,17 @@ private fun Feature(version: String) {
         Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 30.dp, bottom = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("NEW IN $version", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, color = scheme.primary)
+        Text(tr("NEW IN {0}", version), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, color = scheme.primary)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Mizune in your browser",
+            tr("Mizune in your browser"),
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
             color = scheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "Look words up and make Anki cards on Netflix and YouTube, with this app's dictionaries, Anki settings and keys.",
+            tr("Look words up and make Anki cards on Netflix and YouTube, with this app's dictionaries, Anki settings and keys."),
             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -150,13 +151,13 @@ private fun Feature(version: String) {
         val firefoxInReview = rememberFirefoxInReview()
         // the two stores alike: neither browser comes first
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StoreButton("Add to Chrome", BrowserHost.CHROME_STORE)
-            if (firefoxInReview) InReview("Firefox") else StoreButton("Add to Firefox", BrowserHost.FIREFOX_STORE)
+            StoreButton(tr("Add to Chrome"), BrowserHost.CHROME_STORE)
+            if (firefoxInReview) InReview("Firefox") else StoreButton(tr("Add to Firefox"), BrowserHost.FIREFOX_STORE)
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            if (firefoxInReview) "Also works in Edge, Brave and Arc. Firefox is waiting for Mozilla's review."
-            else "Also works in Edge, Brave, Arc, Zen and LibreWolf.",
+            if (firefoxInReview) tr("Also works in Edge, Brave and Arc. Firefox is waiting for Mozilla's review.")
+            else tr("Also works in Edge, Brave, Arc, Zen and LibreWolf."),
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
             textAlign = TextAlign.Center,
@@ -174,7 +175,7 @@ private fun OtherNotes(version: String, notes: String) {
             Modifier.fillMaxWidth().verticalScroll(scroll)
                 .padding(start = 32.dp, end = 32.dp, top = 26.dp, bottom = 18.dp),
         ) {
-            Text("ALSO NEW IN $version", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, color = scheme.primary)
+            Text(tr("ALSO NEW IN {0}", version), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, color = scheme.primary)
             Spacer(Modifier.height(8.dp))
             ReleaseNotesText(notes)
         }
@@ -215,7 +216,7 @@ private fun InReview(name: String) {
     ) {
         Text(name, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
-        Text("In review", fontSize = 11.sp, color = scheme.onSurfaceVariant.copy(alpha = 0.8f))
+        Text(tr("In review"), fontSize = 11.sp, color = scheme.onSurfaceVariant.copy(alpha = 0.8f))
     }
 }
 
@@ -310,7 +311,7 @@ private fun BrowserHero(modifier: Modifier) {
                         Text("てんき", style = TextStyle(fontSize = 10.sp, color = scheme.onSurfaceVariant, localeList = Japanese))
                         Text("天気", style = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, localeList = Japanese))
                         Spacer(Modifier.height(3.dp))
-                        Text("weather; the elements", style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
+                        Text(tr("weather; the elements"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
                     }
                     val mark = when {
                         added -> scheme.onPrimary
@@ -338,7 +339,7 @@ private fun BrowserHero(modifier: Modifier) {
                 // what the card did, at the top of the video, as the extension says it
                 val said = swell(t, 0.53f, 0.58f, 0.84f, 0.9f)
                 Text(
-                    "Added 天気 to Anki",
+                    tr("Added 天気 to Anki"),
                     style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color.White, localeList = Japanese),
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp).alpha(said)
                         .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.72f))
@@ -379,7 +380,7 @@ private fun BrowserBar() {
             contentAlignment = Alignment.CenterStart,
         ) {
             Text(
-                "Episode 4 · 夏の日",
+                tr("Episode 4 · 夏の日"),
                 style = TextStyle(fontSize = 9.sp, color = scheme.onSurfaceVariant, localeList = Japanese),
                 modifier = Modifier.padding(start = 10.dp),
             )

@@ -90,6 +90,34 @@ class ImportAndLookupTest {
     }
 
     @Test
+    fun translatedEditionsComeBeforeEnglishRegardlessOfDownloadOrder() {
+        for (order in listOf(listOf("en", "es", "jitendex"), listOf("jitendex", "es", "en"), listOf("es", "jitendex", "en"))) {
+            val db = database()
+            fun install(title: String, gloss: String) {
+                val data = zip(
+                    "index.json" to """{"title":"$title","revision":"1","format":3}""",
+                    "term_bank_1.json" to """[["食べる","たべる","v1","v1",0,["$gloss"],1,""]]""",
+                )
+                val info = YomitanImporter(db).import("terms.zip", {}) { ByteArrayInputStream(data) }
+                DictionaryCatalog.place(db, info)
+            }
+            install("JMnedict", "name")
+            for (item in order) when (item) {
+                "es" -> install("JMdict (Spanish)", "comer")
+                "en" -> install("JMdict [2026-09-18]", "to eat")
+                "jitendex" -> install("Jitendex.org", "to eat something")
+            }
+            val all = db.dictionaries()
+            assertEquals(listOf("JMdict (Spanish)", "Jitendex.org", "JMnedict"), all.filter { it.enabled }.map { it.title })
+            assertEquals("JMdict [2026-09-18]", all.single { !it.enabled }.title)
+            fun meaning() = PlainWords.plainEntry(DictionaryLookup(db).lookup("食べた", 0)!!, null)!!.meaning
+            assertEquals("comer", meaning())
+            db.setEnabled(all.first().id, false)
+            assertEquals("to eat something", meaning())
+        }
+    }
+
+    @Test
     fun reimportReplacesOldCopy() {
         val db = database()
         repeat(2) { YomitanImporter(db).import("test.zip", {}) { ByteArrayInputStream(dictionary) } }

@@ -12,8 +12,13 @@ sealed interface Opening {
     /** Loading from [source]; [playback] is what a media server said of it. */
     class Ready(val source: String, val playback: Playback? = null) : Opening
 
-    /** It can't be played, for the reason in [message]. */
-    class Failed(val message: String) : Opening
+    /** Keep the server's own response separate from the explanation shown by the player. */
+    sealed class Failed(val server: String) : Opening {
+        class Unreachable(server: String) : Failed(server)
+        class SignedOut(server: String) : Failed(server)
+        class Refused(server: String, val reason: String) : Failed(server)
+        class HttpError(server: String, val status: Int) : Failed(server)
+    }
 }
 
 /**
@@ -59,27 +64,27 @@ class ServerStream(
         val refused = refusal(url)
         if (refused != null) {
             proxy().unregister(url)
-            Opening.Failed(refused)
+            refused
         } else {
             startAt = from(item)
             opened = Opened(server, playback, url)
             Opening.Ready(url, playback)
         }
     } catch (e: ServerUnreachable) {
-        failed(e, "Mizune couldn't reach $name.")
+        failed(e, Opening.Failed.Unreachable(name))
     } catch (e: ServerSignedOut) {
-        failed(e, "$name needs you to sign in again.")
+        failed(e, Opening.Failed.SignedOut(name))
     } catch (e: Exception) {
-        failed(e, "$name wouldn't play this video: ${e.message}")
+        failed(e, Opening.Failed.Refused(name, e.message ?: e.toString()))
     }
 
-    private fun failed(error: Exception, message: String): Opening {
+    private fun failed(error: Exception, failure: Opening.Failed): Opening {
         logError("play from media server $key", error)
-        return Opening.Failed(message)
+        return failure
     }
 
     /** Asks for the stream's first byte, and says why if it isn't given. */
-    private fun refusal(url: String): String? {
+    private fun refusal(url: String): Opening.Failed? {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 5_000
         connection.readTimeout = 30_000
@@ -99,8 +104,8 @@ class ServerStream(
                 }
                 String(bytes, 0, length, Charsets.UTF_8)
             }.orEmpty().trim()
-            if (status == 502 && text.isEmpty()) return "Mizune couldn't reach $name."
-            return "$name wouldn't play this video: ${words(text) ?: "it answered HTTP $status"}"
+            if (status == 502 && text.isEmpty()) return Opening.Failed.Unreachable(name)
+            return words(text)?.let { Opening.Failed.Refused(name, it) } ?: Opening.Failed.HttpError(name, status)
         } finally {
             // a server that ignores the range would otherwise send the whole video
             connection.disconnect()

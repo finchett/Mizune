@@ -94,7 +94,7 @@ class DictionaryDatabase(connect: () -> Sql) {
         sql.execute("UPDATE dictionaries SET enabled = ? WHERE id = ?", if (enabled) 1 else 0, id)
     }
 
-    /** Moves a dictionary up (-1) or down (+1) in result order. */
+    /** Moves a dictionary up (negative) or down (positive) in result order. */
     fun move(id: Long, direction: Int) {
         val ordered = dictionaries().map { it.id }.toMutableList()
         val from = ordered.indexOf(id)

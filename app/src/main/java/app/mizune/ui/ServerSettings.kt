@@ -60,9 +60,9 @@ fun MediaServersSection(servers: MediaServers, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf<ServerAccount?>(null) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsSection("Media servers") {
+        SettingsSection(tr("Media servers")) {
             if (servers.accounts.isEmpty()) {
-                SettingRow("No media servers", "Jellyfin is added by its address, and Plex with your Plex account.")
+                SettingRow(tr("No media servers"), tr("Jellyfin is added by its address, and Plex with your Plex account."))
             }
             servers.accounts.forEachIndexed { i, account ->
                 if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -82,17 +82,17 @@ fun MediaServersSection(servers: MediaServers, modifier: Modifier = Modifier) {
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         if (status == ServerStatus.SignedOut) {
-                            OutlinedButton(onClick = { servers.openSignIn(account) }) { Text("Sign in…") }
+                            OutlinedButton(onClick = { servers.openSignIn(account) }) { Text(tr("Sign in…")) }
                         } else {
-                            OutlinedButton(onClick = { scope.launch(Dispatchers.IO) { servers.signOut(account) } }) { Text("Sign out") }
+                            OutlinedButton(onClick = { scope.launch(Dispatchers.IO) { servers.signOut(account) } }) { Text(tr("Sign out")) }
                         }
-                        OutlinedButton(onClick = { removing = account }) { Text("Remove…") }
+                        OutlinedButton(onClick = { removing = account }) { Text(tr("Remove…")) }
                     }
                 }
             }
             // the footer strip that adds one, as the dictionaries have
             Text(
-                "+ Add a server…",
+                tr("+ Add a server…"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxWidth()
@@ -103,7 +103,7 @@ fun MediaServersSection(servers: MediaServers, modifier: Modifier = Modifier) {
         }
         if (servers.accounts.isNotEmpty()) {
             Text(
-                "To list a server's shows among your own folders rather than in their own group, choose Mixed in from the server's icon at the top of the library.",
+                tr("To list a server's shows among your own folders rather than in their own group, choose Mixed in from the server's icon at the top of the library."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -122,17 +122,17 @@ fun MediaServersSection(servers: MediaServers, modifier: Modifier = Modifier) {
 @Composable
 private fun RemoveServerDialog(account: ServerAccount, detail: String, onDismiss: () -> Unit, onRemove: () -> Unit) {
     PhoneSignInViews.Dialog(
-        title = "Remove ${account.name}?",
+        title = tr("Remove {0}?", account.name),
         mark = account.kind,
         subtitle = detail,
         onDismiss = onDismiss,
         actions = {
             Spacer(Modifier.weight(1f))
-            PhoneSignInViews.SecondaryAction("Cancel", onDismiss)
-            PhoneSignInViews.MainAction("Remove", true, onRemove)
+            PhoneSignInViews.SecondaryAction(tr("Cancel"), onDismiss)
+            PhoneSignInViews.MainAction(tr("Remove"), true, onRemove)
         },
     ) {
-        DialogParagraph("Mizune signs out and forgets this server. Nothing is deleted from the server.")
+        DialogParagraph(tr("Mizune signs out and forgets this server. Nothing is deleted from the server."))
     }
 }
 
@@ -140,17 +140,16 @@ private fun RemoveServerDialog(account: ServerAccount, detail: String, onDismiss
 @Composable
 internal fun RemoveFolderDialog(onDismiss: () -> Unit, onRemove: () -> Unit) {
     PhoneSignInViews.Dialog(
-        title = "Remove your media folder?",
+        title = tr("Remove your media folder?"),
         onDismiss = onDismiss,
         actions = {
             Spacer(Modifier.weight(1f))
-            PhoneSignInViews.SecondaryAction("Cancel", onDismiss)
-            PhoneSignInViews.MainAction("Remove", true, onRemove)
+            PhoneSignInViews.SecondaryAction(tr("Cancel"), onDismiss)
+            PhoneSignInViews.MainAction(tr("Remove"), true, onRemove)
         },
     ) {
         DialogParagraph(
-            "Mizune stops listing the videos in this folder. Nothing is deleted from your phone, " +
-                "and if you choose the folder again, your progress is still there.",
+            tr("Mizune stops listing the videos in this folder. Nothing is deleted from your phone, and if you choose the folder again, your progress is still there."),
         )
     }
 }
@@ -183,9 +182,9 @@ private val KindRadius = 8.dp
 private val KindGap = 3.dp
 
 internal object PhoneSignInViews : SignInViews {
-    override val saveProblem = "Mizune couldn't save the sign-in on this phone."
+    override val saveProblem = tr("Mizune couldn't save the sign-in on this phone.")
     override val continueInBrowser =
-        "Sign in on the Plex page that opened in your browser, then come back to Mizune."
+        tr("Sign in on the Plex page that opened in your browser, then come back to Mizune.")
     override val warning: Color
         @Composable get() = MaterialTheme.colorScheme.warningInk
 

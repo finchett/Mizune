@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,16 +54,16 @@ fun AboutPane(app: DesktopApp, onRestartToUpdate: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Mizune", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Text(
-                "Version $APP_VERSION" + when (val state = update) {
-                    UpdateState.UpToDate -> " · the latest"
-                    is UpdateState.Waiting -> " · ${state.version} waits for an unmetered connection"
+                tr("Version {0}", APP_VERSION) + when (val state = update) {
+                    UpdateState.UpToDate -> tr(" · the latest")
+                    is UpdateState.Waiting -> tr(" · {0} waits for an unmetered connection", state.version)
                     else -> ""
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
             )
             Text(
-                "A Japanese video player with a dictionary built into the subtitles.",
+                tr("A Japanese video player with a dictionary built into the subtitles."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
             )
@@ -74,26 +75,26 @@ fun AboutPane(app: DesktopApp, onRestartToUpdate: () -> Unit) {
 
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         LinkButton("GitHub", Updates.REPO_PAGE)
-        LinkButton("Report an issue", Updates.ISSUES_PAGE)
-        LinkButton("All releases", "${Updates.REPO_PAGE}/releases")
+        LinkButton(tr("Report an issue"), Updates.ISSUES_PAGE)
+        LinkButton(tr("All releases"), "${Updates.REPO_PAGE}/releases")
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionLabel("What's new in $APP_VERSION")
+        SectionLabel(tr("What's new in {0}", APP_VERSION))
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
             when (val shown = notes) {
-                null -> Text("Fetching the notes…", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                null -> Text(tr("Fetching the notes…"), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 "" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "The notes couldn't be fetched just now.",
+                        tr("The notes couldn't be fetched just now."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
                     )
                     TextAction(
-                        "Read them on GitHub ↗",
+                        tr("Read them on GitHub ↗"),
                         onClick = { openInBrowser(Updates.releasePage(APP_VERSION)) },
                         color = scheme.primary,
                         style = MaterialTheme.typography.bodyMedium,
@@ -105,9 +106,7 @@ fun AboutPane(app: DesktopApp, onRestartToUpdate: () -> Unit) {
     }
 
     Text(
-        "Free and open source under the Mozilla Public License 2.0. Video by mpv and FFmpeg; " +
-            "dictionary data from JMdict, by the Electronic Dictionary Research and Development Group, " +
-            "and the dictionaries you add. Thank you for using it.",
+        tr("Free and open source under the Mozilla Public License 2.0. Video by mpv and FFmpeg; dictionary data from JMdict, by the Electronic Dictionary Research and Development Group, and the dictionaries you add. Thank you for using it."),
         style = MaterialTheme.typography.bodySmall,
         color = scheme.onSurfaceVariant,
     )

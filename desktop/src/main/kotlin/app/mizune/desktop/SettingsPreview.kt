@@ -1,5 +1,7 @@
 package app.mizune.desktop
 
+import app.mizune.ui.languageLabel
+import app.mizune.ui.tr
 import app.mizune.ui.Scrollbar
 import app.mizune.ui.spans
 import androidx.compose.ui.graphics.graphicsLayer
@@ -86,6 +88,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import app.mizune.dictionary.GlossaryHtml
+import app.mizune.ui.InterfaceLanguage
 import app.mizune.dictionary.LineWords
 import app.mizune.ui.TappableText
 import androidx.compose.ui.graphics.Path
@@ -132,7 +139,7 @@ fun SettingsPreview(app: DesktopApp, pane: SettingsPane, facts: PaneFacts, modif
                 Modifier.fillMaxWidth().height(HeaderHeight).movesWindow().padding(start = 24.dp, end = 12.dp + HeaderEnd),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                Text("Preview", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
+                Text(tr("Preview"), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = scheme.onSurfaceVariant)
             }
             HorizontalDivider(color = scheme.outlineVariant)
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -156,8 +163,8 @@ fun SettingsPreview(app: DesktopApp, pane: SettingsPane, facts: PaneFacts, modif
                             ) {
                                 when (shown) {
                                     SettingsPane.General -> PeekingPreview(app.settings)
-                                    SettingsPane.Dictionaries -> DictionariesPreview(facts)
-                                    SettingsPane.Playback -> PlaybackPreview(app.settings)
+                                    SettingsPane.Dictionaries -> DictionariesPreview(app, facts)
+                                    SettingsPane.Playback -> PlaybackPreview(app)
                                     // the library while the pointer's been on the library's settings, else the player
                                     SettingsPane.Appearance -> Crossfade(facts.pointedSection == "Library", animationSpec = tween(250), label = "appearance") { library ->
                                         if (library) LibraryPreview(app.settings) else AppearancePreview(app.settings)
@@ -267,16 +274,16 @@ private fun PeekingPreview(settings: Settings) {
     val studying = settings.targetLanguage
     val line = PEEKS[studying] ?: SAMPLE_LINE
     val peek = settings.peekLanguage
-    val name = peek?.let { SubtitleFiles.language(it)?.name ?: it }
+    val name = peek?.let { languageLabel(it) }
     val key = settings.keyMap.label(PlayerAction.Peek)
     // held, then let go, then held again
     val t by rememberInfiniteTransition(label = "peek").animateFloat(0f, 1f, infiniteRepeatable(tween(5000, easing = LinearEasing)), label = "t")
     val caption = when {
-        peek == null -> "Peeking's off: the line stays in ${SubtitleFiles.language(studying)?.name ?: studying}."
-        key != null -> "Hold $key, or hold the line, and it shows in $name."
-        else -> "Hold the line, and it shows in $name."
+        peek == null -> tr("Peeking's off: the line stays in {0}.", languageLabel(studying))
+        key != null -> tr("Hold {0}, or hold the line, and it shows in {1}.", key, name)
+        else -> tr("Hold the line, and it shows in {0}.", name)
     }
-    PreviewBlock("Peeking", caption) {
+    PreviewBlock(tr("Peeking"), caption) {
         SceneBox(Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(10.dp))) {
             BoxWithConstraints(Modifier.matchParentSize()) {
                 val other = if (peek == null) 0f else peekShown(t)
@@ -303,28 +310,38 @@ private fun peekShown(t: Float): Float {
 
 // ---- Dictionaries: a lookup through them, in their order ----------------------------------
 
-private val GLOSSES = listOf(
-    listOf("weather", "the elements"),
-    listOf("fair weather", "fine weather", "sunshine"),
-    listOf("the weather, as something to talk about"),
-    listOf("mood", "temper"),
-)
+/** Both previews use the same entry as the Anki card, including dictionary order. */
+@Composable
+private fun sampleMeanings(app: DesktopApp): Map<String, List<String>> {
+    val meanings by produceState<Map<String, List<String>>>(emptyMap(), app.dictionaryChanges, InterfaceLanguage.current) {
+        value = withContext(Dispatchers.IO) {
+            sampleWord(app, null).entry.definitions
+                .filterNot { "forms" in it.definitionTags.split(' ') }
+                .groupBy { it.dictionaryTitle }
+                .mapValues { (_, definitions) ->
+                    definitions.flatMap { GlossaryHtml.glosses(it.glossaryJson) }.distinct().take(3)
+                }
+        }
+    }
+    return meanings
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DictionariesPreview(facts: PaneFacts) {
+private fun DictionariesPreview(app: DesktopApp, facts: PaneFacts) {
     val scheme = MaterialTheme.colorScheme
     val all = facts.dictionaries
     val on = all.orEmpty().filter { it.enabled }
     val terms = on.filter { it.termCount > 0 }
     val counts = on.filter { it.termCount == 0 && it.metaCount > 0 }
+    val meanings = sampleMeanings(app)
     val caption = when {
         all == null -> null
-        terms.isNotEmpty() -> "A word's meanings come from each dictionary in turn, top first. Ones turned off are left out."
-        all.any { it.termCount > 0 } -> "With every dictionary turned off, words aren't looked up. Turn one on to have them back."
-        else -> "Words are looked up once there's a dictionary. Import a Yomitan dictionary to add one."
+        terms.isNotEmpty() -> tr("A word's meanings come from each dictionary in turn, top first. Ones turned off are left out.")
+        all.any { it.termCount > 0 } -> tr("With every dictionary turned off, words aren't looked up. Turn one on to have them back.")
+        else -> tr("Words are looked up once there's a dictionary. Import a Yomitan dictionary to add one.")
     }
-    PreviewBlock("A lookup", caption) {
+    PreviewBlock(tr("A lookup"), caption) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.background)
                 .border(1.dp, scheme.hairline, RoundedCornerShape(14.dp)).animateContentSize(),
@@ -339,7 +356,7 @@ private fun DictionariesPreview(facts: PaneFacts) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 if (all != null && terms.isEmpty()) {
                     Text(
-                        if (all.any { it.termCount > 0 }) "Every dictionary is turned off" else "No dictionaries yet",
+                        if (all.any { it.termCount > 0 }) tr("Every dictionary is turned off") else tr("No dictionaries yet"),
                         style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     )
@@ -358,7 +375,7 @@ private fun DictionariesPreview(facts: PaneFacts) {
                     if (i > 0) HorizontalDivider(Modifier.padding(top = 12.dp), color = scheme.rowLine)
                     Column(Modifier.padding(top = if (i == 0) 8.dp else 12.dp)) {
                         Chip(dictionary.title)
-                        GLOSSES[i % GLOSSES.size].forEachIndexed { n, gloss ->
+                        meanings[dictionary.title].orEmpty().forEachIndexed { n, gloss ->
                             Row(Modifier.padding(top = if (n == 0) 8.dp else 0.dp)) {
                                 Text("${n + 1}.", fontSize = 11.sp, lineHeight = 20.sp, color = scheme.onSurfaceVariant, modifier = Modifier.width(20.dp))
                                 Text(gloss, fontSize = 13.sp, lineHeight = 20.sp)
@@ -402,7 +419,9 @@ private const val PAUSE_MS = 1100f
  * out of the card, or shrinks back into it, as in the player.
  */
 @Composable
-private fun PlaybackPreview(settings: Settings) {
+private fun PlaybackPreview(app: DesktopApp) {
+    val settings = app.settings
+    val glosses = sampleMeanings(app).values
     val scheme = MaterialTheme.colorScheme
     val autoPause = settings.autoPause
     val pauseOnLookup = settings.pauseOnLookup
@@ -477,16 +496,16 @@ private fun PlaybackPreview(settings: Settings) {
     val time by rememberSceneTime(stopped)
 
     val said = listOf(
-        if (autoPause) "It stops at the end of each line" else "It plays straight on from line to line",
-        if (pauseOnLookup) "pauses while a word's looked up" else "keeps playing while a word's looked up",
-        if (copyLines) "and copies each line as it comes." else "and leaves the clipboard alone.",
+        if (autoPause) tr("It stops at the end of each line") else tr("It plays straight on from line to line"),
+        if (pauseOnLookup) tr("pauses while a word's looked up") else tr("keeps playing while a word's looked up"),
+        if (copyLines) tr("and copies each line as it comes.") else tr("and leaves the clipboard alone."),
     ).joinToString(", ")
-    val lookup = if (settings.simpleLookup) "A word opens on a card among the lines around it."
-    else "A word opens in full, from every dictionary."
+    val lookup = if (settings.simpleLookup) tr("A word opens on a card among the lines around it.")
+    else tr("A word opens in full, from every dictionary.")
     @Composable
     fun lineOf(k: Int, lit: Boolean) =
         if (lit && TRANSCRIPT[k] == SAMPLE_LINE) lookedUpLine(scheme.primary) else buildAnnotatedString { append(TRANSCRIPT[k]) }
-    PreviewBlock("Playing", "$said $lookup") {
+    PreviewBlock(tr("Playing"), "$said $lookup") {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 Modifier.fillMaxWidth().aspectRatio(1.8f).clip(RoundedCornerShape(12.dp)).background(Color.Black).padding(5.dp),
@@ -502,7 +521,7 @@ private fun PlaybackPreview(settings: Settings) {
                     )
                     PauseBadge(Modifier.align(Alignment.Center).scale(0.6f + 0.15f * badge).alpha(badge))
                     Text(
-                        "Copied",
+                        tr("Copied"),
                         fontSize = 7.sp, lineHeight = 9.sp, fontWeight = FontWeight.SemiBold, color = scheme.background,
                         modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).offset(y = (-3 * (1 - toast.value)).dp)
                             .alpha(toast.value).clip(RoundedCornerShape(6.dp)).background(scheme.primary)
@@ -561,10 +580,10 @@ private fun PlaybackPreview(settings: Settings) {
                                 HorizontalDivider(Modifier.padding(vertical = 2.dp), color = scheme.hairline)
                                 Text("てんき", fontSize = 5.sp, lineHeight = 6.sp, color = scheme.onSurfaceVariant, style = TextStyle(localeList = Japanese))
                                 Text("天気", fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(localeList = Japanese))
-                                Text("weather", fontSize = 7.sp, lineHeight = 9.sp)
+                                Text(glosses.firstOrNull()?.firstOrNull().orEmpty(), fontSize = 7.sp, lineHeight = 9.sp)
                                 Spacer(Modifier.weight(1f).heightIn(min = 3.dp))
                                 Text(
-                                    "+  Save word", fontSize = 5.5.sp, lineHeight = 7.sp, fontWeight = FontWeight.Medium,
+                                    tr("+  Save word"), fontSize = 5.5.sp, lineHeight = 7.sp, fontWeight = FontWeight.Medium,
                                     modifier = Modifier.clip(RoundedCornerShape(50)).border(0.5.dp, scheme.outlineVariant, RoundedCornerShape(50))
                                         .padding(horizontal = 5.dp, vertical = 2.dp),
                                 )
@@ -593,7 +612,7 @@ private fun PlaybackPreview(settings: Settings) {
                                         Text("天気", fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(localeList = Japanese))
                                         Text("てんき", fontSize = 6.sp, lineHeight = 9.sp, color = scheme.onSurfaceVariant, style = TextStyle(localeList = Japanese))
                                     }
-                                    GLOSSES.take(3).forEachIndexed { k, meanings ->
+                                    glosses.take(3).forEachIndexed { k, meanings ->
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text("${k + 1}", fontSize = 5.5.sp, lineHeight = 7.sp, color = scheme.primary)
                                             Text(meanings.joinToString("; "), fontSize = 5.5.sp, lineHeight = 7.sp, color = scheme.onSurface.copy(alpha = 0.85f))
@@ -678,10 +697,10 @@ private fun AppearancePreview(settings: Settings) {
     val corner by animateDpAsState(if (rounded) 8.dp else 0.dp, tween(350), label = "corner")
     val time by rememberSceneTime(false)
     val caption = listOf(
-        if (settings.videoFill) "The picture fills its area, its edges cropped" else "The whole picture shows, with bars where it's wider",
-        if (rounded) "framed with rounded corners." else "edge to edge.",
+        if (settings.videoFill) tr("The picture fills its area, its edges cropped") else tr("The whole picture shows, with bars where it's wider"),
+        if (rounded) tr("framed with rounded corners.") else tr("edge to edge."),
     ).joinToString(", ")
-    PreviewBlock("The player", caption) {
+    PreviewBlock(tr("The player"), caption) {
         Column(
             Modifier.fillMaxWidth().aspectRatio(16 / 10f).clip(RoundedCornerShape(12.dp)).background(Color.Black).padding(frame),
             verticalArrangement = Arrangement.spacedBy(frame),
@@ -773,11 +792,11 @@ private fun LibraryPreview(settings: Settings) {
     val tidy = settings.tidyNames
     val progress = settings.showProgress
     val caption = when {
-        large -> "What you were watching shows big across the top, ready to resume."
-        resuming -> "What you were watching is in a row at the top, under the library's title."
-        else -> "The library starts with your shows."
+        large -> tr("What you were watching shows big across the top, ready to resume.")
+        resuming -> tr("What you were watching is in a row at the top, under the library's title.")
+        else -> tr("The library starts with your shows.")
     }
-    PreviewBlock("Library", caption) {
+    PreviewBlock(tr("Library"), caption) {
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16 / 10f).clip(RoundedCornerShape(12.dp)).background(scheme.background)) {
             val header = 16.dp
             val pictureHeight = maxHeight * 0.5f
@@ -794,14 +813,14 @@ private fun LibraryPreview(settings: Settings) {
                                     fontSize = if (tidy) 13.sp else 9.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, color = Color.White,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
-                                if (tidy) Text("Episode 4", fontSize = 6.5.sp, lineHeight = 8.sp, color = Color.White.copy(alpha = 0.88f))
+                                if (tidy) Text(tr("Episode 4"), fontSize = 6.5.sp, lineHeight = 8.sp, color = Color.White.copy(alpha = 0.88f))
                                 Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     if (progress && settings.videoProgress) {
                                         Box(Modifier.width(40.dp).height(1.5.dp).clip(RoundedCornerShape(1.dp)).background(Color.White.copy(alpha = 0.3f))) {
                                             Box(Modifier.fillMaxHeight().fillMaxWidth(0.62f).background(Color.White))
                                         }
                                     }
-                                    Text("12 min left", fontSize = 5.5.sp, lineHeight = 7.sp, color = Color.White.copy(alpha = 0.88f))
+                                    Text(tr("12 min left"), fontSize = 5.5.sp, lineHeight = 7.sp, color = Color.White.copy(alpha = 0.88f))
                                 }
                             }
                             Row(
@@ -812,7 +831,7 @@ private fun LibraryPreview(settings: Settings) {
                                 Canvas(Modifier.size(4.dp)) {
                                     drawPath(Path().apply { moveTo(0f, 0f); lineTo(size.width, size.height / 2); lineTo(0f, size.height); close() }, Color(0xFF1B1A18))
                                 }
-                                Text("Resume", fontSize = 6.sp, lineHeight = 8.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1B1A18))
+                                Text(tr("Resume"), fontSize = 6.sp, lineHeight = 8.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1B1A18))
                             }
                         }
                     }
@@ -820,21 +839,21 @@ private fun LibraryPreview(settings: Settings) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     // the page's title, folding away as the picture comes
                     Box(Modifier.fillMaxWidth().height(20.dp * (1f - open)).clipToBounds(), contentAlignment = Alignment.BottomStart) {
-                        Text("Your library", fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.alpha(1f - open))
+                        Text(tr("Your library"), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.alpha(1f - open))
                     }
                     // without the picture, what's partway is a row of its own
                     if (resuming && !large) {
-                        PreviewLabel("Continue watching")
+                        PreviewLabel(tr("Continue watching"))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(Triple(0, 4, 0.62f), Triple(2, 7, 0.3f), Triple(4, 2, 0.8f), Triple(7, 9, 0.45f)).forEach { (k, episode, at) ->
                                 ShowCard(
-                                    k, time, if (tidy) "Episode $episode" else "${SHOWS[k].name} - 0$episode.mkv",
+                                    k, time, if (tidy) tr("Episode {0}", episode) else "${SHOWS[k].name} - 0$episode.mkv",
                                     line = at.takeIf { progress && settings.videoProgress }, check = false, Modifier.weight(1f),
                                 )
                             }
                         }
                     }
-                    PreviewLabel("Shows")
+                    PreviewLabel(tr("Shows"))
                     SHOWS.chunked(4).forEachIndexed { row, shows ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             shows.forEachIndexed { i, show ->
@@ -1042,22 +1061,22 @@ private fun KeyboardPreview(settings: Settings, facts: PaneFacts) {
         else -> emptySet()
     }
     val caption = when {
-        pointedKey != null -> does[pointedKey]?.joinToString(" · ") { "${it.cap}: ${it.title}" } ?: "${capLabel(pointedKey!!)} isn't used"
+        pointedKey != null -> does[pointedKey]?.joinToString(" · ") { "${it.cap}: ${it.title}" } ?: tr("{0} isn't used", capLabel(pointedKey!!))
         pointedRow != null -> {
             val caps = does.values.flatten().filter { it.title == pointedRow }.map { it.cap }
             val fixed = FIXED_KEYS.firstOrNull { it.action == pointedRow }
             when {
-                caps.isNotEmpty() -> "${caps.joinToString(" or ")}: $pointedRow"
+                caps.isNotEmpty() -> "${caps.joinToString(tr(" or "))}: $pointedRow"
                 fixed != null && fixed.caps.isNotEmpty() -> "${fixed.caps.joinToString(if (isMac) "" else "+")}: $pointedRow"
                 fixed != null -> listOfNotNull(pointedRow, fixed.note).joinToString(": ")
-                else -> "$pointedRow: no key yet"
+                else -> tr("{0}: no key yet", pointedRow)
             }
         }
-        else -> "Keys lit do something in the player. Point at one, or at a row, to see which."
+        else -> tr("Keys lit do something in the player. Point at one, or at a row, to see which.")
     }
 
     Column {
-        SectionLabel("The keys", Modifier.padding(start = 2.dp, bottom = 10.dp))
+        SectionLabel(tr("The keys"), Modifier.padding(start = 2.dp, bottom = 10.dp))
         BoxWithConstraints(
             Modifier.fillMaxWidth().heightIn(min = 240.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.card)
                 .padding(horizontal = 14.dp, vertical = 32.dp),

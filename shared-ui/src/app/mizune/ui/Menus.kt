@@ -168,7 +168,7 @@ fun MenuChoice(
 
 /**
  * A row that does something rather than choose: its [title] in the accent, and a muted [action] at
- * its end ("Remove") when the row is about a thing the click acts on, with a [detail] under it.
+ * its end (tr("Remove")) when the row is about a thing the click acts on, with a [detail] under it.
  */
 @Composable
 fun MenuAction(title: String, action: String? = null, detail: String? = null, detailColor: Color? = null, onClick: () -> Unit) {
@@ -214,7 +214,7 @@ fun MenuSection(
     val progress = animateFloatAsState(if (expanded) 1f else 0f, tween(200))
     val visible by remember(progress) { derivedStateOf { progress.value > 0f } }
     MenuRow(selected = false, onClick = onToggle, modifier = Modifier.semantics {
-        stateDescription = if (expanded) "Expanded" else "Collapsed"
+        stateDescription = if (expanded) tr("Expanded") else tr("Collapsed")
     }) {
         Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         value?.let {
@@ -289,7 +289,7 @@ internal fun TimingActionRow(
                     .clickable(enabled = actionEnabled, role = Role.Button, onClick = onUndo),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("Undo", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(tr("Undo"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
         }
         val slot = Modifier.width(if (action == TimingRow.Action.SyncToStudy) 108.dp else 82.dp).height(rowHeight)
@@ -379,7 +379,7 @@ fun MenuToggles(toggles: List<MenuToggle>, modifier: Modifier = Modifier.padding
 fun MenuFold(title: String, count: Int, open: Boolean, detail: String? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val turn by animateFloatAsState(if (open) 90f else 0f, tween(150, easing = FastOutSlowInEasing))
-    MenuRow(selected = false, onClick = onClick, modifier = Modifier.semantics { stateDescription = if (open) "Expanded" else "Collapsed" }) {
+    MenuRow(selected = false, onClick = onClick, modifier = Modifier.semantics { stateDescription = if (open) tr("Expanded") else tr("Collapsed") }) {
         Text(
             title,
             style = MaterialTheme.typography.bodyMedium,
@@ -460,7 +460,7 @@ fun MenuSegments(
                     .hoverable(interaction)
                     .clickable(interaction, indication = null) { onSelect(i) }
                     .semantics {
-                        if (done != null) stateDescription = if (done) "Track added" else "Track needed"
+                        if (done != null) stateDescription = if (done) tr("Track added") else tr("Track needed")
                     }
                     .pointerHoverIcon(PointerIcon.Hand),
                 contentAlignment = Alignment.Center,

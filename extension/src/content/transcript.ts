@@ -5,6 +5,7 @@
 // card's content changes. A click on another line plays from it, with the word clicked on looked
 // up; words in the card are looked up there. The wheel scrolls the lines and the card together, to
 // read back or ahead; near the card, or when a line is clicked, they glide back.
+import { tr } from '../language';
 import { paintWords } from './vocabulary';
 import { Entry, LookupResult } from '../shared';
 import { h } from '../dom';
@@ -190,15 +191,15 @@ class CardContent {
     if (result === 'noDictionaries' || result === 'noLocalDictionaries') {
       this.entry = null;
       this.entryBox.replaceChildren(h('div', 't-divider'), h('div', 't-note', result === 'noLocalDictionaries'
-        ? 'No dictionaries yet. Add one in the extension’s options.'
-        : 'No dictionaries yet. Import a Yomitan dictionary in Mizune, under Settings › Dictionaries.'));
+        ? tr('No dictionaries yet. Add one in the extension’s options.')
+        : tr('No dictionaries yet. Import a Yomitan dictionary in Mizune, under Settings › Dictionaries.')));
       return;
     }
     const found = result && plainOf(result);
     if (!found) {
       if (!lookup.open) return;
       this.entry = null;
-      this.entryBox.replaceChildren(h('div', 't-divider'), h('div', 't-note', 'Nothing to look up here.'));
+      this.entryBox.replaceChildren(h('div', 't-divider'), h('div', 't-note', tr('Nothing to look up here.')));
       return;
     }
     this.entry = found.entry;
@@ -278,7 +279,7 @@ export class Transcript {
   constructor(private events: TranscriptEvents) {
     this.frame.append(this.layers, this.buttons);
     this.card.append(this.frame);
-    this.back.append(h('span', 't-arrow'), 'Current line');
+    this.back.append(h('span', 't-arrow'), tr('Current line'));
     this.element.append(this.linesBox, this.card, this.status, this.back);
     this.back.hidden = true;
     this.element.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });

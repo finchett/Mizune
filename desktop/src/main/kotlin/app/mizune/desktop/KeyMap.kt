@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import androidx.compose.ui.input.key.Key
 import org.json.JSONArray
 import org.json.JSONObject
@@ -8,7 +9,7 @@ import org.json.JSONObject
  * What a key can do in the player. [defaults] are the keys it had before keys could be changed;
  * Settings › Keyboard changes them. Esc and ⌘/Ctrl + 0–6 (Anime4K) aren't here: they stay fixed.
  */
-enum class PlayerAction(val label: String, val defaults: List<String>, val note: String? = null) {
+enum class PlayerAction(private val title: String, val defaults: List<String>, private val hint: String? = null) {
     PlayPause("Play / pause", listOf("Space")),
     PreviousLineAsSet("Previous line", listOf("Up"), "stops at its end while stopping at every line is on"),
     NextLineAsSet("Next line", listOf("Down"), "while paused, carries on playing first"),
@@ -29,7 +30,10 @@ enum class PlayerAction(val label: String, val defaults: List<String>, val note:
     FullScreen("Full screen", listOf("F", "F11"), "or double-click"),
     FillFit("Fill the area, or fit the whole picture", listOf("Z"), "or ⌘ + scroll"),
     AddCard("Add the looked-up word to Anki", listOf("A"), "when Anki cards are on"),
-    PlayNext("Play the next video", listOf("Enter"), "at the end of one"),
+    PlayNext("Play the next video", listOf("Enter"), "at the end of one");
+
+    val label: String get() = tr(title)
+    val note: String? get() = hint?.let { tr(it) }
 }
 
 /** A key, with the modifiers held for it. */
@@ -67,7 +71,7 @@ data class KeyBinding(
     /** Why this can't be bound, if it can't: the keys that stay fixed. */
     val fixed: String?
         get() = when {
-            key == Key.Escape -> "Esc is kept for closing things and going back"
+            key == Key.Escape -> tr("Esc is kept for closing things and going back")
             (ctrl || meta) && key in ANIME4K_DIGITS -> "${if (isMac) "⌘" else "Ctrl"} + 0–6 are kept for Anime4K's modes"
             else -> null
         }
@@ -155,8 +159,8 @@ class KeyMap private constructor(private val keys: Map<PlayerAction, List<KeyBin
          */
         fun fromJson(text: String): Read {
             val json = runCatching { JSONObject(text) }.getOrNull()
-                ?: return Read(DEFAULT, listOf("This isn't a Mizune key map file"))
-            val keys = json.optJSONObject("keys") ?: return Read(DEFAULT, listOf("This isn't a Mizune key map file"))
+                ?: return Read(DEFAULT, listOf(tr("This isn't a Mizune key map file")))
+            val keys = json.optJSONObject("keys") ?: return Read(DEFAULT, listOf(tr("This isn't a Mizune key map file")))
             // keys still as an older version's defaults had them move to the new ones, a group at a time
             for (group in DEFAULTS_BEFORE) {
                 val unchanged = group.all { (action, before) ->
