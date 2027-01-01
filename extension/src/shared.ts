@@ -15,7 +15,13 @@ export const LANGUAGES: [string, string][] = [
   ['vi', 'Vietnamese'],
 ];
 
-export const browserLanguage = api?.i18n?.getUILanguage?.().split('-')[0].toLowerCase() ?? 'en';
+// Follow the same preferences as the website. Firefox's own menus can be in another
+// language. A subtitle language can be supported even if the interface has no translation.
+const preferred = [...(navigator.languages ?? []), navigator.language, api?.i18n?.getUILanguage?.()]
+  .filter((tag): tag is string => !!tag)
+  .map(tag => tag.toLowerCase().split('-')[0]);
+export const browserLanguage = preferred.find(code => code === 'es' || code === 'en') ?? 'en';
+const suggestedPeek = preferred.find(code => code !== 'ja' && LANGUAGES.some(([id]) => id === code));
 
 export const isGecko = navigator.userAgent.includes('Firefox');
 
@@ -222,7 +228,7 @@ export const DEFAULT_SETTINGS: Settings = {
   warnDuplicates: true,
   targetLanguage: 'ja',
   lineSize: 30,
-  peekLanguage: LANGUAGES.some(([code]) => code === browserLanguage && code !== 'ja') ? browserLanguage : 'en',
+  peekLanguage: suggestedPeek ?? 'en',
   pauseOnLookup: true,
   simpleLookup: false,
   copyLines: false,

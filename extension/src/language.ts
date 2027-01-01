@@ -31,7 +31,7 @@ export async function saveLanguage(value: Choice, keepPeek?: string) {
 }
 
 export const interfaceLanguage = () => choice;
-export const language = () => choice === 'auto' ? (browserLanguage === 'es' ? 'es' : 'en') : choice;
+export const language = () => choice === 'auto' ? browserLanguage : choice;
 export const languageNames = () => [tr('Browser language'), 'English', 'Español'];
 
 // The English copy is the key. Substitute after lookup so values such as filenames, dictionary
