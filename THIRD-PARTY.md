@@ -4,9 +4,11 @@ Mizune's own code is under the [Mozilla Public License 2.0](LICENSE). The mpv an
 bundles are LGPL builds on every platform (Windows, macOS, Linux and Android), built without
 their GPL parts. Everything else it bundles or downloads is listed here.
 
-- **JMdict** (bundled): © Electronic Dictionary Research and Development Group, under
-  [CC BY-SA 4.0](https://www.edrdg.org/edrdg/licence.html). Yomitan conversion by
-  [rikaitan-import](https://github.com/Ajatt-Tools/rikaitan-import).
+- **JMdict and JMnedict** (optional downloads) are © Electronic Dictionary Research and
+  Development Group, under [CC BY-SA 4.0](https://www.edrdg.org/edrdg/licence.html).
+  Mizune downloads the [Yomitan editions](https://github.com/yomidevs/jmdict-yomitan).
+  Earlier versions included [rikaitan-import](https://github.com/Ajatt-Tools/rikaitan-import)'s
+  conversion of the English edition.
 - **mpv-android** (`MPVLib.kt`, JNI glue): MIT, © Ilya Zhuravlev and sfan5; see
   `app/src/main/java/is/xyz/mpv/LICENSE`.
 - **libmpv and FFmpeg** (Android, fetched by `scripts/fetch-libmpv.sh`): LGPL-2.1+, mpv-android's
@@ -37,9 +39,9 @@ their GPL parts. Everything else it bundles or downloads is listed here.
   [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2)): BSD-3-Clause,
   © Microsoft Corporation, with its licence beside it. It draws the Anki pane's card with the
   Edge WebView2 runtime that Windows has; on Linux, the system's WebKitGTK draws it, if it has one.
-- **Tesseract** and its `eng`/`jpn` models from
-  [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) (bundled in the desktop app,
-  for picture subtitles): Apache-2.0.
+- **Tesseract** and the picture subtitle models from
+  [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) use the Apache-2.0 licence.
+  The desktop app downloads models on request. The tests include the Japanese and English models.
 - **ML Kit text recognition** (Android, for picture subtitles), with its Japanese model bundled:
   Google's closed-source SDK, under the
   [ML Kit terms](https://developers.google.com/ml-kit/terms).

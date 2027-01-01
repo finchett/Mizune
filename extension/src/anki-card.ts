@@ -5,6 +5,7 @@
 // text, furigana, kana, kanji, hint and type filters.
 
 import { sceneImage } from './scene';
+import { tr } from './language';
 
 export interface CardLook {
   /** The note type's cards, in Anki's order. */
@@ -211,7 +212,7 @@ export function sideFrame(side: Side): HTMLElement {
   box.className = 'pv-card-side';
   const frame = document.createElement('iframe');
   frame.className = 'pv-card-page';
-  frame.title = `The card's ${side.name.toLowerCase()}`;
+  frame.title = tr(side.name === 'Front' ? 'Card front' : 'Card back');
   box.append(frame);
 
   let height = heights.get(side.html) ?? 120;

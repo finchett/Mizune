@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.InterfaceLanguage
 import app.mizune.ui.FrequencyPalette
 import app.mizune.ui.comprehensionTargets
 import androidx.compose.runtime.getValue
@@ -13,7 +14,6 @@ import app.mizune.anki.CardFormats
 import app.mizune.anki.CardSource
 import app.mizune.anki.CardTarget
 import app.mizune.anki.MizuneNoteType
-import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.library.RecentVideos
 import app.mizune.library.Titles
 import app.mizune.library.isVideoName
@@ -185,6 +185,19 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     /** Video and panel as separate rounded cards with a gap between them; on by default on macOS. */
     var roundedCorners by mutableStateOf(prefs.getBoolean("rounded_corners", isMac))
         private set
+    /** An absent preference follows the device. It never overwrites explicit subtitle choices. */
+    var uiLanguage by mutableStateOf(prefs.get("ui_language", null)?.takeIf { it in InterfaceLanguage.options })
+        private set
+    val displayLanguage: String get() = InterfaceLanguage.resolve(uiLanguage, DesktopLocales.tags)
+    val deviceLanguage: String get() = InterfaceLanguage.resolve(null, DesktopLocales.tags)
+
+    fun updateUiLanguage(code: String?) {
+        require(code == null || code in InterfaceLanguage.options)
+        if (code == null) prefs.remove("ui_language") else prefs.put("ui_language", code)
+        uiLanguage = code
+        InterfaceLanguage.current = displayLanguage
+    }
+
     /** Language being studied: its subtitles are the line. */
     var targetLanguage by mutableStateOf(prefs.get("target_language", "ja"))
         private set
@@ -491,23 +504,6 @@ class Settings(node: String = System.getProperty("mizune.prefs") ?: "app/mizune"
     /** Where the window was last left (WindowPlace); none before it's first opened. */
     fun windowPlace(): WindowPlace? = prefs.get("window_place", null)?.let(WindowPlace::decode)
     fun saveWindowPlace(place: WindowPlace) = prefs.put("window_place", place.encode())
-
-    fun isBundledInstalled(name: String) = prefs.getBoolean("bundled:$name", false)
-    fun setBundledInstalled(name: String) = prefs.putBoolean("bundled:$name", true)
-
-    /**
-     * The default dictionaries ([DictionaryCatalog.DEFAULTS]) come by themselves on a new install:
-     * each wanted from the first launch until it's in, and after that left alone, so one removed
-     * stays removed. Never wanted on an install from before it was a default, which has no value
-     * for it here. (The frequency list keeps the key it had when it was the only one.)
-     */
-    fun defaultWanted(entry: DictionaryCatalog.Entry) = prefs.get(defaultKey(entry), null) == "wanted"
-    fun wantDefault(entry: DictionaryCatalog.Entry) {
-        if (prefs.get(defaultKey(entry), null) == null) prefs.put(defaultKey(entry), "wanted")
-    }
-    fun defaultLanded(entry: DictionaryCatalog.Entry) = prefs.put(defaultKey(entry), "done")
-    private fun defaultKey(entry: DictionaryCatalog.Entry) =
-        if (entry == DictionaryCatalog.JPDB) "frequency_list" else "default_dictionary:${entry.id}"
 
     // per video, keyed by a hash of the path (Preferences keys are limited to 80 characters)
 

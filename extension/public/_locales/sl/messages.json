@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Poiščite besede v japonskih podnapisih na Netflixu, YouTubeu in drugje ter jih dodajte v Anki. S programom Mizune ali brez njega."
+  },
+  "title": {
+    "message": "Mizune: kliknite za vklop v tem zavihku"
+  },
+  "toggle": {
+    "message": "Vklopi ali izklopi Mizune v tem zavihku"
+  }
+}

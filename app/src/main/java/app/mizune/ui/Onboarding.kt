@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -137,10 +140,17 @@ fun Onboarding(app: App, onFinish: () -> Unit) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             when (shown) {
-                                OnboardingStep.Welcome -> WelcomeStep(onStart = { go(OnboardingStep.Look) })
+                                OnboardingStep.Welcome -> WelcomeStep(app, onStart = { go(OnboardingStep.Look) })
                                 OnboardingStep.Look -> LookStep(app)
                                 OnboardingStep.Peek -> PeekStep(app)
                                 OnboardingStep.Videos -> VideosStep(app) { folderChosen = true }
+                                OnboardingStep.Dictionaries -> {
+                                    Eyebrow(tr("Step 4 of 6"))
+                                    Headline(tr("Your dictionaries"))
+                                    Body(tr("Download a dictionary to look up Japanese words and save definitions on Anki cards. Once installed, dictionaries work offline."))
+                                    Spacer(Modifier.height(18.dp))
+                                    DictionaryChoices(app, setup = true)
+                                }
                                 OnboardingStep.Anki -> AnkiStep(app)
                                 OnboardingStep.Words -> WordsStep(app)
                                 OnboardingStep.Done -> DoneStep(app)
@@ -152,10 +162,10 @@ fun Onboarding(app: App, onFinish: () -> Unit) {
                     Footer(
                         onBack = { go(OnboardingStep.entries[step.ordinal - 1]) },
                         next = when (step) {
-                            OnboardingStep.Videos -> if (folderChosen || app.servers.accounts.isNotEmpty()) "Continue" else "Skip for now"
-                            OnboardingStep.Anki -> "Continue"
-                            OnboardingStep.Done -> "Start watching"
-                            else -> "Continue"
+                            OnboardingStep.Videos -> if (folderChosen || app.servers.accounts.isNotEmpty()) tr("Continue") else tr("Skip for now")
+                            OnboardingStep.Anki -> tr("Continue")
+                            OnboardingStep.Done -> tr("Start watching")
+                            else -> tr("Continue")
                         },
                         onNext = { if (step == OnboardingStep.Done) onFinish() else go(OnboardingStep.entries[step.ordinal + 1]) },
                     )
@@ -166,33 +176,34 @@ fun Onboarding(app: App, onFinish: () -> Unit) {
     }
 }
 
-enum class OnboardingStep { Welcome, Look, Peek, Videos, Anki, Words, Done }
+enum class OnboardingStep { Welcome, Look, Peek, Videos, Dictionaries, Anki, Words, Done }
 
 // ---- the steps ----
 
 @Composable
-private fun ColumnScope.WelcomeStep(onStart: () -> Unit) {
+private fun ColumnScope.WelcomeStep(app: App, onStart: () -> Unit) {
     Mascot(150.dp)
     Spacer(Modifier.height(18.dp))
     Eyebrow("ようこそ")
-    Headline("Welcome to Mizune")
+    Headline(tr("Welcome to Mizune"))
     Spacer(Modifier.height(12.dp))
     Body(
-        "Watch the shows you love in Japanese, look up any word with a tap, and keep the ones " +
-            "you want as flashcards. A minute of setting up and you're watching.",
+        tr("Watch the shows you love in Japanese, look up any word with a tap, and keep the ones you want as flashcards. A minute of setting up and you're watching."),
     )
     Spacer(Modifier.height(28.dp))
     Button(onClick = onStart, shape = RoundedCornerShape(12.dp)) {
-        Text("Let's get started", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        Text(tr("Let's get started"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
     }
+    Spacer(Modifier.height(16.dp))
+    InterfaceLanguagePicker(app)
 }
 
 @Composable
 private fun ColumnScope.LookStep(app: App) {
-    Eyebrow("Step 1 of 5")
-    Headline("Pick a look")
+    Eyebrow(tr("Step 1 of 6"))
+    Headline(tr("Pick a look"))
     Spacer(Modifier.height(10.dp))
-    Body("Your eyes, your call. Auto follows your phone's light and dark mode.")
+    Body(tr("Your eyes, your call. Auto follows your phone's light and dark mode."))
     Spacer(Modifier.height(24.dp))
     // the picker Settings › Appearance uses
     CompositionLocalProvider(LocalMenuRowHeight provides 40.dp) {
@@ -210,23 +221,26 @@ private fun ColumnScope.LookStep(app: App) {
 @Composable
 private fun ColumnScope.PeekStep(app: App) {
     val prefs = app.prefs
-    var peek by remember { mutableStateOf(prefs.peekLanguage) }
-    fun choose(code: String?) { peek = code; prefs.peekLanguage = code }
-    Eyebrow("Step 2 of 5")
-    Headline("Peek in your language")
+    val peek = prefs.peekLanguage
+    fun choose(code: String?) { prefs.peekLanguage = code }
+    if (!prefs.peekLanguageChosen) LaunchedEffect(Unit) {
+        prefs.displayLanguage.takeUnless { it == prefs.targetLanguage }?.let(::choose)
+    }
+    Eyebrow(tr("Step 2 of 6"))
+    Headline(tr("Peek in your language"))
     Spacer(Modifier.height(10.dp))
     Body(
-        "Stuck on a line? Hold it and it shows in a language you know. Pick yours, or turn peeking " +
-            "off if you'd rather not be tempted.",
+        tr("Stuck on a line? Hold it and it shows in a language you know. Pick yours, or turn peeking off if you'd rather not be tempted."),
     )
     Spacer(Modifier.height(22.dp))
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = if (maxWidth >= 480.dp) 4 else 2
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SubtitleFiles.LANGUAGES.filter { it.code != prefs.targetLanguage }.chunked(columns).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { language ->
-                        LanguageTile(language.name, language.native.takeIf { it != language.name }, peek == language.code, Modifier.weight(1f)) {
+                        val label = languageLabel(language.code)
+                        LanguageTile(label, language.native.takeIf { it != label }, peek == language.code, Modifier.weight(1f).fillMaxHeight()) {
                             choose(language.code)
                         }
                     }
@@ -234,14 +248,14 @@ private fun ColumnScope.PeekStep(app: App) {
                 }
             }
             Spacer(Modifier.height(4.dp))
-            LanguageTile("No peeking", "Holding the line shows nothing. For the strong-willed.", peek == null, Modifier.fillMaxWidth()) {
+            LanguageTile(tr("No peeking"), tr("Holding the line shows nothing. For the strong-willed."), peek == null, Modifier.fillMaxWidth()) {
                 choose(null)
             }
         }
     }
     Spacer(Modifier.height(14.dp))
     Text(
-        peek?.let(::peekLanguageNote) ?: "You can change this any time in Settings › Languages.",
+        peek?.let(::peekLanguageNote) ?: tr("You can change this any time in Settings › Languages."),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -261,12 +275,11 @@ private fun ColumnScope.VideosStep(app: App, onChosen: () -> Unit) {
             onChosen()
         }
     }
-    Eyebrow("Step 3 of 5")
-    Headline("Where do your videos live?")
+    Eyebrow(tr("Step 3 of 6"))
+    Headline(tr("Where do your videos live?"))
     Spacer(Modifier.height(10.dp))
     Body(
-        "Pick the folder that holds your shows. Each folder inside becomes a series, and subtitles " +
-            "sitting next to a video are found on their own.",
+        tr("Pick the folder that holds your shows. Each folder inside becomes a series, and subtitles sitting next to a video are found on their own."),
     )
     Spacer(Modifier.height(24.dp))
     val scheme = MaterialTheme.colorScheme
@@ -282,18 +295,18 @@ private fun ColumnScope.VideosStep(app: App, onChosen: () -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FolderIcon(scheme.primary, filled = folder != null)
             if (folder == null) {
-                Text("Choose a folder", style = MaterialTheme.typography.titleMedium, color = scheme.primary)
-                Text("On this phone or its SD card", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text(tr("Choose a folder"), style = MaterialTheme.typography.titleMedium, color = scheme.primary)
+                Text(tr("On this phone or its SD card"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             } else {
                 Text(folder.orEmpty(), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-                Text("Change…", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                Text(tr("Change…"), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
             }
         }
     }
     Spacer(Modifier.height(14.dp))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Watching from Plex or Jellyfin?", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        TextButton(onClick = { app.servers.openSignIn() }) { Text("Add a server instead", style = MaterialTheme.typography.bodySmall) }
+        Text(tr("Watching from Plex or Jellyfin?"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        TextButton(onClick = { app.servers.openSignIn() }) { Text(tr("Add a server instead"), style = MaterialTheme.typography.bodySmall) }
     }
 }
 
@@ -337,19 +350,18 @@ private fun ColumnScope.AnkiStep(app: App) {
         val names = withContext(Dispatchers.IO) {
             runCatching {
                 val anki = AnkiDroid(context)
-                if (MizuneNoteType.ensure(anki, name, deck)) made = true
+                if (MizuneNoteType.ensure(anki, name, deck, tr("Show translation"))) made = true
                 anki.fieldNames(name)
             }.getOrNull()
         }?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
         prefs.fillCardFormat(name, names)
     }
     val scheme = MaterialTheme.colorScheme
-    Eyebrow("Step 4 of 5 · Optional")
-    Headline("Make flashcards with Anki")
+    Eyebrow(tr("Step 5 of 6 · Optional"))
+    Headline(tr("Make flashcards with Anki"))
     Spacer(Modifier.height(10.dp))
     Body(
-        "Look up a word and tap Save or + to make an Anki card with the sentence, its audio and a " +
-            "still from the scene.",
+        tr("Look up a word and tap Save or + to make an Anki card with the sentence, its audio and a still from the scene."),
     )
     Spacer(Modifier.height(22.dp))
     val installed = AnkiDroid.installed(context)
@@ -361,13 +373,13 @@ private fun ColumnScope.AnkiStep(app: App) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Make Anki cards", style = MaterialTheme.typography.titleSmall)
+                Text(tr("Make Anki cards"), style = MaterialTheme.typography.titleSmall)
                 Text(
                     when {
-                        !enabled -> "Turn them on whenever you like, under Settings › Anki."
+                        !enabled -> tr("Turn them on whenever you like, under Settings › Anki.")
                         deck == MizuneNoteType.DECK ->
-                            if (made) "Mizune made a deck for them in AnkiDroid, called Mizune." else "They go in the Mizune deck."
-                        else -> "They go in $deck."
+                            if (made) tr("Mizune made a deck for them in AnkiDroid, called Mizune.") else tr("They go in the Mizune deck.")
+                        else -> tr("They go in {0}.", deck)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
@@ -394,22 +406,22 @@ private fun ColumnScope.AnkiStep(app: App) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         when {
-                            collection == null -> "Looking for AnkiDroid…"
-                            connected != null -> "AnkiDroid is ready"
-                            !installed -> "AnkiDroid isn't installed"
-                            !AnkiDroid.permitted(context) -> "AnkiDroid needs your OK"
-                            else -> "AnkiDroid isn't answering"
+                            collection == null -> tr("Looking for AnkiDroid…")
+                            connected != null -> tr("AnkiDroid is ready")
+                            !installed -> tr("AnkiDroid isn't installed")
+                            !AnkiDroid.permitted(context) -> tr("AnkiDroid needs your OK")
+                            else -> tr("AnkiDroid isn't answering")
                         },
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(
                         when {
-                            collection == null -> "Cards go straight into AnkiDroid on this phone."
-                            connected != null -> "Cards go straight into it as you add them."
-                            !installed -> "Cards go into AnkiDroid on this phone. Get it now, or later."
-                            !AnkiDroid.permitted(context) -> "Allow Mizune to add cards to it."
+                            collection == null -> tr("Cards go straight into AnkiDroid on this phone.")
+                            connected != null -> tr("Cards go straight into it as you add them.")
+                            !installed -> tr("Cards go into AnkiDroid on this phone. Get it now, or later.")
+                            !AnkiDroid.permitted(context) -> tr("Allow Mizune to add cards to AnkiDroid.")
                             // AnkiDroid answers other apps only with its API on, and only once it has a collection
-                            else -> "In AnkiDroid, turn on Settings › Advanced › Enable AnkiDroid API. If it's new, opening it once sets it up."
+                            else -> tr("In AnkiDroid, turn on Settings › Advanced › Enable AnkiDroid API. If it's new, opening it once sets it up.")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
@@ -417,18 +429,18 @@ private fun ColumnScope.AnkiStep(app: App) {
                 }
                 when {
                     collection == null || connected != null -> Unit
-                    installed && !AnkiDroid.permitted(context) -> OutlinedButton(onClick = { permission.launch(AnkiDroid.PERMISSION) }) { Text("Allow") }
+                    installed && !AnkiDroid.permitted(context) -> OutlinedButton(onClick = { permission.launch(AnkiDroid.PERMISSION) }) { Text(tr("Allow")) }
                     installed -> OutlinedButton(onClick = {
                         context.packageManager.getLaunchIntentForPackage(AnkiDroid.PACKAGE)?.let(context::startActivity)
-                    }) { Text("Open AnkiDroid") }
-                    else -> TextButton(onClick = { attempt++ }) { Text("Check again") }
+                    }) { Text(tr("Open AnkiDroid")) }
+                    else -> TextButton(onClick = { attempt++ }) { Text(tr("Check again")) }
                 }
             }
         }
     }
     Spacer(Modifier.height(10.dp))
     Text(
-        "Cards go in a deck called Mizune, with Mizune's own note type, both made in AnkiDroid for you. Choose others under Settings › Anki.",
+        tr("Cards go in a deck called Mizune, with Mizune's own note type, both made in AnkiDroid for you. Choose others under Settings › Anki."),
         style = MaterialTheme.typography.bodySmall,
         color = scheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -437,7 +449,7 @@ private fun ColumnScope.AnkiStep(app: App) {
     if (enabled && collection != null && !installed) {
         Spacer(Modifier.height(10.dp))
         TextButton(onClick = { context.getAnkiDroid() }) {
-            Text("Get AnkiDroid ↗", style = MaterialTheme.typography.bodySmall)
+            Text(tr("Get AnkiDroid ↗"), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -446,14 +458,14 @@ private fun ColumnScope.AnkiStep(app: App) {
 private fun ColumnScope.WordsStep(app: App) {
     val prefs = app.prefs
     val scheme = MaterialTheme.colorScheme
-    Eyebrow("Step 5 of 5")
-    Headline("Word highlighting")
+    Eyebrow(tr("Step 6 of 6"))
+    Headline(tr("Word highlighting"))
     Spacer(Modifier.height(10.dp))
-    Body("Choose which words stand out in Japanese subtitles and which words Mizune looks up first.")
+    Body(tr("Choose which words stand out in Japanese subtitles and which words Mizune looks up first."))
     Spacer(Modifier.height(22.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant)) {
-        SettingSwitchRow("Colour words by frequency",
-            "Less common words appear in blue and rare words in purple. Automatic lookup favours common words.",
+        SettingSwitchRow(tr("Colour words by frequency"),
+            tr("Less common words appear in blue and rare words in purple. Automatic lookup favours common words."),
             prefs.frequencyColours) { prefs.frequencyColours = it }
         if (prefs.ankiEnabled) {
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
@@ -462,7 +474,7 @@ private fun ColumnScope.WordsStep(app: App) {
     }
     if (prefs.ankiEnabled) {
         Spacer(Modifier.height(14.dp))
-        Body("Mizune includes subdecks. New cards still go to the deck set in Anki settings.")
+        Body(tr("Mizune includes subdecks. New cards still go to the deck set in Anki settings."))
     }
 }
 
@@ -472,11 +484,10 @@ private fun ColumnScope.DoneStep(app: App) {
     Mascot(130.dp)
     Spacer(Modifier.height(18.dp))
     Eyebrow("準備完了")
-    Headline("You're all set!")
+    Headline(tr("You're all set!"))
     Spacer(Modifier.height(12.dp))
     Body(
-        "Thank you for giving Mizune a go. It's young and growing quickly, and new versions " +
-            "arrive on their own, with a note on what's new.",
+        tr("Thank you for giving Mizune a go. It's young and growing quickly, and new versions arrive on their own, with a note on what's new."),
     )
     Spacer(Modifier.height(22.dp))
     val scheme = MaterialTheme.colorScheme
@@ -484,10 +495,10 @@ private fun ColumnScope.DoneStep(app: App) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Hint("Tap a word", "Look it up")
-        Hint("Swipe", "The next or previous line")
-        Hint("Hold", "Peek at the translation")
-        Hint("+", "Turn the word into an Anki card")
+        Hint(tr("Tap a word"), tr("Look it up"))
+        Hint(tr("Swipe"), tr("The next or previous line"))
+        Hint(tr("Hold"), tr("Peek at the translation"))
+        Hint("+", tr("Turn the word into an Anki card"))
     }
     Spacer(Modifier.height(12.dp))
     var usageStats by remember { mutableStateOf(app.prefs.usageStats) }
@@ -497,9 +508,9 @@ private fun ColumnScope.DoneStep(app: App) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Send anonymous usage counts", style = MaterialTheme.typography.titleSmall)
+            Text(tr("Send anonymous usage counts"), style = MaterialTheme.typography.titleSmall)
             Text(
-                "Once a day: a random id for this install, your Android version and the app's. Nothing you watch or look up.",
+                tr("Once a day: a random id for this install, your Android version and the app's. Nothing you watch or look up."),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -508,7 +519,7 @@ private fun ColumnScope.DoneStep(app: App) {
     }
     Spacer(Modifier.height(10.dp))
     TextButton(onClick = { context.open(Updates.ISSUES_PAGE) }) {
-        Text("Found a bug, or wish it did something? Tell us on GitHub ↗", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+        Text(tr("Found a bug, or wish it did something? Tell us on GitHub ↗"), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
     }
 }
 
@@ -534,7 +545,7 @@ private fun Footer(onBack: () -> Unit, next: String, onNext: () -> Unit) {
         Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = onBack) { Text("‹  Back") }
+        TextButton(onClick = onBack) { Text(tr("‹  Back")) }
         Spacer(Modifier.weight(1f))
         Button(onClick = onNext, shape = RoundedCornerShape(10.dp)) { Text(next) }
     }
@@ -638,12 +649,12 @@ private fun LanguageTile(title: String, detail: String?, selected: Boolean, modi
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
     Column(
-        modifier.height(56.dp)
+        modifier.heightIn(min = 56.dp)
             .clip(shape)
             .background(if (selected) scheme.primary.copy(alpha = 0.12f) else scheme.surfaceVariant)
             .border(1.5.dp, if (selected) scheme.primary else Color.Transparent, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -651,11 +662,11 @@ private fun LanguageTile(title: String, detail: String?, selected: Boolean, modi
             title,
             style = MaterialTheme.typography.titleSmall,
             color = if (selected) scheme.primary else scheme.onSurface,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         if (detail != null) {
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

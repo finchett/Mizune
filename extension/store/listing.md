@@ -28,8 +28,8 @@ which this is, at 130):
 >
 > What it does:
 >
-> • Looks words up in the subtitles, with JMdict built in. Other dictionaries, such as
-> Jitendex, can be added from the options.
+> • Looks words up in the subtitles. Download JMdict in your language, or import a Yomitan
+> dictionary. You can add English definitions for words missing from another dictionary.
 > • Makes Anki cards through AnkiConnect: the word, its definition, the line, its audio, and a
 > still or moving picture. You choose the deck, the note type and what fills each field.
 > • Moves by subtitle line from the keyboard: previous line, next line, replay, and pausing at
@@ -52,6 +52,40 @@ which this is, at 130):
 >
 > The screenshots use an illustrated demo scene with sample subtitles. Artwork: 彩 雅介 / Kimagure After.
 
+See [the other localised listings](translations.md) for the remaining languages.
+
+## Spanish listing for both stores
+
+**Resumen**
+
+> Consulta palabras en subtítulos japoneses de Netflix y YouTube y crea tarjetas de Anki, con la aplicación Mizune o sin ella.
+
+**Descripción**
+
+> Mizune te ayuda a aprender japonés con los vídeos que ves. En Netflix y YouTube, haz clic
+> en una palabra de los subtítulos en japonés para consultar su significado. Pulsa una tecla
+> para crear una tarjeta de Anki con la palabra, su definición, la frase, el audio y una
+> imagen fija o animada de la escena.
+>
+> Puedes volver a la frase anterior, repetir la actual o hacer una pausa al final de cada
+> frase con el teclado. Si el vídeo tiene subtítulos en tu idioma, mantén pulsada una tecla
+> para ver la traducción. También puedes copiar cada frase al portapapeles automáticamente.
+>
+> La extensión funciona por sí sola. Descarga JMdict en español o importa un diccionario de
+> Yomitan. Puedes añadir un diccionario en inglés para consultar las palabras que falten.
+> Si tienes instalada la aplicación Mizune en el mismo equipo, también puedes usar sus
+> diccionarios, sus ajustes de Anki y sus atajos de teclado.
+>
+> Para activar o desactivar Mizune en una pestaña, pulsa el botón de la barra de herramientas
+> o usa Alt+Mayús+M. Para crear tarjetas, abre Anki en el mismo equipo con el complemento
+> AnkiConnect instalado. Puedes elegir el mazo, el tipo de nota y el contenido de cada campo.
+>
+> Mizune es software libre (MPL-2.0). Consulta el código en https://github.com/finchett/Mizune.
+> Mizune no tiene relación con Netflix, YouTube ni Anki.
+>
+> Las capturas muestran una escena ilustrada con subtítulos de ejemplo. La ilustración es de
+> 彩 雅介 / Kimagure After.
+
 ## Chrome Web Store: Privacy practices
 
 **Single purpose:**
@@ -73,7 +107,7 @@ which this is, at 130):
 | `offscreen` | A service worker can't record audio or run the dictionary's database, so an offscreen document does both. |
 | Host: `netflix.com`, `nflxvideo.net`, `youtube.com` | Reads the subtitle tracks these sites' players load, and draws Mizune's subtitles and lookups over the video. `nflxvideo.net` is where Netflix serves its subtitle files from. |
 | Host: `127.0.0.1`, `localhost` | Sends flashcards to Anki through the AnkiConnect add-on, which listens on the user's own computer (port 8765 by default). |
-| Optional host: `github.com`, `githubusercontent.com` | Asked for only when the user chooses to download an extra dictionary, which are hosted as GitHub release files. |
+| Optional host: `github.com`, `githubusercontent.com` | Asked for only when the user chooses to download a dictionary hosted on GitHub Releases. |
 
 **Remote code:** No, I am not using remote code. All scripts and the SQLite WebAssembly file
 are in the package. (`wasm-unsafe-eval` in the content security policy is for that packaged
@@ -105,8 +139,8 @@ makes. Build steps are in `extension/BUILD.md`, which is inside it.
 >
 > To test without accounts: open any YouTube video with Japanese captions and click a word in
 > the subtitles Mizune draws. Netflix needs a subscription. The Mizune app and Anki are
-> optional; without them the extension uses its own built-in dictionary, and the card button
-> says Anki isn't connected.
+> optional. Without the app, download a JMdict edition in the welcome page or in Settings
+> under Dictionaries. Without Anki, the card button says Anki isn't connected.
 >
 > page.js runs in the page's own world on Netflix and YouTube to read the subtitle tracks the
 > site's player requests. The only requests the extension makes are to those sites for their

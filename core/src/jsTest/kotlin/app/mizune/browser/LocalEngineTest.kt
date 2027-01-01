@@ -17,10 +17,10 @@ private external object EngineZip {
 
 /** The extension's own engine over the real SQLite WebAssembly, in memory. */
 class LocalEngineTest {
-    private fun dictionary(): Uint8Array {
+    private fun dictionary(terms: Boolean = true): Uint8Array {
         val files: dynamic = js("({})")
-        files["index.json"] = EngineZip.strToU8("""{"title":"Test","revision":"1","format":3}""")
-        files["term_bank_1.json"] = EngineZip.strToU8("""[["食べる","たべる","v1","v1",0,["to eat"],1,""],["猫","ねこ","n","",0,["cat"],2,"⭐"]]""")
+        files["index.json"] = EngineZip.strToU8("""{"title":"JMdict","revision":"1","format":3}""")
+        if (terms) files["term_bank_1.json"] = EngineZip.strToU8("""[["食べる","たべる","v1","v1",0,["to eat"],1,""],["猫","ねこ","n","",0,["cat"],2,"⭐"]]""")
         files["term_meta_bank_1.json"] = EngineZip.strToU8("""[["食べる","freq",120],["猫","freq",{"value":9,"displayValue":"9★"}]]""")
         return EngineZip.zipSync(files)
     }
@@ -29,10 +29,15 @@ class LocalEngineTest {
     fun importsLooksUpAndManagesDictionaries(): Promise<Unit> = sqlite3InitModule().then<Unit> { sqlite3: dynamic ->
         val db = js("new sqlite3.oo1.DB(':memory:')")
         val engine = LocalEngine(db)
+        val catalogue = JSON.parse<dynamic>(engine.handle("""{"type":"catalog"}""")).entries
+        val spanish = (0 until catalogue.length as Int).single { catalogue[it].language == "es" }
+        assertEquals("JMdict · Spanish", catalogue[spanish].name)
+        assertEquals(1.3, catalogue[spanish].megabytes)
+        assertEquals(false, catalogue[spanish].recommended)
         val progress = mutableListOf<String>()
         val imported = JSON.parse<dynamic>(engine.importDictionary("test.zip", dictionary()) { progress += it })
         assertEquals("dictionaries", imported.type)
-        assertEquals("Test", imported.imported.title)
+        assertEquals("JMdict", imported.imported.title)
         assertTrue(progress.isNotEmpty())
 
         val hello = JSON.parse<dynamic>(engine.handle("""{"type":"hello","id":"7","settings":{"anki":false,"lineSize":40}}"""))
@@ -93,8 +98,30 @@ class LocalEngineTest {
         assertEquals(0, JSON.parse<dynamic>(engine.handle("""{"type":"hello"}""")).dictionaries)
         assertEquals(0, JSON.parse<dynamic>(engine.handle("""{"type":"deleteDictionary","id":$id}""")).dictionaries.length)
 
+        // A user can download frequencies before any definitions. The player still needs a dictionary.
+        val frequencies = JSON.parse<dynamic>(engine.importDictionary("ranks.zip", dictionary(terms = false)) {})
+        assertEquals("JMdict", frequencies.imported.title)
+        assertEquals(0, JSON.parse<dynamic>(engine.handle("""{"type":"hello"}""")).dictionaries)
+
         val refused = JSON.parse<dynamic>(engine.handle("""{"type":"addCard","settings":{"anki":false}}"""))
         assertEquals("error", refused.type)
+        Unit
+    }
+
+    @Test
+    fun localPreviewUsesTheInterfaceHintWithAnkiOffline(): Promise<Unit> = sqlite3InitModule().then<Unit> { sqlite3: dynamic ->
+        val engine = LocalEngine(js("new sqlite3.oo1.DB(':memory:')"))
+        val global = js("globalThis")
+        val original = global.XMLHttpRequest
+        try {
+            global.XMLHttpRequest = js("(function () { this.open = this.setRequestHeader = this.send = function () {}; this.status = 503; })")
+            val response = engine.handle("""{"type":"anki","settings":{"ankiUrl":"http://127.0.0.1:8766"},"translationHint":"Mostrar traducción","translation":"Nice weather."}""")
+            val look = JSON.parse<dynamic>(response).look
+            assertTrue("content: \"Mostrar traducción\"" in (look.css as String))
+            assertEquals("Nice weather.", look.fields.Translation)
+        } finally {
+            global.XMLHttpRequest = original
+        }
         Unit
     }
 
@@ -106,6 +133,11 @@ class LocalEngineTest {
         val reply = JSON.parse<dynamic>(engine.handle("""{"type":"subtitles","name":"x.ja.ttml","data":"$data"}"""))
         assertEquals("はい", reply.cues[0].text)
         assertEquals(1, reply.cues[0].start)
+
+        val empty = JSON.parse<dynamic>(engine.handle("""{"type":"subtitles","name":"empty.srt","data":""}"""))
+        assertEquals("error", empty.type)
+        assertEquals("noSubtitleLines", empty.problem)
+        assertEquals("There are no lines in empty.srt that Mizune can read", empty.message)
         Unit
     }
 }

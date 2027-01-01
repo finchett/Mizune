@@ -86,14 +86,14 @@ class LocalEngine(db: dynamic) {
 
         override fun anki(): AnkiBackend = AnkiConnect(settings.string("ankiUrl").ifEmpty { AnkiConnect.DEFAULT_URL })
 
-        override fun cardTarget(): CardTarget {
+        override fun cardTarget(translationHint: String): CardTarget {
             val noteType = settings.string("noteType").ifEmpty { MizuneNoteType.NAME }
             val deck = settings.string("deck").ifEmpty { MizuneNoteType.DECK }
             // Mizune's own, made in Anki the first time they're needed
-            MizuneNoteType.ensure(anki(), noteType, deck)
+            MizuneNoteType.ensure(anki(), noteType, deck, translationHint)
             val format = cardFormat(settings, noteType, anki().fieldNames(noteType))
             val tags = settings.string("tags", "mizune").split(' ', '　').filter { it.isNotBlank() }
-            return CardTarget(format, deck, tags, allowDuplicates = settings["warnDuplicates"].boolean() == false)
+            return CardTarget(format, deck, tags, allowDuplicates = settings["warnDuplicates"].boolean() == false, translationHint = translationHint)
         }
 
         /** What the page recorded, as it is: the browser's Opus put in Ogg, and its picture. */
@@ -148,12 +148,12 @@ class LocalEngine(db: dynamic) {
                 dictionaries()
             }
             "anki" -> try {
-                anki(BrowserSetup(settings).anki() as AnkiConnect, settings, message.string("noteType"), message.string("translation"))
+                anki(BrowserSetup(settings).anki() as AnkiConnect, settings, message)
             } catch (e: AnkiException) {
                 // Anki can't say how the card looks; Mizune's own note type is known without it
                 val failure = ExtensionEngine.failure(e.message ?: "Couldn't reach Anki")
                 if (message.string("noteType").ifEmpty { MizuneNoteType.NAME } != MizuneNoteType.NAME) failure
-                else JsonObject(failure + jsonOf("look" to mizuneLook(message.string("translation"))))
+                else JsonObject(failure + jsonOf("look" to mizuneLook(message)))
             }
             "ankiPermission" -> jsonOf("type" to "ankiPermission", "granted" to (BrowserSetup(settings).anki() as AnkiConnect).requestPermission())
             else -> null
@@ -172,9 +172,10 @@ class LocalEngine(db: dynamic) {
     /** The dictionaries the app offers to download, and which of them are in. */
     private fun catalog(): JsonObject {
         val installed = database.dictionaries()
-        return jsonOf("type" to "catalog", "entries" to DictionaryCatalog.ENTRIES.map {
+        return jsonOf("type" to "catalog", "entries" to (DictionaryCatalog.JMDICT + DictionaryCatalog.ENTRIES).map {
             mapOf(
-                "id" to it.id, "name" to it.name, "description" to it.description, "url" to it.url,
+                "id" to it.id, "name" to if (it.language == null) it.name else "JMdict · ${it.name}",
+                "language" to it.language, "description" to it.description, "url" to it.url,
                 "megabytes" to it.megabytes, "recommended" to it.recommended,
                 "installed" to DictionaryCatalog.installed(it, installed)?.id,
             )
@@ -186,9 +187,12 @@ class LocalEngine(db: dynamic) {
      * options page. With cards on, Mizune's own note type and deck are made first if they're chosen
      * and missing.
      */
-    private fun anki(anki: AnkiConnect, settings: JsonObject, chosen: String, translation: String): JsonObject {
-        val noteType = chosen.ifEmpty { MizuneNoteType.NAME }
-        if (settings["anki"].boolean() == true) MizuneNoteType.ensure(anki, noteType, settings.string("deck").ifEmpty { MizuneNoteType.DECK })
+    private fun anki(anki: AnkiConnect, settings: JsonObject, message: JsonObject): JsonObject {
+        val noteType = message.string("noteType").ifEmpty { MizuneNoteType.NAME }
+        if (settings["anki"].boolean() == true) {
+            val deck = settings.string("deck").ifEmpty { MizuneNoteType.DECK }
+            MizuneNoteType.ensure(anki, noteType, deck, message.string("translationHint"))
+        }
         val noteTypes = anki.noteTypes()
         val fields = noteType.takeIf { it in noteTypes }?.let { anki.fieldNames(it) }
         val format = fields?.let { cardFormat(settings, noteType, it) }
@@ -203,7 +207,7 @@ class LocalEngine(db: dynamic) {
             "suggested" to fields?.let { names -> CardFormats.forNoteType(noteType, names).fields.mapValues { it.value.name } },
             "sources" to CardSource.entries.map { mapOf("name" to it.name, "label" to it.label) },
             // Mizune's own note type looks as it will before it's made in Anki
-            "look" to (format?.let { look(anki, it, translation) } ?: mizuneLook(translation).takeIf { noteType == MizuneNoteType.NAME }),
+            "look" to (format?.let { look(anki, it, message.string("translation")) } ?: mizuneLook(message).takeIf { noteType == MizuneNoteType.NAME }),
         )
     }
 
@@ -218,8 +222,10 @@ class LocalEngine(db: dynamic) {
     }
 
     /** Mizune's own note type, as it looks before it's made in Anki. */
-    private fun mizuneLook(translation: String) =
-        ExtensionEngine.sampleCard(database, MizuneNoteType.templates, MizuneNoteType.css, MizuneNoteType.FORMAT, translation)
+    private fun mizuneLook(message: JsonObject) = ExtensionEngine.sampleCard(
+        database, MizuneNoteType.templates, MizuneNoteType.css(message.string("translationHint")),
+        MizuneNoteType.FORMAT, message.string("translation"),
+    )
 
     /**
      * Imports a Yomitan dictionary zip, telling [onProgress] how far it's got (JSON: file,
@@ -227,25 +233,10 @@ class LocalEngine(db: dynamic) {
      */
     fun importDictionary(name: String, data: Uint8Array, onProgress: (String) -> Unit): String = try {
         val info = YomitanImporter(database).import(name, { onProgress(jsonOf("file" to it.file, "terms" to it.terms, "meta" to it.meta).toString()) }) { ZipBytes(data) }
-        jitendexTakesOver(info.id)
+        DictionaryCatalog.place(database, info)
         JsonObject(dictionaries() + ("imported" to jsonOf("title" to info.title, "terms" to info.termCount, "meta" to info.metaCount))).toString()
     } catch (e: Exception) {
         ExtensionEngine.failure(e.message ?: "Couldn't import $name").toString()
-    }
-
-    /**
-     * As in the apps: Jitendex goes first in the results, in place of the JMdict it builds on, which
-     * is turned off; and a JMdict that comes after Jitendex starts off.
-     */
-    private fun jitendexTakesOver(imported: Long) {
-        val all = database.dictionaries()
-        val title = all.firstOrNull { it.id == imported }?.title ?: return
-        if (title.startsWith(DictionaryCatalog.JITENDEX.titlePrefix)) {
-            repeat(all.indexOfFirst { it.id == imported }) { database.move(imported, -1) }
-            all.filter { it.title.startsWith(DictionaryCatalog.JMDICT_PREFIX) }.forEach { database.setEnabled(it.id, false) }
-        } else if (title.startsWith(DictionaryCatalog.JMDICT_PREFIX) && all.any { it.title.startsWith(DictionaryCatalog.JITENDEX.titlePrefix) }) {
-            database.setEnabled(imported, false)
-        }
     }
 }
 

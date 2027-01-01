@@ -136,7 +136,7 @@ class SettingsPreviewTest {
 
     /** Whether the Anki pane's card is drawn with the note type's own look: the only time it has no caption. */
     private fun ComposeUiTest.ownLook() =
-        has("Front".uppercase()) && !has("Anki's plain look", substring = true) && !has("Choose a note type", substring = true)
+        has("Card front".uppercase()) && !has("Anki's plain look", substring = true) && !has("Choose a note type", substring = true)
 
     private fun ComposeUiTest.has(text: String, substring: Boolean = false) =
         onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()

@@ -296,7 +296,7 @@ export const MENU_STYLES = `
 .menu .menu-note { font-size: 12px; color: var(--onSurfaceVariant); padding: 4px 10px; }
 .menu button { font: inherit; color: inherit; border: none; background: transparent; cursor: pointer; }
 .menu .choice {
-  width: 100%; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 8px; text-align: left;
+  width: 100%; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 8px; text-align: start;
 }
 .menu .choice:hover { background: color-mix(in srgb, var(--onSurface) 6%, transparent); }
 .menu .choice.selected { background: color-mix(in srgb, var(--primary) 12%, transparent); }
@@ -326,7 +326,7 @@ export const MENU_STYLES = `
 .menu .fold { color: var(--onSurfaceVariant); }
 .menu .fold .chevron { width: 14px; flex: none; text-align: center; font-size: 15px; transition: transform 150ms ${EASE}; }
 .menu .fold.open .chevron { transform: rotate(90deg); }
-.menu .choice.folded { padding-left: 22px; }
+.menu .choice.folded { padding-inline-start: 22px; }
 .menu .toggles { display: flex; gap: 6px; margin: 0 4px; }
 .menu .toggle {
   flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; justify-content: center; gap: 7px; border-radius: 8px;

@@ -2,6 +2,8 @@
 // screenshot show, a girl in a straw hat on a hill above the sea. sceneElement() is the scene for
 // a page (scene.css moves it); sceneImage() is the same picture as a file of its own, for an <img>.
 
+import { tr } from './language';
+
 const LABEL = 'A girl in a straw hat on a green hill, looking at the sea under a big summer cloud';
 
 /** The scene, 400 by 300, its ids starting k-. */
@@ -24,7 +26,7 @@ function drawing(): string {
 /** The scene, covering the box it's in. */
 export function sceneElement(): Element {
   const holder = document.createElement('div');
-  holder.innerHTML = `<svg class="ks" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${LABEL}">${drawing()}</svg>`;
+  holder.innerHTML = `<svg class="ks" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${tr(LABEL)}">${drawing()}</svg>`;
   return holder.firstElementChild!;
 }
 

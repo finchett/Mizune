@@ -2,6 +2,7 @@
 // the site's player, where that's a box in its page) beside the site's video: the way back and the track menu along the top, the line big enough to read and
 // tap, the dictionary for the word picked in it (each line comes with one picked already), and the
 // line buttons and the stop at a line's end at the bottom. Its left edge drags to make it wider.
+import { tr } from '../language';
 import { paintWords } from './vocabulary';
 import { Entry } from '../shared';
 import { addHints, cap, ICONS, LineStop, STOP_HINTS } from './controls';
@@ -261,18 +262,18 @@ export class Panel {
   setFooter(stop: LineStop, keys: Record<string, string[]>) {
     const lineKeys = (move: string, stopKey: string) => {
       const k = cap(keys[move]?.[0]), s = cap(keys[stopKey]?.[0]);
-      const stopping = s ? `${s} to stop at its end` : undefined;
-      return k && stopping ? `${k}, or ${stopping}` : k ?? stopping ?? '';
+      const stopping = s ? tr("{0} to stop at its end", s) : undefined;
+      return k && stopping ? tr("{0}, or {1}", k, stopping) : k ?? stopping ?? '';
     };
-    this.previous.dataset.hint = 'Previous line';
+    this.previous.dataset.hint = tr('Previous line');
     this.previous.dataset.key = lineKeys('PreviousLineAsSet', 'PreviousLineStop');
-    this.replay.dataset.hint = 'Replay this line';
+    this.replay.dataset.hint = tr('Replay this line');
     this.replay.dataset.key = cap(keys.ReplayLine?.[0]) ?? '';
-    this.next.dataset.hint = 'Next line';
+    this.next.dataset.hint = tr('Next line');
     this.next.dataset.key = lineKeys('NextLineAsSet', 'NextLineStop');
     const className = `icon stop ${stop}`;
     if (this.stop.className !== className) this.stop.className = className;
-    this.stop.dataset.hint = STOP_HINTS[stop];
+    this.stop.dataset.hint = tr(STOP_HINTS[stop]);
     this.stop.dataset.key = cap(keys.StopEveryLine?.[0]) ?? '';
   }
 
@@ -308,6 +309,7 @@ export class Panel {
     // both are laid out all the time, so the box fits the bigger and peeking only fades between them
     const english = line.translation ?? (line.peeking ? line.noTranslation : '');
     if (this.en.textContent !== english) this.en.textContent = english;
+    this.en.dir = 'auto';
     this.en.classList.toggle('none', line.translation == null);
     this.stack.classList.toggle('peeking', line.peeking);
     this.fit(line.size);

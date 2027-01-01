@@ -38,8 +38,6 @@ sourceSets.main {
     kotlin.srcDir(writeBuildInfo)
     // Compose code shared with the Android app, compiled here against JetBrains Compose
     kotlin.srcDir("../shared-ui/src")
-    // bundled dictionaries (JMdict), read as resources under dictionaries/
-    resources.srcDir("../app/src/main/assets")
 }
 
 dependencies {
@@ -120,7 +118,7 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Mizune"
             packageVersion = appVersion
-            description = "Japanese video player with a built-in dictionary"
+            description = "Japanese video player with dictionary lookup"
             copyright = "MPL-2.0"
             // jdk.charsets: the old code pages subtitle files come in (Arabic, Shift_JIS, Big5, Korean…)
             modules("java.instrument", "java.prefs", "java.sql", "jdk.charsets", "jdk.unsupported")

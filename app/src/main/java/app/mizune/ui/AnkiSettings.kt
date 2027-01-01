@@ -52,9 +52,8 @@ fun AnkiSettings(app: App) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { retry() }
 
     SettingRow(
-        "Make Anki cards",
-        "Tap Save or + to make a card with the line, audio and a screenshot. Cards go straight into " +
-            "AnkiDroid on this phone, even when AnkiDroid is closed.",
+        tr("Make Anki cards"),
+        tr("Tap Save or + to make a card with the line, audio and a screenshot. Cards go straight into AnkiDroid on this phone, even when AnkiDroid is closed."),
     ) {
         Switch(checked = enabled, onCheckedChange = {
             prefs.ankiEnabled = it
@@ -71,7 +70,7 @@ fun AnkiSettings(app: App) {
             runCatching {
                 val anki = AnkiDroid(context)
                 // Mizune's own note type and deck, when they're the ones chosen and AnkiDroid hasn't got them
-                runCatching { MizuneNoteType.ensure(anki, noteType, deck) }
+                runCatching { MizuneNoteType.ensure(anki, noteType, deck, tr("Show translation")) }
                 AnkiCollection(anki.noteTypes(), anki.decks())
             }
         }
@@ -80,43 +79,43 @@ fun AnkiSettings(app: App) {
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
     val connected = collection?.getOrNull()
     if (connected == null) {
-        val problem = AnkiDroid.unavailable(context)
+        val problem = AnkiDroid.unavailable(context)?.let { tr(it) }
         SettingRow(
             "AnkiDroid",
             // installed and allowed, AnkiDroid answers other apps only with its API on, and only once it has a collection
-            problem ?: if (collection == null) "Connecting…"
-            else "Couldn't reach AnkiDroid. In AnkiDroid, turn on Settings › Advanced › Enable AnkiDroid API, then retry. If it's new, open it once first.",
+            problem ?: if (collection == null) tr("Connecting…")
+            else tr("Couldn't reach AnkiDroid. In AnkiDroid, turn on Settings › Advanced › Enable AnkiDroid API, then retry. If it's new, open it once first."),
         ) {
             when {
-                !AnkiDroid.installed(context) -> TextButton(onClick = { context.getAnkiDroid() }) { Text("Get AnkiDroid ↗") }
-                !AnkiDroid.permitted(context) -> OutlinedButton(onClick = { permission.launch(AnkiDroid.PERMISSION) }) { Text("Allow") }
-                else -> TextButton(onClick = ::retry) { Text("Retry") }
+                !AnkiDroid.installed(context) -> TextButton(onClick = { context.getAnkiDroid() }) { Text(tr("Get AnkiDroid ↗")) }
+                !AnkiDroid.permitted(context) -> OutlinedButton(onClick = { permission.launch(AnkiDroid.PERMISSION) }) { Text(tr("Allow")) }
+                else -> TextButton(onClick = ::retry) { Text(tr("Retry")) }
             }
         }
         return
     }
 
     // Mizune's own are offered before they're in AnkiDroid; choosing one makes it there
-    ChoiceRow("Note type", noteType, (connected.noteTypes + MizuneNoteType.NAME).distinct()) {
+    ChoiceRow(tr("Note type"), noteType, (connected.noteTypes + MizuneNoteType.NAME).distinct()) {
         noteType = it
         prefs.ankiNoteType = it
         if (it !in connected.noteTypes) refresh++
     }
     Text(
-        "Mizune makes its own deck and note type in AnkiDroid for cards, unless you choose others.",
+        tr("Mizune makes its own deck and note type in AnkiDroid for cards, unless you choose others."),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
     )
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-    ChoiceRow("Deck", deck, (connected.decks + MizuneNoteType.DECK).distinct()) {
+    ChoiceRow(tr("Deck"), deck, (connected.decks + MizuneNoteType.DECK).distinct()) {
         deck = it
         prefs.ankiDeck = it
         if (it !in connected.decks) refresh++
     }
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
     var tags by remember { mutableStateOf(prefs.ankiTags) }
-    SettingRow("Tags", "Separated by spaces.") {
+    SettingRow(tr("Tags"), tr("Separated by spaces.")) {
         OutlinedTextField(
             value = tags,
             onValueChange = { tags = it; prefs.ankiTags = it },
@@ -142,8 +141,8 @@ fun AnkiSettings(app: App) {
         fields.forEach { field ->
             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             val source = shownFormat.fields[field] ?: CardSource.None
-            ChoiceRow(field, source.label, CardSource.entries.map { it.label }) { label ->
-                val chosen = CardSource.entries.first { it.label == label }
+            ChoiceRow(field, tr(source.label), CardSource.entries.map { tr(it.label) }) { label ->
+                val chosen = CardSource.entries.first { tr(it.label) == label }
                 val updated = shownFormat.copy(fields = shownFormat.fields + (field to chosen))
                 prefs.saveCardFormat(updated)
                 format = updated
@@ -153,29 +152,29 @@ fun AnkiSettings(app: App) {
         TextButton(
             onClick = { CardFormats.forNoteType(shownFormat.noteType, fields).also(prefs::saveCardFormat).also { format = it } },
             modifier = Modifier.padding(horizontal = 8.dp),
-        ) { Text("Reset the fields") }
+        ) { Text(tr("Reset the fields")) }
     }
 
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
     val paddings = listOf(0f, 0.15f, 0.3f, 0.5f, 0.75f)
     var padding by remember { mutableStateOf(prefs.ankiAudioPadding) }
-    ChoiceRow("Audio around the line", seconds(padding), paddings.map(::seconds), "So the first and last sounds aren't cut.") { label ->
+    ChoiceRow(tr("Audio around the line"), seconds(padding), paddings.map(::seconds), tr("So the first and last sounds aren't cut.")) { label ->
         padding = paddings.first { seconds(it) == label }
         prefs.ankiAudioPadding = padding
     }
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
     var animated by remember { mutableStateOf(prefs.ankiImageAnimated) }
-    val kinds = listOf("Animated", "Still")
+    val kinds = listOf(tr("Animated"), tr("Still"))
     ChoiceRow(
-        "Screenshot", kinds[if (animated) 0 else 1], kinds,
-        if (animated) "The whole line, moving, like a GIF." else "The frame on screen when you add the card.",
+        tr("Screenshot"), kinds[if (animated) 0 else 1], kinds,
+        if (animated) tr("The whole line, moving, like a GIF.") else tr("The frame on screen when you add the card."),
     ) { animated = it == kinds[0]; prefs.ankiImageAnimated = animated }
     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
     val heights = listOf(240, 360, 480, 720)
     var height by remember { mutableIntStateOf(prefs.ankiImageHeight) }
     ChoiceRow(
-        "Screenshot height", "$height px", heights.map { "$it px" },
-        if (animated) "AVIF: roughly 25 KB a second at 360 px." else "WebP.",
+        tr("Screenshot height"), "$height px", heights.map { "$it px" },
+        if (animated) tr("AVIF: roughly 25 KB a second at 360 px.") else "WebP.",
     ) { label ->
         height = heights.first { "$it px" == label }
         prefs.ankiImageHeight = height
@@ -198,10 +197,10 @@ internal fun ChoiceRow(
         Box {
             OutlinedButton(onClick = { open = true }, modifier = Modifier.widthIn(max = 220.dp)) {
                 Text(
-                    (current ?: "Choose…") + "  ▾",
+                    (current ?: tr("Choose…")) + "  ▾",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (current == null || current == CardSource.None.label) MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (current == null || current == tr(CardSource.None.label)) MaterialTheme.colorScheme.onSurfaceVariant
                     else MaterialTheme.colorScheme.primary,
                 )
             }

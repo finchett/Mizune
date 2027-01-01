@@ -122,6 +122,28 @@ MIZUNE_TEST_SERVER_SHOTS="$PWD/shots" ./gradlew :desktop:test --tests '*ServerSc
 
 On-device Android tests are in `app/src/androidTest` and are run by hand, as described there.
 
+## Interface translations
+
+Desktop and Android share `shared-ui/src/app/mizune/ui/Language.kt`. Call `tr` with a complete
+English message and add a translation to each language file under
+`core/src/jvmMain/resources/app/mizune/i18n/`. Leave names and content from the user,
+the server or a dictionary out of the key. Use numbered placeholders such as `{0}` for values
+that can move within the sentence. Missing translations fall back to the English message.
+`InterfaceLanguageTest` checks the catalogues and language selection. Set
+`MIZUNE_TEST_LOCALE_SHOTS` to a temporary directory to capture the welcome and subtitle
+screens at a small window size in each language.
+
+Set `MIZUNE_TEST_JMDICT` to a directory containing the nine JMdict zip files from
+`DictionaryCatalog.JMDICT` to run `DuplicateCardTest` against each edition. The test imports
+each file into a temporary database and checks the definition and sentence translation
+sent to a local stand-in for AnkiConnect.
+
+The browser extension has separate catalogues in `extension/src/`, named by language code.
+Its store and browser messages live in `extension/public/_locales`. Run
+`node --test test/localisation.mjs` from `extension/` to check them.
+Changes to the interface language should leave
+saved subtitle choices, dictionary order and Anki field names alone.
+
 ## Debugging
 
 Some phones turn off logcat for third-party apps, so crashes go to `files/last_crash.txt` and
@@ -148,7 +170,7 @@ shared-ui/  Compose shared by both apps: dictionary panel, glossary renderer, th
 app/        Android
   player/      MpvView (libmpv surface), PlayerSession (playback state, line stepping)
   subs/        sidecar and embedded subtitle loading via SAF
-  dictionary/  AndroidSql, bundled dictionaries
+  dictionary/  AndroidSql, dictionary downloads
   triggers/    Shizuku user service for the RedMagic shoulder buttons
   ui/          library, player, settings
 desktop/    Compose Desktop

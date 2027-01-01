@@ -68,7 +68,7 @@ class ExtensionEngine(
         val targetLanguage: String
 
         /** Where cards go, or throws an [AnkiException] saying what still has to be set up. */
-        fun cardTarget(): CardTarget
+        fun cardTarget(translationHint: String): CardTarget
 
         fun anki(): AnkiBackend
 
@@ -139,14 +139,14 @@ class ExtensionEngine(
         "addAudio" -> addAudio(message, setup(message))
         "openAnki" -> jsonOf("type" to "openAnki", "state" to setup(message).openAnki().wire)
         "enableCards" -> jsonOf("type" to "enableCards", "enabled" to setup(message).enableCards())
-        "cardLook" -> cardLook(message.string("translation"), setup(message))
+        "cardLook" -> cardLook(message, setup(message))
         else -> failure("Mizune doesn't know \"$type\"; it may need updating")
     }
 
     private fun hello(setup: Setup): JsonObject = jsonOf(
         "type" to "hello",
         "protocol" to PROTOCOL,
-        "dictionaries" to database.dictionaries().count { it.enabled },
+        "dictionaries" to database.dictionaries().count { it.enabled && it.termCount > 0 },
         "anki" to setup.ankiEnabled,
     ).let { JsonObject(it + setup.hello().mapValues { (_, v) -> toJson(v) }) }
 
@@ -155,10 +155,11 @@ class ExtensionEngine(
      * cards: whether they're on, where they go, and the note type's own templates and CSS over a
      * sample card's fields ("look"; none where Anki can't say and the note type isn't Mizune's own).
      */
-    private fun cardLook(translation: String, setup: Setup): JsonObject {
+    private fun cardLook(message: JsonObject, setup: Setup): JsonObject {
         if (!setup.ankiEnabled) return jsonOf("type" to "cardLook", "enabled" to false)
+        val translation = message.string("translation")
         val target = try {
-            setup.cardTarget()
+            setup.cardTarget(message.string("translationHint"))
         } catch (e: AnkiException) {
             return jsonOf("type" to "cardLook", "enabled" to true, "message" to e.message)
         }
@@ -167,7 +168,8 @@ class ExtensionEngine(
             (setup.anki() as? AnkiConnect)?.let { sampleCard(database, it.templates(noteType), it.styling(noteType), target.format, translation) }
         } catch (e: AnkiException) {
             null
-        } ?: sampleCard(database, MizuneNoteType.templates, MizuneNoteType.css, target.format, translation).takeIf { noteType == MizuneNoteType.NAME }
+        } ?: sampleCard(database, MizuneNoteType.templates, MizuneNoteType.css(target.translationHint), target.format, translation)
+            .takeIf { noteType == MizuneNoteType.NAME }
         return jsonOf(
             "type" to "cardLook", "enabled" to true,
             "deck" to target.deck, "noteType" to noteType, "tags" to target.tags.joinToString(" "),
@@ -256,7 +258,7 @@ class ExtensionEngine(
         val bytes = Base64.decode(message.string("data"))
         val text = SubtitleEncoding.decode(bytes, name, listOf(setup.targetLanguage))
         val track = SubtitleFiles.parseSidecar(name, text)
-            ?: return failure("There are no lines in $name that Mizune can read")
+            ?: return failure("There are no lines in $name that Mizune can read", "noSubtitleLines")
         return jsonOf("type" to "subtitles", "cues" to track.cues.map { mapOf("start" to it.start, "end" to it.end, "text" to it.text) })
     }
 
@@ -269,7 +271,9 @@ class ExtensionEngine(
     private fun card(message: JsonObject, setup: Setup): Card {
         if (!setup.ankiEnabled) throw Refused(failure("Turn on Anki cards in Mizune's settings first", "cardsOff"))
         val target = try {
-            setup.cardTarget().let { if (message["anyway"].boolean() == true) it.copy(allowDuplicates = true) else it }
+            setup.cardTarget(message.string("translationHint")).let {
+                if (message["anyway"].boolean() == true) it.copy(allowDuplicates = true) else it
+            }
         } catch (e: AnkiException) {
             // reaching Anki for the note type's fields: said as the card's own would be
             if (e is AnkiUnreachable || e is AnkiNotAllowed) throw e
@@ -347,7 +351,10 @@ class ExtensionEngine(
         )
         val added = CardWriter(setup.anki()).add(card.word, card.target, setup.media(attachments))
         val missing = added.missing.joinToString(" or ").ifEmpty { null }
-        jsonOf("type" to "added", "noteId" to added.noteId, "message" to "Added ${card.expression} to Anki" + (missing?.let { " (no $it)" } ?: ""))
+        jsonOf(
+            "type" to "added", "noteId" to added.noteId, "missing" to added.missing,
+            "message" to "Added ${card.expression} to Anki" + (missing?.let { " (no $it)" } ?: ""),
+        )
     }
 
     /** The line's audio for a card that went in without it, the toolbar button having let the page record it (Chrome). */

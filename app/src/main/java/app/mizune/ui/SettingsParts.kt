@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mizune.R
@@ -99,22 +102,21 @@ fun LanguageRow(
     allowNone: Boolean,
     onSelect: (String?) -> Unit,
 ) {
-    var choice by remember { mutableStateOf(selected) }
     var open by remember { mutableStateOf(false) }
-    val described = listOfNotNull(description, note(choice)).joinToString(" ").ifEmpty { null }
+    val described = listOfNotNull(description, note(selected)).joinToString(" ").ifEmpty { null }
     SettingRow(title = title, description = described) {
         Box {
-            OutlinedButton(onClick = { open = true }) {
-                Text((choice?.let { SubtitleFiles.language(it)?.name ?: it } ?: "Off") + "  ▾")
+            OutlinedButton(onClick = { open = true }, modifier = Modifier.widthIn(max = 184.dp)) {
+                Text((selected?.let(::languageLabel) ?: tr("Off")) + "  ▾", maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
                 if (allowNone) {
-                    DropdownMenuItem(text = { Text("Off") }, onClick = { choice = null; onSelect(null); open = false })
+                    DropdownMenuItem(text = { Text(tr("Off")) }, onClick = { onSelect(null); open = false })
                 }
                 SubtitleFiles.LANGUAGES.forEach { language ->
                     DropdownMenuItem(
-                        text = { Text(language.name) },
-                        onClick = { choice = language.code; onSelect(language.code); open = false },
+                        text = { Text(languageLabel(language.code)) },
+                        onClick = { onSelect(language.code); open = false },
                     )
                 }
             }
@@ -124,10 +126,10 @@ fun LanguageRow(
 
 /** Said wherever a peek language is picked: the subtitles are the user's own, and which can't be read. */
 fun peekLanguageNote(code: String): String {
-    val name = SubtitleFiles.language(code)?.name ?: code
-    val files = "Mizune doesn't translate or download subtitles, so $name ones need to be in the video or in a file beside it."
+    val name = languageLabel(code)
+    val files = tr("To peek in {0}, use a subtitle track in the video or add a subtitle file. Mizune doesn’t translate subtitles.", name)
     if (ImageSubtitles.model(code) != null) return files
-    return "$files Picture subtitles can only be read in English and Japanese for now."
+    return files + " " + tr("Picture subtitles can only be read in English and Japanese on Android.")
 }
 
 /**
@@ -151,13 +153,13 @@ fun AppFooter(version: String, update: AppUpdateState, updatePill: @Composable (
         Column(Modifier.weight(1f)) {
             Text("Mizune", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Version $version" + if (update == AppUpdateState.UpToDate) " · the latest" else "",
+                tr("Version {0}", version) + if (update == AppUpdateState.UpToDate) tr(" · the latest") else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             (update as? AppUpdateState.Waiting)?.let {
                 Text(
-                    "${it.version} waits for an unmetered connection",
+                    tr("{0} waits for an unmetered connection", it.version),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

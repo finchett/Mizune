@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import app.mizune.MainActivity
 import app.mizune.R
+import app.mizune.ui.tr
 
 /**
  * Foreground service held while a video plays, so the sound carries on with the phone locked
@@ -23,7 +24,7 @@ class PlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, tr("Playback"), NotificationManager.IMPORTANCE_LOW),
         )
         val open = PendingIntent.getActivity(
             this, 0,

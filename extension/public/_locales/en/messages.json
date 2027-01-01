@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Look words up in Japanese subtitles and add them to Anki, on Netflix, YouTube and other sites. With the Mizune app, or on its own."
+  },
+  "title": {
+    "message": "Mizune: click to turn it on in this tab"
+  },
+  "toggle": {
+    "message": "Turn Mizune on or off in this tab"
+  }
+}

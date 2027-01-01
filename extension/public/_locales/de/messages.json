@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Japanische Wörter auf Netflix, YouTube und anderen Websites nachschlagen und in Anki speichern. Mit oder ohne Mizune-App."
+  },
+  "title": {
+    "message": "Mizune: Zum Einschalten in diesem Tab klicken"
+  },
+  "toggle": {
+    "message": "Mizune in diesem Tab ein- oder ausschalten"
+  }
+}

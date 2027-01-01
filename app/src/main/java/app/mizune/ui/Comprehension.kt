@@ -13,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.mizune.App
 import app.mizune.anki.AnkiDroid
-import app.mizune.dictionary.BundledDictionaries
 import app.mizune.servers.ServerCopy
 import app.mizune.servers.playable
 import app.mizune.dictionary.CatalogDictionaries
@@ -99,7 +98,7 @@ internal fun rememberEpisodeScore(
     visible: () -> Boolean = { true },
 ): AndroidScore? {
     if (known == null || track?.pictures != null) return null
-    val setup by BundledDictionaries.status.collectAsState()
+    val setup by CatalogDictionaries.status.collectAsState()
     if (setup != null) return null
     val target = app.prefs.targetLanguage
     val peek = app.prefs.peekLanguage
@@ -313,7 +312,7 @@ internal class BackgroundScoring(private val app: App) {
 /** Runs [BackgroundScoring] while the library is in front, starting again when what it counts may have changed. */
 @Composable
 internal fun ScoreInBackground(app: App, known: Set<String>?, root: LibraryFile?) {
-    val setup by BundledDictionaries.status.collectAsState()
+    val setup by CatalogDictionaries.status.collectAsState()
     if (known == null || setup != null) return
     val installs by CatalogDictionaries.installs.collectAsState()
     val dictionaries = installs.count { it.value == CatalogDictionaries.Install.Done }

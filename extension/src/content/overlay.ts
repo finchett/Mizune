@@ -1,6 +1,7 @@
 // What Mizune draws over the site's video: the line, the lookup above it, a notice, and a
 // prompt. It lives in a shadow root, so the site's styles can't reach it, and sits in the
 // full-screen element when there is one, so it stays in view.
+import { localise, tr } from '../language';
 import { paintWords } from './vocabulary';
 import { origin, placeInPage, placingInPage } from './origin';
 import { Colors, Entry } from '../shared';
@@ -102,6 +103,10 @@ export class Overlay {
   private overStack = false;
 
   constructor(private events: OverlayEvents) {
+    // The video, timeline and Japanese word hit targets use physical left-to-right geometry.
+    this.host.dir = 'ltr';
+    this.localise();
+    this.line.lang = 'ja';
     const style = document.createElement('style');
     style.textContent = STYLES + CONTROL_STYLES + PANEL_STYLES + TRANSCRIPT_STYLES + SIMPLE_STYLES + MENU_STYLES + TUTORIAL_STYLES + EPISODE_STYLES + MAKING_STYLES;
     // the switch, one for both, pinned to the corner, so it goes with it as the box changes size
@@ -160,6 +165,10 @@ export class Overlay {
       else this.events.point(from);
     });
     this.lookup.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+  }
+
+  localise() {
+    for (const element of [this.noticeEl, this.promptEl, this.lookup, this.drop]) localise(element);
   }
 
   // ---- placement ----------------------------------------------------------------------------
@@ -323,9 +332,13 @@ export class Overlay {
       this.lineText = '';
       this.chars = [];
       const span = typeof peek === 'string' ? h('div', 'peek', peek) : h('div', 'peek none', peek.none);
+      if (typeof peek === 'string') span.dir = 'auto';
+      else localise(span);
+      this.line.removeAttribute('lang');
       this.line.replaceChildren(span);
       return;
     }
+    this.line.lang = 'ja';
     if (text !== this.lineText) {
       this.lineText = text;
       this.hovered = null;
@@ -505,7 +518,7 @@ export class Overlay {
         const file = input.files?.[0];
         if (file) this.events.file(file);
       });
-      const choose = h('button', 'main', 'Choose a file…');
+      const choose = h('button', 'main', tr('Choose a file…'));
       choose.addEventListener('click', () => input.click());
       row.append(input, choose);
     }
@@ -524,15 +537,15 @@ export class Overlay {
     }
     this.promptEl.replaceChildren(heading, text, row);
     this.promptEl.hidden = false;
-    this.asking = 'prompt';
+    this.asking = chooseFile ? 'file' : 'prompt';
   }
 
   /** What's in the prompt's place: a question (for a subtitle file, say), or a card's dialog. */
-  private asking: 'prompt' | 'dialog' = 'prompt';
+  private asking: 'prompt' | 'file' | 'dialog' = 'prompt';
 
-  /** Puts the prompt away if it's a question ([prompt]), not a card's dialog, which waits for its own answer. */
-  closeQuestion() {
-    if (this.asking === 'prompt') this.closePrompt();
+  /** A new subtitle track answers only the question about choosing a file. */
+  closeFileQuestion() {
+    if (this.asking === 'file') this.closePrompt();
   }
 
   /** Puts the notice away now, if it's the one saying [text] (or any, without [text]). */
@@ -555,9 +568,9 @@ export class Overlay {
     const parts: Node[] = [h('h2', undefined, spec.title), h('p', undefined, spec.body)];
     if (spec.code) {
       const code = h('div', 'code');
-      const copy = h('button', undefined, 'Copy');
+      const copy = h('button', undefined, tr('Copy'));
       copy.addEventListener('click', () => {
-        navigator.clipboard.writeText(spec.code!.value).then(() => (copy.textContent = 'Copied'), () => {});
+        navigator.clipboard.writeText(spec.code!.value).then(() => (copy.textContent = tr('Copied')), () => {});
       });
       code.append(h('span', 'label', spec.code.label), h('span', 'value', spec.code.value), copy);
       parts.push(code);
@@ -577,7 +590,7 @@ export class Overlay {
         item.append(words);
         list.append(item);
       }
-      how.append(h('summary', undefined, 'Show me how'), list);
+      how.append(h('summary', undefined, tr('Show me how')), list);
       parts.push(how);
     }
     const row = h('div', 'buttons');
@@ -586,7 +599,7 @@ export class Overlay {
       const box = h('input');
       box.type = 'checkbox';
       box.addEventListener('change', () => spec.quiet!(box.checked));
-      label.append(box, 'Don’t show this again');
+      label.append(box, tr('Don’t show this again'));
       row.append(label);
     }
     for (const b of spec.buttons) {

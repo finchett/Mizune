@@ -42,7 +42,7 @@ enum class ScoreBand(val color: Color) {
 }
 
 /** What the badge's figure means, for its tooltip and for screen readers. */
-fun scoreExplanation(percent: Int): String = "$percent% of words are in your Anki decks"
+fun scoreExplanation(percent: Int): String = tr("{0}% of words are in your Anki decks", percent)
 
 /**
  * The percentage on a video's picture. Until it's known, a null [percent] holds its place with a
@@ -52,7 +52,7 @@ fun scoreExplanation(percent: Int): String = "$percent% of words are in your Ank
 fun ScoreBadge(percent: Int?, target: Int, modifier: Modifier = Modifier) {
     val arrived = remember { Animatable(0f) }
     LaunchedEffect(percent != null) { arrived.animateTo(if (percent != null) 1f else 0f, tween(250)) }
-    val description = percent?.let(::scoreExplanation) ?: "Working out known words"
+    val description = percent?.let(::scoreExplanation) ?: tr("Working out known words")
     val waiting = Color.Black.copy(alpha = 0.24f)
     Box(
         modifier.clearAndSetSemantics { contentDescription = description }

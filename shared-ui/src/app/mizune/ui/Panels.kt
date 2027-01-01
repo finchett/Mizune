@@ -274,8 +274,8 @@ fun DictionaryPanel(
     hasDictionaries: Boolean,
     setupStatus: String?,
     noDictionariesMessage: String =
-        "No dictionaries yet. Import a Yomitan dictionary (e.g. Jitendex) under Dictionaries & settings.",
-    nothingFoundMessage: String = "Nothing to look up here. Tap or drag across a word to try another spot.",
+        tr("No dictionaries yet. Import a Yomitan dictionary (e.g. Jitendex) under Dictionaries & settings."),
+    nothingFoundMessage: String = tr("Nothing to look up here. Tap or drag across a word to try another spot."),
     listState: LazyListState? = null,
     /** Drawn at the end of each entry's headword, e.g. a button that makes a card of it. */
     entryAction: (@Composable (TermEntry) -> Unit)? = null,
@@ -288,7 +288,7 @@ fun DictionaryPanel(
     Column(Modifier.fillMaxSize()) {
         val result = lookup.result
         when {
-            !hasDictionaries && setupStatus != null -> Message("$setupStatus\nThis only happens once.")
+            !hasDictionaries && setupStatus != null -> Message(tr("{0}\nThis only happens once.", setupStatus))
             !hasDictionaries -> Message(noDictionariesMessage)
             // nothing while a lookup runs: it finishes in milliseconds and a spinner just flickers
             result == null -> Unit
@@ -351,14 +351,14 @@ private fun TermCard(entry: TermEntry, colors: GlossaryColors, action: (@Composa
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (entry.reasons.isNotEmpty()) {
                     Text(
-                        "« " + entry.reasons.joinToString(" « "),
+                        "« " + entry.reasons.joinToString(" « ") { tr(it) },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
                 entry.frequencies.forEach { Chip("${it.dictionaryTitle} ${it.display}", MaterialTheme.colorScheme.tertiary) }
                 if (entry.pitchPositions.isNotEmpty()) {
-                    Chip("pitch " + entry.pitchPositions.joinToString(" ") { "[$it]" }, MaterialTheme.colorScheme.primary)
+                    Chip(tr("pitch ") + entry.pitchPositions.joinToString(" ") { "[$it]" }, MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -398,7 +398,7 @@ private fun TermCard(entry: TermEntry, colors: GlossaryColors, action: (@Composa
                 forms.forEach { definition ->
                     val rendered = remember(definition.glossaryJson, colors) { Glossary.render(definition.glossaryJson, colors) }
                     Text(
-                        "Other forms: " + rendered.text.lines().joinToString("、") { it.substringAfter(". ").trim() },
+                        tr("Other forms: ") + rendered.text.lines().joinToString("、") { it.substringAfter(". ").trim() },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

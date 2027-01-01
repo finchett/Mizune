@@ -19,8 +19,8 @@ export interface Site {
   requestSubtitles?(languages: string[]): void;
   /** Gets the page to say what show this is, with its seasons and episodes, where it can. */
   requestShow?(): void;
-  /** Every subtitle track and audio track the site's player has, where it says. */
-  trackList?(): Promise<SiteTracks | null>;
+  /** Every subtitle and audio track, plus any saved translation languages. */
+  trackList?(translations?: string[]): Promise<SiteTracks | null>;
   /** Gets the player to download one of its subtitle tracks; whether it came. */
   fetchTrack?(id: string): Promise<boolean>;
   setAudio?(id: string): Promise<boolean>;
@@ -89,8 +89,8 @@ export interface Playback {
 
 /** The tracks a site's player has, for the track menu. */
 export interface SiteTracks {
-  subtitles: { id: string; language: string; label: string; captions: boolean; machine?: boolean }[];
-  audio: { id: string; language: string; label: string; selected: boolean }[];
+  subtitles: { id: string; language: string; label: string; captions: boolean; machine?: boolean; translated?: boolean }[];
+  audio: { id: string; language: string; label: string; selected: boolean; dubbed?: boolean }[];
 }
 
 /** The site's own controls, which Mizune's replace while it's on. */
@@ -661,8 +661,8 @@ class YouTubeSite extends ElementSite {
     command('subtitles', { languages });
   }
 
-  async trackList(): Promise<SiteTracks | null> {
-    const { ok, data } = await command('trackList');
+  async trackList(translations: string[] = []): Promise<SiteTracks | null> {
+    const { ok, data } = await command('trackList', { translations });
     return ok ? data : null;
   }
 

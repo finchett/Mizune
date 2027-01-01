@@ -2,6 +2,9 @@
 // lookup through the dictionaries in their order, the player stopping (or not) at each line, the
 // player in its theme, an Anki card as it'll be made, and the keyboard with the player's keys.
 // Drawn from the settings as they are, so a change shows here as it's made.
+import { LINE, PEEKS } from './peek-example';
+export { PEEKS } from './peek-example';
+import { tr } from './language';
 import { bandFor, bandColour } from './word-colours';
 import { capLabel } from './content/keys';
 import { h } from './dom';
@@ -9,7 +12,8 @@ import { PlayerSettings } from './player-settings';
 import { canRunScripts, CardLook, PLAIN_LOOK, sideFrame, sides } from './anki-card';
 import { sceneElement } from './scene';
 import { AnkiState, Dictionary, LANGUAGES } from './setup';
-import { Settings } from './shared';
+import { Entry, Settings } from './shared';
+import { glossaryText } from './content/glossary';
 import { luminance } from './themes';
 
 export interface PreviewState {
@@ -19,6 +23,7 @@ export interface PreviewState {
   /** The app's version while it answers lookups. */
   app: string | undefined;
   dictionaries: Dictionary[] | null;
+  example: Entry | null;
   anki: AnkiState | null;
   /** With the app in use: how it makes a card, as it says; 'unknown' from an app too old to say; null till it has. */
   appCard: AppCard | 'unknown' | null;
@@ -69,18 +74,6 @@ function frame(label: string, caption: string | null, ...stage: HTMLElement[]): 
   return box;
 }
 
-const LINE = '今日はいい天気ですね';
-
-/** The line in each language there is to peek in. */
-export const PEEKS: Record<string, string> = {
-  ar: 'الطقس جميل اليوم، أليس كذلك؟', zh: '今天天气真好啊。', nl: 'Mooi weer vandaag, hè?', en: 'Nice weather today, isn’t it?',
-  fr: 'Il fait beau aujourd’hui, n’est-ce pas ?', de: 'Schönes Wetter heute, nicht wahr?', hi: 'आज मौसम अच्छा है, है ना?',
-  id: 'Cuacanya bagus hari ini, ya?', it: 'Che bella giornata oggi, vero?', ja: LINE, ko: '오늘 날씨 좋네요.',
-  pl: 'Ładna dziś pogoda, prawda?', pt: 'Que tempo bom hoje, não é?', ru: 'Сегодня хорошая погода, правда?',
-  es: 'Hace buen tiempo hoy, ¿verdad?', th: 'วันนี้อากาศดีนะ', tr: 'Bugün hava çok güzel, değil mi?',
-  uk: 'Сьогодні гарна погода, правда?', vi: 'Hôm nay trời đẹp nhỉ.',
-};
-
 /** A line with one of its words looked up. */
 function lookedUp(): HTMLElement {
   const line = h('div', 'pv-line');
@@ -95,9 +88,9 @@ function general(state: PreviewState): Preview {
   // the button as it shows in the toolbar: off, off on a video Mizune could start on, and on
   const states = h('div', 'pv-button-states');
   for (const [file, text] of [
-    ['off-32', 'Off in the tab'],
-    ['can-32', 'Off, on a video with Japanese subtitles'],
-    ['32', 'On in the tab'],
+    ['off-32', tr('Off in the tab')],
+    ['can-32', tr('Off, on a video with Japanese subtitles')],
+    ['32', tr('On in the tab')],
   ]) {
     const icon = h('img');
     icon.src = `icons/${file}.png`;
@@ -106,16 +99,19 @@ function general(state: PreviewState): Preview {
   }
 
   const peek = state.player.peekLanguage;
-  const name = LANGUAGES.find(([code]) => code === peek)?.[1];
+  const chosen = LANGUAGES.find(([code]) => code === peek)?.[1];
+  const name = chosen && tr(chosen);
   const video = h('div', 'pv-video pv-scene');
   video.append(sceneElement());
   const lines = h('div', 'pv-peek');
   const ja = h('div', 'pv-sub', LINE);
   ja.lang = 'ja';
+  ja.dir = 'ltr';
   lines.append(ja);
   if (peek) {
     const other = h('div', 'pv-sub pv-other', PEEKS[peek] ?? '');
     other.lang = peek;
+    other.dir = 'auto';
     lines.append(other);
     lines.classList.add('peeking');
   }
@@ -123,21 +119,24 @@ function general(state: PreviewState): Preview {
   const key = state.player.keys.Peek?.[0];
   return {
     element: append(h('div', 'pv-stack'),
-      frame('The toolbar’s button', 'Click it to turn Mizune on or off in a tab.', states),
-      frame('Peeking', peek
-        ? `Hold ${key ? capLabel(key) : 'the line'} and the line shows in ${name}.`
-        : 'Peeking’s off: the line stays in Japanese.', video)),
+      frame(tr('The toolbar’s button'), tr('Click it to turn Mizune on or off in a tab.'), states),
+      frame(tr('Peeking'), peek
+        ? tr("Hold {0} and the line shows in {1}.", key ? capLabel(key) : tr('the line'), name)
+        : tr('Peeking’s off: the line stays in Japanese.'), video)),
   };
 }
 
 // ---- Dictionaries: a lookup through them, in their order ----------------------------------------
 
-const GLOSSES = [
-  ['weather', 'the elements'],
-  ['fair weather', 'fine weather', 'sunshine'],
-  ['the weather, as something to talk about'],
-  ['mood', 'temper'],
-];
+function meaningsOf(example: Entry | null) {
+  const result = new Map<string, string[]>();
+  for (const d of example?.definitions ?? []) {
+    if (d.definitionTags.split(' ').includes('forms')) continue;
+    const glosses = glossaryText(d.glossary).split('\n').map((line) => line.replace(/^\d+\.\s*/, '').trim()).filter(Boolean);
+    if (glosses.length) result.set(d.dictionary, [...(result.get(d.dictionary) ?? []), ...glosses]);
+  }
+  return result;
+}
 
 function dictionaries(state: PreviewState): Preview {
   const panel = h('div', 'pv-panel');
@@ -155,31 +154,26 @@ function dictionaries(state: PreviewState): Preview {
     block.style.setProperty('--i', String(i));
     return block;
   };
-  let caption: string;
-  if (state.app !== undefined) {
-    panel.append(entry('The app’s dictionaries', GLOSSES[0], 0));
-    caption = 'Words are looked up in the app’s dictionaries, in the order set there.';
+  let caption = state.app !== undefined
+    ? tr('Words are looked up in the app’s dictionaries, in the order set there.')
+    : tr('A word’s meanings come from each dictionary in turn, top first. Ones turned off are left out.');
+  const meanings = meaningsOf(state.example);
+  if (state.app === undefined && !state.dictionaries?.some((d) => d.enabled && d.terms)) {
+    head.replaceWith(h('div', 'pv-empty', tr('No dictionaries yet. Add one in the extension’s options.')));
+    caption = state.dictionaries?.some((d) => d.terms > 0)
+      ? tr('With every dictionary turned off, words aren’t looked up. Turn one on to have them back.')
+      : tr('Words are looked up once there’s a dictionary: download one, or import a Yomitan dictionary.');
+  } else if (meanings.size) {
+    const tags = h('div', 'pv-tags');
+    for (const f of state.example?.frequencies ?? []) {
+      tags.append(keyed(h('span', 'pv-chip pv-freq', f.dictionary), `freq:${f.dictionary}`));
+    }
+    if (tags.childElementCount) head.append(tags);
+    [...meanings].forEach(([title, lines], i) => panel.append(entry(title, lines.slice(0, 3), i)));
   } else {
-    const on = (state.dictionaries ?? []).filter((d) => d.enabled);
-    const terms = on.filter((d) => d.terms > 0);
-    const counts = on.filter((d) => d.terms === 0 && d.meta > 0);
-    if (counts.length) {
-      const tags = h('div', 'pv-tags');
-      for (const d of counts) tags.append(keyed(h('span', 'pv-chip pv-freq', d.title), `freq:${d.title}`));
-      head.append(tags);
-    }
-    if (terms.length) {
-      terms.forEach((d, i) => panel.append(entry(d.title, GLOSSES[i % GLOSSES.length], i)));
-      caption = 'A word’s meanings come from each dictionary in turn, top first. Ones turned off are left out.';
-    } else {
-      // the extension has no dictionary of its own: without one on, a lookup finds nothing, as in the player
-      head.replaceWith(h('div', 'pv-empty', 'No dictionaries yet. Add one in the extension’s options.'));
-      caption = (state.dictionaries ?? []).some((d) => d.terms > 0)
-        ? 'With every dictionary turned off, words aren’t looked up. Turn one on to have them back.'
-        : 'Words are looked up once there’s a dictionary: download one, or import a Yomitan dictionary.';
-    }
+    panel.append(h('div', 'pv-empty', tr('No definition for 天気.')));
   }
-  return { element: frame('A lookup', caption, panel) };
+  return { element: frame(tr('A lookup'), caption, panel) };
 }
 
 // ---- Playback: the player beside its study panel, going from line to line ------------------------
@@ -226,7 +220,7 @@ function playback(state: PreviewState): Preview {
   const sub = h('div', 'pv-sub');
   sub.lang = 'ja';
   const badge = h('div', 'pv-badge');
-  const copied = h('div', 'pv-toast', 'Copied');
+  const copied = h('div', 'pv-toast', tr('Copied'));
   video.append(scene, sub, badge, copied);
   const panel = h('div', 'pv-pb-panel');
   // the card a step off the panel: the more for a panel at or near black
@@ -246,7 +240,9 @@ function playback(state: PreviewState): Preview {
   const reading = h('div', 'pv-pb-reading', 'てんき');
   const word = h('div', 'pv-pb-word', '天気');
   reading.lang = word.lang = 'ja';
-  cardIn.append(cardLine, h('div', 'pv-pb-rule'), reading, word, h('div', 'pv-pb-meaning', 'weather'), h('div', 'pv-pb-gap'), h('div', 'pv-pb-save', '+  Save word'));
+  const meanings = [...meaningsOf(state.example).values()].flat().slice(0, 3);
+  if (!meanings.length) meanings.push(tr('weather'));
+  cardIn.append(cardLine, h('div', 'pv-pb-rule'), reading, word, h('div', 'pv-pb-meaning', meanings[0]), h('div', 'pv-pb-gap'), h('div', 'pv-pb-save', tr('+  Save word')));
   card.append(cardIn);
   const full = h('div', 'pv-pb-full');
   const fullIn = h('div', 'pv-pb-full-in');
@@ -257,9 +253,9 @@ function playback(state: PreviewState): Preview {
   head.lang = 'ja';
   head.append(h('b', undefined, '天気'), h('span', undefined, 'てんき'));
   fullEntry.append(head);
-  GLOSSES.slice(0, 3).forEach((meanings, k) => {
+  meanings.forEach((meaning, k) => {
     const sense = h('div', 'pv-pb-sense');
-    sense.append(h('span', undefined, String(k + 1)), meanings.join('; '));
+    sense.append(h('span', undefined, String(k + 1)), meaning);
     fullEntry.append(sense);
   });
   fullIn.append(fullLine, h('div', 'pv-pb-full-rule'), fullEntry);
@@ -400,13 +396,13 @@ function playback(state: PreviewState): Preview {
   frameId = requestAnimationFrame(tick);
 
   const said = [
-    autoPause ? 'It stops at the end of each line' : 'It plays straight on from line to line',
-    pauseOnLookup ? 'pauses while a word’s looked up' : 'keeps playing while a word’s looked up',
-    copyLines ? 'and copies each line as it comes.' : 'and leaves the clipboard alone.',
+    autoPause ? tr('It stops at the end of each line') : tr('It plays straight on from line to line'),
+    pauseOnLookup ? tr('pauses while a word’s looked up') : tr('keeps playing while a word’s looked up'),
+    copyLines ? tr('and copies each line as it comes.') : tr('and leaves the clipboard alone.'),
   ];
-  const lookup = simpleLookup ? 'A word opens on a card among the lines around it.' : 'A word opens in full, from every dictionary.';
+  const lookup = simpleLookup ? tr('A word opens on a card among the lines around it.') : tr('A word opens in full, from every dictionary.');
   return {
-    element: frame('Playing', `${said[0]}, ${said[1]}, ${said[2]} ${lookup}`, box),
+    element: frame(tr('Playing'), `${said[0]}, ${said[1]}, ${said[2]} ${lookup}`, box),
     stop: () => cancelAnimationFrame(frameId),
   };
 }
@@ -436,9 +432,9 @@ function appearance(state: PreviewState): Preview {
   bar.append(h('i', 'pv-play'), h('i', 'pv-progress'));
   player.append(area, side, bar);
   return {
-    element: frame('The player', [
-      state.fill ? 'The picture fills its area, its edges cropped' : 'The whole picture shows, with bars where it’s wider',
-      state.rounded ? 'framed with rounded corners.' : 'edge to edge.',
+    element: frame(tr('The player'), [
+      state.fill ? tr('The picture fills its area, its edges cropped') : tr('The whole picture shows, with bars where it’s wider'),
+      state.rounded ? tr('framed with rounded corners.') : tr('edge to edge.'),
     ].join(', '), player),
   };
 }
@@ -457,17 +453,17 @@ function ankiCard(state: PreviewState): Preview {
   const card = h('div', on ? 'pv-anki' : 'pv-anki off');
   const where = h('div', 'pv-where');
   where.append(
-    h('span', undefined, deck || 'No deck yet'), h('span', 'pv-sep', '›'),
-    h('span', undefined, noteType || 'No note type yet'),
+    h('span', undefined, deck || tr('No deck yet')), h('span', 'pv-sep', '›'),
+    h('span', undefined, noteType || tr('No note type yet')),
   );
   // the note type's own look once AnkiConnect's said what it is (Mizune's own without it), else Anki's plain one
   const said = own ? anki?.look : theirs?.look;
   const real = said?.templates.length ? said : null;
-  const look = real ?? PLAIN_LOOK;
+  const look = real ?? { ...PLAIN_LOOK, fields: { ...PLAIN_LOOK.fields, Meaning: tr(PLAIN_LOOK.fields.Meaning) } };
   const faces = h('div', 'pv-card-sides');
   for (const side of sides(look, { Tags: tagged, Deck: deck, Type: noteType }, { dark: isDark(), animated: own ? settings.imageAnimated : state.appAnimated })) {
     const face = h('div', 'pv-card-face');
-    face.append(h('div', 'pv-card-label', side.name), sideFrame(side));
+    face.append(h('div', 'pv-card-label', tr(side.name === 'Front' ? 'Card front' : 'Card back')), sideFrame(side));
     faces.append(face);
   }
   const tags = h('div', 'pv-tags');
@@ -477,25 +473,25 @@ function ankiCard(state: PreviewState): Preview {
   card.append(faces);
   if (tags.childElementCount) card.append(tags);
   const drawn = () => {
-    const more = real!.templates.length > 1 ? ` The first of its ${real!.templates.length} cards.` : '';
+    const more = real!.templates.length > 1 ? tr(" The first of its {0} cards.", real!.templates.length) : '';
     const scripted = real!.templates[0] && /<script/i.test(real!.templates[0].front + real!.templates[0].back);
-    const scripts = scripted && !canRunScripts() ? ' Its scripts don’t run in this browser’s preview.' : '';
-    return `As Anki shows it, with ${noteType}’s own look.${more}${scripts}`;
+    const scripts = scripted && !canRunScripts() ? tr(' Its scripts don’t run in this browser’s preview.') : '';
+    return tr("As Anki shows it, with {0}’s own look.{1}{2}", noteType, more, scripts);
   };
   let caption: string;
   if (!own) {
-    if (state.appCard === null) caption = 'Cards are made by the app, as its own Anki settings say.';
-    else if (!theirs) caption = 'Cards are made by the app, as its own Anki settings say. This Mizune is too old to say how its card looks, so this is Anki’s plain look.';
-    else if (!theirs.enabled) caption = 'Anki cards are off in the app.';
-    else if (theirs.message) caption = `${theirs.message}, in the app.`;
-    else if (!real) caption = `Made by the app, in ${noteType}. Anki has to be open for its own look to show here, so this is Anki’s plain one.`;
-    else caption = `${drawn()} Made by the app, as its own Anki settings say.`;
-  } else if (!settings.anki) caption = 'Anki cards are off.';
-  else if (!anki?.connected) caption = real ? 'Mizune’s own note type. It’s made in Anki, with the Mizune deck, once AnkiConnect answers.'
-    : 'Anki’s plain look, for now. Once AnkiConnect answers, the card’s drawn as the note type has it.';
-  else if (!real) caption = 'Choose a note type, and the card’s drawn as it has it.';
-  else caption = `${drawn()} ` + (settings.warnDuplicates ? 'If the deck has the word already, it asks first.' : 'It’s made even if the deck has the word already.');
-  return { element: frame('A card', caption, card) };
+    if (state.appCard === null) caption = tr('Cards are made by the app, as its own Anki settings say.');
+    else if (!theirs) caption = tr('Cards are made by the app, as its own Anki settings say. This Mizune is too old to say how its card looks, so this is Anki’s plain look.');
+    else if (!theirs.enabled) caption = tr('Anki cards are off in the app.');
+    else if (theirs.message) caption = tr("{0}, in the app.", theirs.message);
+    else if (!real) caption = tr("Made by the app, in {0}. Anki has to be open for its own look to show here, so this is Anki’s plain one.", noteType);
+    else caption = tr("{0} Made by the app, as its own Anki settings say.", drawn());
+  } else if (!settings.anki) caption = tr('Anki cards are off.');
+  else if (!anki?.connected) caption = real ? tr('Mizune’s own note type. It’s made in Anki, with the Mizune deck, once AnkiConnect answers.')
+    : tr('Anki’s plain look, for now. Once AnkiConnect answers, the card’s drawn as the note type has it.');
+  else if (!real) caption = tr('Choose a note type, and the card’s drawn as it has it.');
+  else caption = `${drawn()} ` + (settings.warnDuplicates ? tr('If the deck has the word already, it asks first.') : tr('It’s made even if the deck has the word already.'));
+  return { element: frame(tr('A card'), caption, card) };
 }
 
 /** Whether the page is drawn dark, for Anki's night mode. */
@@ -554,7 +550,7 @@ function keyboard(state: PreviewState): Preview {
   board.append(bottom);
 
   const caption = h('div', 'pv-caption pv-says');
-  const idle = 'Keys lit do something in the player. Point at one, or at a row, to see which.';
+  const idle = tr('Keys lit do something in the player. Point at one, or at a row, to see which.');
   caption.textContent = idle;
   const say = (key: string | null) => {
     for (const el of keys.values()) el.classList.remove('lit');
@@ -565,7 +561,7 @@ function keyboard(state: PreviewState): Preview {
     }
     keys.get(key)?.classList.add('lit');
     const jobs = does.get(key);
-    caption.textContent = jobs ? jobs.map((j) => `${j.cap}: ${j.title}`).join(' · ') : `${capLabel(key)} isn’t used`;
+    caption.textContent = jobs ? jobs.map((j) => `${j.cap}: ${j.title}`).join(' · ') : tr("{0} isn’t used", capLabel(key));
     // and the rows those are, in the pane
     for (const job of jobs ?? []) {
       document.querySelector(`.row.key[data-k="r:${CSS.escape(job.title)}"]`)?.classList.add('pv-lit');
@@ -585,10 +581,10 @@ function keyboard(state: PreviewState): Preview {
         lit.push(job.cap);
       }
     }
-    caption.textContent = lit.length ? `${lit.join(' or ')}: ${title}` : `${title}: no key yet`;
+    caption.textContent = lit.length ? `${lit.join(tr(' or '))}: ${title}` : tr("{0}: no key yet", title);
   };
 
-  const block = frame('The keys', null, board);
+  const block = frame(tr('The keys'), null, board);
   block.append(caption);
   return { element: block, point };
 }

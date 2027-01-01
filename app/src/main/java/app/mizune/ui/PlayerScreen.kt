@@ -165,7 +165,6 @@ import app.mizune.servers.Opening
 import app.mizune.servers.SubtitleProblem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import app.mizune.dictionary.BundledDictionaries
 import app.mizune.dictionary.LookupResult
 import app.mizune.dictionary.TermEntry
 import app.mizune.player.MpvView
@@ -174,6 +173,8 @@ import app.mizune.player.PlayerCommand
 import app.mizune.triggers.ShoulderTriggers
 import app.mizune.player.PlayerCommands
 import app.mizune.player.PlayerSession
+import app.mizune.subs.Cue
+import app.mizune.subs.ImageSubtitles
 import app.mizune.subs.SubtitleFiles
 import app.mizune.subs.SubtitleTrack
 import app.mizune.subs.translationFor
@@ -188,8 +189,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.sign
-import app.mizune.subs.detail
-import app.mizune.subs.shortName
 
 
 /** Seconds covered by dragging across the full width of the video at normal speed. */
@@ -340,7 +339,9 @@ private const val PANEL_DOUBLE_TAP_MS = 180L
 /** Scrub speed multiplier when the finger has moved far up or down from where the drag began. */
 private const val SCRUB_MAX_SPEED = 10.0
 
-private const val NO_SUBTITLES = "No text subtitles found for this video"
+private val NO_SUBTITLES: String get() = tr("No text subtitles found for this video.")
+
+private data class SelectedWord(val start: Int, val maxLength: Int = Int.MAX_VALUE)
 
 @Composable
 fun PlayerScreen(
@@ -460,7 +461,7 @@ fun PlayerScreen(
         }
     }
 
-    var subtitleStatus by remember { mutableStateOf<String?>("Reading subtitles…") }
+    var subtitleStatus by remember { mutableStateOf<String?>(tr("Reading subtitles…")) }
     // the text tracks, read or not; picture tracks come in later
     var subtitlesRead by remember { mutableStateOf(false) }
     LaunchedEffect(video, opening) {
@@ -480,8 +481,8 @@ fun PlayerScreen(
             val primary = SubtitleFiles.pickPrimary(list, app.prefs.targetLanguage)
             session.setTracks(list, primary, SubtitleFiles.pickSecondary(list, primary, app.prefs.peekLanguage))
             subtitleStatus = if (primary == null) {
-                problems.firstOrNull()?.message(server)
-                    ?: remote?.let { (_, playback) -> app.serverSubtitles.pictureNote(playback, list) }
+                problems.firstOrNull()?.let { tr(it.message("{0}"), server) }
+                    ?: remote?.let { (_, playback) -> app.serverSubtitles.pictureNote(playback, list)?.let { tr(it) } }
                     ?: NO_SUBTITLES
             } else {
                 null
@@ -501,8 +502,11 @@ fun PlayerScreen(
                 }
             }
         }.getOrElse {
-            if (chosenTracks.isEmpty()) {
-                subtitleStatus = "Couldn't read subtitles: ${it.message}"
+            if (remote != null) {
+                // The server may still have a usable picture track when it cannot send the text.
+                if (problems.isEmpty()) problems += SubtitleProblem.of(it)
+            } else if (chosenTracks.isEmpty()) {
+                subtitleStatus = tr("Couldn't read subtitles: {0}", it.message)
                 subtitlesRead = true
                 return@LaunchedEffect
             }
@@ -516,9 +520,10 @@ fun PlayerScreen(
         // picture subtitles come in a moment later: their timing now, their text as they play
         withContext(Dispatchers.IO) {
             runCatching {
+                val wanted = ImageSubtitles.languages(languages) { app.prefs.trackChoice(video.key, it) }
                 when {
-                    video is PlayerVideo.Local -> app.subtitleLoader.openPictureTracks(video.file, text, languages)
-                    remote != null -> app.serverSubtitles.openPictures(video.key, text, remote.second) { problems += it }
+                    video is PlayerVideo.Local -> app.subtitleLoader.openPictureTracks(video.file, text, wanted)
+                    remote != null -> app.serverSubtitles.openPictures(video.key, text, remote.second, wanted) { problems += it }
                     else -> emptyList()
                 }
             }
@@ -532,18 +537,24 @@ fun PlayerScreen(
                     session.setTracks(all, primary, SubtitleFiles.pickSecondary(all, primary, app.prefs.peekLanguage))
                     subtitleStatus = null
                 } else if (current.isEmpty() && problems.isNotEmpty()) {
-                    subtitleStatus = problems.first().message(server)
+                    subtitleStatus = tr(problems.first().message("{0}"), server)
                 }
             }
-            .onFailure { app.logError("picture subtitles ${video.key}", it) }
+            .onFailure {
+                app.logError("picture subtitles ${video.key}", it)
+                if (session.tracks.value.isEmpty()) {
+                    subtitleStatus = if (remote == null) tr("Couldn't read picture subtitles")
+                    else tr(SubtitleProblem.of(it).message("{0}"), server)
+                }
+            }
 
         // none in the language studied: the subtitle sources may have some
         val before = subtitleStatus
         findChosenSubtitles(app, session, video) { finding ->
             val none = session.tracks.value.isEmpty()
             when (finding) {
-                is SubtitleSources.Finding.Looking -> if (none) subtitleStatus = "Looking on ${finding.source.name}…"
-                is SubtitleSources.Finding.LiningUp -> if (none) subtitleStatus = "Lining up subtitles from ${finding.source.name}…"
+                is SubtitleSources.Finding.Looking -> if (none) subtitleStatus = tr("Looking on {0}…", finding.source.name)
+                is SubtitleSources.Finding.LiningUp -> if (none) subtitleStatus = tr("Lining up subtitles from {0}…", finding.source.name)
                 is SubtitleSources.Finding.Found -> subtitleStatus = null
                 is SubtitleSources.Finding.Nothing ->
                     if (none) subtitleStatus = listOfNotNull((before ?: NO_SUBTITLES).trimEnd('.'), finding.note).joinToString(". ")
@@ -558,7 +569,7 @@ fun PlayerScreen(
 
     var lookup by remember { mutableStateOf<ActiveLookup?>(null) }
     var hasDictionaries by remember { mutableStateOf(true) }
-    val dictionarySetup by BundledDictionaries.status.collectAsState()
+    val dictionarySetup by CatalogDictionaries.status.collectAsState()
     // A frequency list can finish importing while a video is open.
     val installed by remember {
         CatalogDictionaries.installs.map { states ->
@@ -566,7 +577,7 @@ fun PlayerScreen(
         }.distinctUntilChanged()
     }.collectAsState(initial = emptySet())
     LaunchedEffect(dictionarySetup, installed) {
-        hasDictionaries = withContext(Dispatchers.IO) { app.dictionaryDatabase.dictionaries().any { it.enabled } }
+        hasDictionaries = withContext(Dispatchers.IO) { app.dictionaryDatabase.dictionaries().any { it.enabled && it.termCount > 0 } }
     }
 
     // each lookup gets a generation so a slow automatic lookup can't overwrite a newer one
@@ -574,7 +585,14 @@ fun PlayerScreen(
 
     // Once the viewer has tapped a word or used its card button, keep that lookup
     // until the line changes. Deck updates still recolour it and prepare the next line.
-    var pinnedLookup by remember { mutableStateOf(false) }
+    var pinnedLookup by remember { mutableStateOf<SelectedWord?>(null) }
+
+    fun lookupAt(text: String, start: Int, maxLength: Int): LookupResult =
+        runCatching {
+            if (maxLength == Int.MAX_VALUE) SubtitleLookup(app.lookup, text).at(start)
+            else app.lookup.lookup(text, start, maxLength)
+        }.onFailure { app.logError("lookup '$text' @$start", it) }.getOrNull()
+            ?: LookupResult(text, start, 0, emptyList())
 
     /** Lookup the user asked for: a tapped character, or a dragged selection (max [maxLength]). */
     fun startLookup(
@@ -583,38 +601,32 @@ fun PlayerScreen(
     ) {
         val generation = ++lookupGeneration
         if (showPopup == null) {
-            pinnedLookup = true
+            pinnedLookup = SelectedWord(start, maxLength)
             if (app.prefs.pauseOnLookup) session.pause()
             if (lookup?.lineIndex != line || lookup?.text != text) lookup = ActiveLookup(line, text, start)
         }
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    if (maxLength == Int.MAX_VALUE) SubtitleLookup(app.lookup, text).at(start)
-                    else app.lookup.lookup(text, start, maxLength)
-                }
-                    .onFailure { app.logError("lookup '$text' @$start", it) }
-                    .getOrNull()
-            }
+            val result = withContext(Dispatchers.IO) { lookupAt(text, start, maxLength) }
             if (generation != lookupGeneration) return@launch
             // Leave playback and the current card alone if the tap found no word.
             if (showPopup != null) {
-                if (session.lineIndex.value != line || result?.entries.isNullOrEmpty()) return@launch
+                if (session.lineIndex.value != line) return@launch
+                if (result.entries.isEmpty() && hasDictionaries && dictionarySetup == null) return@launch
                 showPopup()
-                pinnedLookup = true
+                pinnedLookup = SelectedWord(start, maxLength)
                 if (app.prefs.pauseOnLookup) session.pause()
             }
-            lookup = ActiveLookup(line, text, start, result ?: LookupResult(text, start, 0, emptyList()))
+            lookup = ActiveLookup(line, text, start, result)
         }
     }
 
     val saveAction = cardAction(app, session, lookup) {
-        pinnedLookup = true
+        if (pinnedLookup == null) pinnedLookup = lookup?.let { SelectedWord(it.start) }
         lookupGeneration++
     }
     val vocabulary = rememberVocabulary(app)
     val deck = vocabulary.dimmed
-    var words by remember { mutableStateOf<LineWords?>(null) }
+    var words by remember(installed) { mutableStateOf<LineWords?>(null) }
     val lineIndex by session.lineIndex.collectAsState()
     val linesRead by session.linesRead.collectAsState()
     // a picture line's text arrives after the line does; this changes when it does
@@ -638,18 +650,25 @@ fun PlayerScreen(
         }
         val same = lookup?.lineIndex == lineIndex && lookup?.text == text
         if (!same) {
-            pinnedLookup = false
+            pinnedLookup = null
             lookup = ActiveLookup(lineIndex, text, 0)
         }
         val index = lineIndex
-        if (!pinnedLookup) {
+        val selected = pinnedLookup
+        if (selected == null) {
             val generation = ++lookupGeneration
             val (split, found) = ahead?.takeIf { it.second.lineIndex == index && it.first.text == text }
                 ?: prepare(index, text)
             words = split
-            if (generation == lookupGeneration && !pinnedLookup) lookup = found
+            if (generation == lookupGeneration && pinnedLookup == null) lookup = found
         } else if (words?.text != text) {
-            words = withContext(Dispatchers.IO) { SubtitleLookup(app.lookup, text).split() }
+            // A dictionary finished installing. Keep the tapped word or the exact dragged range.
+            val generation = ++lookupGeneration
+            val (split, found) = withContext(Dispatchers.IO) {
+                SubtitleLookup(app.lookup, text).split() to lookupAt(text, selected.start, selected.maxLength)
+            }
+            words = split
+            if (generation == lookupGeneration) lookup = ActiveLookup(index, text, selected.start, found)
         }
         // Prepare both the spans and the card so the next line appears coloured immediately.
         val next = nextText?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
@@ -766,7 +785,7 @@ fun PlayerScreen(
                 Box(modifier.background(Color.Black)) {
                     if (opened is Opening.Failed) {
                         Text(
-                            opened.message,
+                            opened.displayMessage(),
                             color = Color.White,
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center,
@@ -1059,7 +1078,7 @@ private fun VideoArea(
         val enabled = !session.autoPause.value
         session.setAutoPause(enabled)
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        notice = if (enabled) "Stop at end of line: on" else "Stop at end of line: off"
+        notice = if (enabled) tr("Stop at end of line: on") else tr("Stop at end of line: off")
         noticeCount++
     }
 
@@ -1218,7 +1237,7 @@ private fun VideoArea(
                         }
                         if (fill != null && fill != session.fill.value) {
                             session.setFill(fill)
-                            notice = if (fill) "Fill" else "Fit"
+                            notice = if (fill) tr("Fill") else tr("Fit")
                             noticeCount++
                         }
                     }
@@ -1378,7 +1397,7 @@ private fun VideoArea(
                     .padding(horizontal = 24.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Next episode  ▶", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(tr("Next episode") + "  ▶", color = Color.White, style = MaterialTheme.typography.titleMedium)
                 Text(
                     nextEpisodeName.orEmpty(),
                     color = Color.White.copy(alpha = 0.7f),
@@ -1543,7 +1562,7 @@ private fun BoxScope.LineOverVideo(
             ) {
                 PhoneLookup(
                     app, lookup, words?.takeIf { it.text == lookup.text }, vocabulary, hasDictionaries, dictionarySetup,
-                    translation = cue?.let { secondary?.translationFor(it.start, it.end) },
+                    translation = lookupTranslation(secondary, cue),
                     modifier = Modifier.animateContentSize(alignment = Alignment.BottomCenter),
                     overVideo = true,
                     action = saveAction,
@@ -1598,9 +1617,9 @@ private fun BoxScope.LineOverVideo(
                 if (peeking) {
                     BasicText(
                         translation ?: when {
-                            secondary != null -> "Nothing here in your peek language"
+                            secondary != null -> tr("Nothing here in your peek language")
                             peekOff -> PEEK_OFF
-                            else -> "No subtitles in your peek language"
+                            else -> tr("No subtitles in your peek language")
                         },
                         style = MaterialTheme.typography.titleLarge.copy(
                             color = if (translation != null) Color.White else Color.White.copy(alpha = 0.7f),
@@ -1616,7 +1635,14 @@ private fun BoxScope.LineOverVideo(
 }
 
 /** Shown on a held line when no peek language is set (a track can still be picked under ⚙). */
-private const val PEEK_OFF = "Peeking is off. Choose a peek language in Settings, or a translation track under ⚙ (while paused)."
+private val PEEK_OFF: String get() = tr("Peeking is off. Choose a peek language in Settings, or a translation track under ⚙ (while paused).")
+
+/** Sense matching uses English text. A manually chosen translation can override the peek language. */
+@Composable
+private fun lookupTranslation(secondary: SubtitleTrack?, cue: Cue?): String? {
+    val english = remember(secondary) { secondary?.takeIf(SubtitleFiles::isEnglish) }
+    return cue?.let { english?.translationFor(it.start, it.end) }
+}
 
 /**
  * The study side: the current line at the top, definitions right below.
@@ -1671,7 +1697,7 @@ private fun StudyPanel(
         val enabled = !autoPause
         session.setAutoPause(enabled)
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        notice = if (enabled) "Stop at end of line: on" else "Stop at end of line: off"
+        notice = if (enabled) tr("Stop at end of line: on") else tr("Stop at end of line: off")
         noticeCount++
     }
 
@@ -1751,7 +1777,7 @@ private fun StudyPanel(
                 val cue = primary?.cues?.getOrNull(lineIndex)
                 PhoneLookup(
                     app, lookup, words, vocabulary, hasDictionaries, dictionarySetup,
-                    translation = cue?.let { secondary?.translationFor(it.start, it.end) },
+                    translation = lookupTranslation(secondary, cue),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     action = saveAction,
                 )
@@ -1868,9 +1894,9 @@ private fun CurrentLine(
                 if (peeking || japaneseAlpha < 1f) {
                     val translation = secondary?.translationFor(cue.start, cue.end)
                     val english = translation ?: when {
-                        secondary != null -> "Nothing here in your peek language."
+                        secondary != null -> tr("Nothing here in your peek language.")
                         peekOff -> PEEK_OFF
-                        else -> "No subtitles in your peek language. Pick a translation track under ⚙ (while paused)."
+                        else -> tr("No subtitles in your peek language. Pick a translation track under ⚙ (while paused).")
                     }
                     BasicText(
                         english,
@@ -1945,7 +1971,7 @@ private fun PlayerOptions(session: PlayerSession, playerVideo: PlayerVideo, timi
                     onDone = onDismiss,
                     warning = { LocalAnkiWarning.current?.let { AnkiBanner(it) } },
                     studyScore = { track ->
-                        rememberEpisodeScore(app, known, video, emptyList(), track)?.percent?.let { "$it% known" }
+                        rememberEpisodeScore(app, known, video, emptyList(), track)?.percent?.let { tr("{0}% known", it) }
                     },
                     files = files,
                     lineUps = lineUps,

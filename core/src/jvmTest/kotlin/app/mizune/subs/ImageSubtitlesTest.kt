@@ -8,6 +8,17 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 
 class ImageSubtitlesTest {
+    @Test
+    fun discoversSavedPictureLanguagesAlongsideTheCurrentDefaults() {
+        val defaults = listOf("ja", "fr")
+        fun wanted(primary: String, secondary: String) = ImageSubtitles.languages(defaults) {
+            if (it == "primary") primary else secondary
+        }
+        assertEquals(defaults, wanted("chosen/Study.srt", ""))
+        assertEquals(listOf("ja", "fr", "es"), wanted("picture/jpn/Dialogue", "picture/spa/Dialogue"))
+        assertEquals(listOf("ja", "fr", "zh"), wanted("picture/zh-Hant/Dialogue", "video/English"))
+    }
+
 
     @Test
     fun cleanFixesOcrHabits() {
@@ -45,12 +56,50 @@ class ImageSubtitlesTest {
 
     @Test
     fun picturesAreReadOnlyInLanguagesWithAModel() {
-        // only English and Japanese models are bundled: a Spanish peek language needs text subtitles
+        // The bundled mobile model serves English and Japanese. Desktop offers additional models.
         val spanish = ImageSubtitleTrack("t", "spa", listOf(show(1.0), clear(2.0)))
         val english = ImageSubtitleTrack("t", "eng", listOf(show(1.0), clear(2.0)))
         assertNull(ImageSubtitles.model("es"))
         assertTrue(ImageSubtitles.tracksToRead(emptyList(), listOf(spanish, english), listOf("ja", "es")).isEmpty())
         assertEquals(listOf(english), ImageSubtitles.tracksToRead(emptyList(), listOf(spanish, english), listOf("ja", "en")))
+        val selected = listOf("ja", "es")
+        val images = listOf(spanish, english)
+        assertEquals(listOf(spanish), ImageSubtitles.tracksToRead(emptyList(), images, selected) { it == "es" })
+        val text = SubtitleTrack("Translation", "es-419", listOf(Cue(0.0, 1.0, "Hola")))
+        assertTrue(ImageSubtitles.tracksToRead(listOf(text), images, selected) { true }.isEmpty())
+    }
+
+    @Test
+    fun cachedLinesDependOnLanguageAndModel() {
+        fun key(tag: String, model: String = "mlkit") =
+            ImageSubtitleTrack("Dialogue", tag, listOf(show(1.0), clear(2.0))).cacheKey("video", model)
+        assertEquals(key("ja"), key("jpn"))
+        assertTrue(key("ja") != key("eng"))
+        assertTrue(key("en", "first") != key("en", "second"))
+    }
+
+    @Test
+    fun pictureChoicesDistinguishLanguagesAndRestoreEarlierSelections() {
+        fun pictures(tag: String) = ImageSubtitles.open(
+            ImageSubtitleTrack("Dialogue", tag, listOf(show(1.0), clear(2.0))), { error("unused") }, null,
+        )
+        val japanese = pictures("jpn")
+        val spanish = pictures("spa")
+        val both = listOf(japanese, spanish)
+        assertTrue(SubtitleFiles.savedTrack(both, spanish.choiceKey) === spanish)
+        var migrated: String? = null
+        val old = "video/${spanish.name}"
+        assertTrue(SubtitleFiles.savedTrack(both, old) { migrated = it } === japanese)
+        assertNull(migrated)
+        assertTrue(SubtitleFiles.savedTrack(listOf(spanish), old) { migrated = it } === spanish)
+        assertEquals(spanish.choiceKey, migrated)
+    }
+
+    @Test
+    fun editingOcrOutputDependsOnLanguage() {
+        assertEquals("l'amore", ImageSubtitles.clean("  l'amore ", "it"))
+        assertEquals("今天很好", ImageSubtitles.clean("今 天 很 好", "zh"))
+        assertEquals("안녕 세상", ImageSubtitles.clean("안녕 세상", "ko"))
     }
 
     @Test

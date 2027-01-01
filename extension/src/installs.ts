@@ -1,12 +1,9 @@
-// Putting dictionaries into the extension's own engine: the one built in, and the ones
-// downloaded from the catalog, one at a time. The installer runs beside the engine (Chrome's
+// Putting dictionaries into the extension's own engine, one at a time.
+// The installer runs beside the engine (Chrome's
 // offscreen document, Firefox's background page), not in the page that asked, so that page can
 // be closed while they go in. Pages ask over INSTALL_CHANNEL and hear there how each is getting on.
 import { askEngine } from './engine-client';
 import { api } from './shared';
-
-/** The dictionary that comes with the extension, as with the apps. */
-export const BUILT_IN = { name: 'JMdict', file: 'JMdict_english.zip', description: 'The free Japanese–English dictionary everything else builds on.' };
 
 export const INSTALL_CHANNEL = 'mizune-installs';
 
@@ -27,11 +24,6 @@ export type Installs = Record<string, Install>;
 
 /** Whether [install] is still waiting or going in. */
 export const underWay = (install: Install | undefined) => !!install && install.state !== 'done' && install.state !== 'failed';
-
-/** Whether the built-in JMdict has gone in. Once it has, it's left alone: one removed stays removed, as in the apps. */
-export async function builtInInstalled(): Promise<boolean> {
-  return !!((await api.storage.local.get('builtInInstalled')) as { builtInInstalled?: boolean }).builtInInstalled;
-}
 
 /** A Yomitan dictionary's zip into the engine, saying how many terms it's taken so far. Answers its dictionaries after. */
 export async function importDictionary(name: string, data: ArrayBuffer, terms: (count: number, file?: string) => void): Promise<any> {
@@ -109,17 +101,11 @@ export function followInstalls(changed: (installs: Installs) => void): () => voi
 
 const asking = new BroadcastChannel(INSTALL_CHANNEL);
 
-/** [request] to the installer, started first if it isn't there (the background starts it with the engine). */
-async function ask(request: Record<string, unknown>) {
-  await api.runtime.sendMessage({ type: 'keepAlive' });
-  asking.postMessage({ to: 'installer', ...request });
-}
-
 /**
  * What's been asked for and hasn't landed, kept in storage: the installer's work stops with the
  * browser, and the background asks for these again when the browser next starts ([resumeInstalls]).
  */
-interface Wanted { builtIn?: boolean; dictionaries?: { name: string; url: string }[] }
+interface Wanted { dictionaries?: { name: string; url: string }[] }
 
 async function wanted(): Promise<Wanted> {
   return ((await api.storage.local.get('wantedInstalls')) as { wantedInstalls?: Wanted }).wantedInstalls ?? {};
@@ -137,12 +123,6 @@ async function changeWanted(change: (now: Wanted) => Record<string, unknown>): P
   else await run();
 }
 
-/** Has the built-in JMdict put in, ahead of anything waiting. */
-export async function requestBuiltIn() {
-  await changeWanted((now) => ({ wantedInstalls: { ...now, builtIn: true } }));
-  await ask({ kind: 'builtIn' });
-}
-
 /** Has each of [entries] downloaded and put in, after what's already waiting. Reaching GitHub has to have been allowed. */
 export async function requestInstalls(entries: { name: string; url: string }[]) {
   const asked = entries.map(({ name, url }) => ({ name, url }));
@@ -150,32 +130,29 @@ export async function requestInstalls(entries: { name: string; url: string }[]) 
     const others = (now.dictionaries ?? []).filter((d) => !asked.some((a) => a.name === d.name));
     return { wantedInstalls: { ...now, dictionaries: [...others, ...asked] } };
   });
-  await ask({ kind: 'install', entries: asked });
+  // Let the background wait for the engine. Setup can close while a previous import is busy.
+  await api.runtime.sendMessage({ type: 'installDictionaries', names: asked.map(entry => entry.name) });
 }
 
-/** [name] has gone in: it's no longer wanted, and the built-in one is kept as in. For whoever has the storage (the background). */
-export async function landed(name: string, builtIn: boolean) {
-  await changeWanted((now) => {
-    const next: Wanted = { ...now, dictionaries: (now.dictionaries ?? []).filter((d) => d.name !== name) };
-    if (builtIn) delete next.builtIn;
-    return { wantedInstalls: next, ...(builtIn ? { builtInInstalled: true } : {}) };
-  });
+/** The background forgets each requested download as it completes. */
+export async function landed(name: string) {
+  await changeWanted((now) => ({ wantedInstalls: { dictionaries: (now.dictionaries ?? []).filter((d) => d.name !== name) } }));
 }
 
 /**
  * What was asked for and never landed, asked for again: for the background, as the browser
  * starts. [start] has the engine and the installer running; it's only called if there's something to do.
  */
-export async function resumeInstalls(start: () => Promise<void>) {
+export async function resumeInstalls(start: () => Promise<void>, names?: string[]) {
   const now = await wanted();
-  const builtIn = !!now.builtIn && !(await builtInInstalled());
   // (GitHub may have been disallowed since: then they wait for a Download in the settings)
   const allowed = now.dictionaries?.length ? await api.permissions.contains({ origins: DOWNLOAD_ORIGINS }).catch(() => false) : false;
   const dictionaries = allowed ? now.dictionaries! : [];
-  if (!builtIn && !dictionaries.length) return;
+  if (!dictionaries.length) return;
   await start();
-  if (builtIn) asking.postMessage({ to: 'installer', kind: 'builtIn' });
-  if (dictionaries.length) asking.postMessage({ to: 'installer', kind: 'install', entries: dictionaries });
+  // A previous request may have completed while we were waiting for the engine.
+  const entries = (await wanted()).dictionaries?.filter(item => !names || names.includes(item.name));
+  if (entries?.length) asking.postMessage({ to: 'installer', kind: 'install', entries });
 }
 
 // ---- the installer -------------------------------------------------------------------------------
@@ -183,8 +160,8 @@ export async function resumeInstalls(start: () => Promise<void>) {
 export interface InstallerHost {
   /** The engine's there to be asked. */
   ready(): Promise<void>;
-  /** [name] has gone in ([builtIn]: the built-in one): kept, so it isn't asked for again when the browser next starts. */
-  landed(name: string, builtIn: boolean): Promise<unknown>;
+  /** [name] has gone in, so it isn't asked for again when the browser next starts. */
+  landed(name: string): Promise<unknown>;
   /** Told as work starts and as the last of it ends. */
   working?(on: boolean): void;
 }
@@ -193,8 +170,7 @@ export interface InstallerHost {
 export function runInstaller(host: InstallerHost) {
   const channel = new BroadcastChannel(INSTALL_CHANNEL);
   const installs = new Map<string, Install>();
-  /** Those waiting their turn; one without a url is the built-in. */
-  const waiting: { name: string; url?: string }[] = [];
+  const waiting: { name: string; url: string }[] = [];
   let working = false;
   let told = 0;
 
@@ -208,13 +184,10 @@ export function runInstaller(host: InstallerHost) {
     if (!often || Date.now() - told > 100) tell();
   };
 
-  function queue(item: { name: string; url?: string }, first = false) {
-    const now = installs.get(item.name);
-    // (the built-in, once in, isn't put in again; a downloaded one may be asked for again)
-    if (underWay(now) || (!item.url && now?.state === 'done')) return;
+  function queue(item: { name: string; url: string }) {
+    if (underWay(installs.get(item.name))) return;
     installs.set(item.name, { state: 'queued' });
-    if (first) waiting.unshift(item);
-    else waiting.push(item);
+    waiting.push(item);
   }
 
   async function work() {
@@ -225,24 +198,17 @@ export function runInstaller(host: InstallerHost) {
       const { name, url } = next;
       try {
         await host.ready();
-        let data: ArrayBuffer;
-        if (url) {
-          set(name, { state: 'downloading', bytes: 0 });
-          data = await download(url, (bytes, total) => set(name, { state: 'downloading', bytes, fraction: total ? bytes / total : undefined }, true));
-        } else {
-          const response = await fetch(api.runtime.getURL(`dictionaries/${BUILT_IN.file}`));
-          if (!response.ok) throw new Error(`${BUILT_IN.file} isn’t in the extension`);
-          data = await response.arrayBuffer();
-        }
+        set(name, { state: 'downloading', bytes: 0 });
+        const data = await download(url, (bytes, total) => set(name, { state: 'downloading', bytes, fraction: total ? bytes / total : undefined }, true));
         set(name, { state: 'importing', terms: 0, fraction: 0 });
         const banks = banksIn(data);
         const read = new Set<string>();
-        await importDictionary(url ? `${name}.zip` : BUILT_IN.file, data, (terms, file) => {
+        await importDictionary(`${name}.zip`, data, (terms, file) => {
           if (file) read.add(file);
           // (the one being read counts as half read)
           set(name, { state: 'importing', terms, fraction: banks ? Math.min(1, Math.max(0, read.size - 0.5) / banks) : undefined });
         });
-        await host.landed(name, !url);
+        await host.landed(name);
         set(name, { state: 'done' });
       } catch (e) {
         set(name, { state: 'failed', message: (e as Error)?.message ?? String(e) });
@@ -255,8 +221,7 @@ export function runInstaller(host: InstallerHost) {
   channel.onmessage = (event: MessageEvent) => {
     const request = event.data;
     if (request?.to !== 'installer') return;
-    if (request.kind === 'builtIn') queue({ name: BUILT_IN.name }, true);
-    else if (request.kind === 'install') for (const entry of request.entries ?? []) queue({ name: entry.name, url: entry.url });
+    if (request.kind === 'install') for (const entry of request.entries ?? []) queue({ name: entry.name, url: entry.url });
     tell();
     void work();
   };

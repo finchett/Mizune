@@ -35,14 +35,28 @@ object MizuneNoteType {
 
     val css: String get() = CSS
 
+    /** The label can arrive in a browser message. Only plain text belongs in this CSS string. */
+    fun css(translationHint: String): String {
+        if (translationHint.isBlank() || translationHint.length > 128) return CSS
+        val label = buildString {
+            for (c in translationHint) {
+                // A preview also embeds the stylesheet in HTML, so escape '<' as well.
+                if (c == '"' || c == '\\' || c == '<' || c.isISOControl()) {
+                    append('\\').append(c.code.toString(16)).append(' ')
+                } else append(c)
+            }
+        }
+        return CSS.replace(DEFAULT_HINT, label)
+    }
+
     /**
      * Makes the note type and the deck in [anki] if [noteType] and [deck] are Mizune's and it
      * hasn't got them yet. True if either was made.
      */
-    fun ensure(anki: AnkiBackend, noteType: String?, deck: String?): Boolean {
+    fun ensure(anki: AnkiBackend, noteType: String?, deck: String?, translationHint: String = DEFAULT_HINT): Boolean {
         var made = false
         if (noteType == NAME && NAME !in anki.noteTypes()) {
-            anki.createNoteType(NAME, fields, CSS, templates)
+            anki.createNoteType(NAME, fields, css(translationHint), templates)
             made = true
         }
         if (deck == DECK && DECK !in anki.decks()) {
@@ -122,6 +136,8 @@ private const val BACK = """
   })();
 </script>
 """
+
+private const val DEFAULT_HINT = "Show translation"
 
 private const val CSS = """
 /* Mizune's note type, after Ajatt-Tools' Japanese sentences. Light, and dark in Anki's night mode. */
@@ -219,7 +235,7 @@ private const val CSS = """
 }
 
 .translation > a.hint::after {
-  content: "Show translation";
+  content: "$DEFAULT_HINT";
   font-size: 14px;
   color: var(--muted);
   transition: color 0.2s ease;

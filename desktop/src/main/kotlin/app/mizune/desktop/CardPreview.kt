@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -59,10 +60,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mizune.anki.AnkiConnect
+import app.mizune.anki.CardSource
 import app.mizune.anki.MinedWord
 import app.mizune.anki.MizuneNoteType
 import app.mizune.dictionary.Definition
-import app.mizune.dictionary.DictionaryLookup
+import app.mizune.ui.InterfaceLanguage
 import app.mizune.dictionary.TermEntry
 import java.io.File
 import kotlin.math.ceil
@@ -70,6 +72,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 
 // The Anki pane's preview: a card as it'll be made, its two sides made from the note type's own
 // templates and CSS (CardTemplates.kt), filled with 天気 in 今日はいい天気ですね as the dictionaries
@@ -92,7 +95,7 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
     var gathered by remember { mutableStateOf<CardLook?>(null) }
     // what the look was last asked for with, once it's been answered (or not), and which of its
     // sides the web engine has drawn
-    val asked = listOf(on, noteType, format, fields, settings.ankiUrl, translation)
+    val asked = listOf(on, noteType, format, fields, settings.ankiUrl, translation, app.dictionaryChanges, InterfaceLanguage.current)
     var answered by remember { mutableStateOf<List<Any?>?>(null) }
     var drawn by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(asked) {
@@ -120,12 +123,15 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
         gathered = look
     }
     // Mizune's own note type looks as it will in Anki before Anki's there to ask
-    val builtIn by produceState<CardLook?>(null, noteType, format, translation) {
-        value = if (noteType == MizuneNoteType.NAME && format != null) {
-            withContext(Dispatchers.IO) { CardLook(MizuneNoteType.templates, MizuneNoteType.css, sampleWord(app, translation).fields(format)) }
-        } else null
+    val builtIn by produceState(plainLook(""), noteType, format, translation, app.dictionaryChanges, InterfaceLanguage.current) {
+        value = withContext(Dispatchers.IO) {
+            val word = sampleWord(app, translation)
+            if (noteType == MizuneNoteType.NAME && format != null) {
+                CardLook(MizuneNoteType.templates, MizuneNoteType.css(tr("Show translation")), word.fields(format))
+            } else plainLook(word.field(CardSource.ShortDefinition))
+        }
     }
-    val look = real ?: builtIn ?: PLAIN_LOOK
+    val look = real ?: builtIn
     val own = mapOf("Tags" to settings.ankiTags, "Deck" to settings.ankiDeck, "Type" to noteType)
     val dark = scheme.background.luminance() < 0.5f
     val sides = remember(look, own, dark) {
@@ -177,9 +183,9 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
     val shown by animateFloatAsState(if (waiting) 0f else 1f, if (waiting) snap() else tween(300, easing = FastOutSlowInEasing), label = "shown")
     val caption = when {
         waiting -> null
-        !settings.ankiEnabled -> "Anki cards are off."
-        facts.ankiConnected != true -> "Anki's plain look, for now. Once AnkiConnect answers, the card's drawn as the note type has it."
-        real == null -> "Choose a note type, and the card's drawn as it has it."
+        !settings.ankiEnabled -> tr("Anki cards are off.")
+        facts.ankiConnected != true -> tr("Anki's plain look, for now. Once AnkiConnect answers, the card's drawn as the note type has it.")
+        real == null -> tr("Choose a note type, and the card's drawn as it has it.")
         else -> null
     }
     val dim by animateFloatAsState(if (on) 0f else 1f, tween(250), label = "dim")
@@ -197,7 +203,7 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
     val tall = heights.values.sum().toFloat()
     val zoom = if (tall <= 0f || viewport == Dp.Infinity) byWidth else byWidth.coerceAtMost(maxOf((viewport.value - rest) / tall, 0.45f))
     val density = LocalDensity.current
-    PreviewBlock("A card", caption) {
+    PreviewBlock(tr("A card"), caption) {
         // the panel grows from the loader's size to the card's as it comes in
         Box(Modifier.fillMaxWidth().animateContentSize(tween(300, easing = FastOutSlowInEasing)), contentAlignment = Alignment.TopCenter) {
             CardTexture(visible = waiting)
@@ -219,7 +225,7 @@ internal fun CardPreview(app: DesktopApp, facts: PaneFacts, leaving: Boolean = f
                     sides.forEach { (name, page) ->
                         Column(Modifier.align(Alignment.CenterHorizontally)) {
                             Text(
-                                name.uppercase(), fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium,
+                                tr(if (name == "Front") "Card front" else "Card back").uppercase(), fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium,
                                 color = scheme.onSurfaceVariant, modifier = Modifier.padding(start = 2.dp, bottom = 5.dp),
                             )
                             val shape = RoundedCornerShape(10.dp)
@@ -291,11 +297,11 @@ private fun CardTexture(visible: Boolean) {
 }
 
 /** 天気 in the sample line, as the dictionaries have it (or a stand-in), made into a card's word. */
-private fun sampleWord(app: DesktopApp, translation: String?): MinedWord {
-    val found = runCatching { DictionaryLookup(app.database).lookup(SAMPLE_LINE, SAMPLE_START) }.getOrNull()
+internal fun sampleWord(app: DesktopApp, translation: String?): MinedWord {
+    val found = runCatching { app.lookup.lookup(SAMPLE_LINE, SAMPLE_START) }.getOrNull()
         ?.takeIf { it.entries.isNotEmpty() }
     return MinedWord(
-        SAMPLE_LINE, SAMPLE_START, found?.matchLength ?: 2, found?.entries?.first() ?: SAMPLE_ENTRY, translation,
+        SAMPLE_LINE, SAMPLE_START, found?.matchLength ?: 2, found?.entries?.first() ?: sampleEntry(), translation,
         "Show 01", 83.765, 85.345, audioFile = SAMPLE_AUDIO, imageFile = SAMPLE_IMAGE,
     )
 }
@@ -304,14 +310,17 @@ private fun sampleWord(app: DesktopApp, translation: String?): MinedWord {
 private const val SAMPLE_START = 5
 
 /** 天気, for a card when no dictionary has it. */
-private val SAMPLE_ENTRY = TermEntry(
-    "天気", "てんき", 2, emptyList(),
-    listOf(
-        Definition("Sample", "[\"weather\",\"the elements\"]", "n", ""),
-        Definition("Sample", "[\"fair weather\",\"fine weather\"]", "n", ""),
-    ),
-    emptyList(), listOf(1),
-)
+private fun sampleEntry(): TermEntry {
+    val sample = tr("Sample")
+    return TermEntry(
+        "天気", "てんき", 2, emptyList(),
+        listOf(
+            Definition(sample, JSONArray(listOf(tr("weather"), tr("the elements"))).toString(), "n", ""),
+            Definition(sample, JSONArray(listOf(tr("fair weather"), tr("fine weather"))).toString(), "n", ""),
+        ),
+        emptyList(), listOf(1),
+    )
+}
 
 /**
  * [content] laid out at least a phone wide ([CARD_LAYOUT_WIDTH]) and, with less room than that,

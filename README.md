@@ -30,11 +30,13 @@ It's an app for your own videos, on macOS, Windows, Linux and Android, and a
 ![The full entry for 疲れる, looked up from 疲れたね, with the conjugation undone](docs/screenshots/full-entry.webp)
 
 Click a word or drag across a phrase. Mizune finds the longest word at that point and undoes the
-conjugation, so 食べさせられなかった finds 食べる and shows the steps. JMdict is built in, and JPDB
-frequencies and JMnedict, for names, download on first start. Jitendex, pitch accent and any
-other Yomitan dictionary can be added.
+conjugation, so 食べさせられなかった finds 食べる and shows the steps. Choose a download of JMdict with definitions
+in Dutch, English, French, German, Hungarian, Russian, Slovenian, Spanish or Swedish. Coverage
+varies by language. You can add English as a fallback, download JPDB frequencies, JMnedict for
+names or Jitendex, and import other Yomitan dictionaries.
 
-Simple lookup shows the meaning that fits the line. On a computer, turn on Simple lookup
+Simple lookup uses the first dictionary with a meaning for the word. With English definitions
+and English subtitles, it can pick a meaning that fits the line. On a computer, turn on Simple lookup
 in Settings › Playback. On Android, swipe up in the panel for the full dictionary and swipe down
 from the top to return. Choose the panel and fullscreen popup views separately in Settings › Word lookup.
 
@@ -46,8 +48,8 @@ from the top to return. Choose the panel and fullscreen popup views separately i
 ### Go line by line
 
 Go back or forward a line, or replay the current one. The video can also pause at the end of
-every line. Hold **i**, or hold the line on Android, to see it in a language you know: English
-or any of eighteen others.
+every line. Hold **i**, or hold the line on Android, to see the matching subtitle in one of
+21 languages when a translation track is available.
 
 ### Make Anki cards
 
@@ -87,8 +89,15 @@ or sign in.
 - **Updates.** New versions download in the background and are checked against a signature
   before they install.
 
-On first launch, you can choose a theme and a peek language, add videos and set up dictionaries,
-Anki and word highlighting.
+The website, apps and browser extension support 21 interface languages. Each uses the first
+supported language in your browser or device preferences. Choose a different language on the
+website, on the welcome screen or in Settings. The installer doesn't receive your website
+preference. You can choose another language for peeking, turn peeking off and set the order
+of your dictionaries separately.
+
+Download dictionaries and desktop picture subtitle languages before watching offline. You can
+do this during setup or in Settings. If a video needs a language you haven't downloaded yet,
+the desktop app offers to download it when you open the video.
 
 ## Browser extension
 
@@ -206,8 +215,8 @@ The app shows these once, on first run.
 
 ## Limitations
 
-- Picture subtitles can only be read in English and Japanese. Other peek languages need text
-  subtitles.
+- On Android, picture subtitles can be read in English and Japanese. Other peek languages
+  need text subtitles.
 - Subtitle files next to a video aren't found when the video is opened from another app.
 - Text subtitles inside a video on a Plex server can only be read from MKV and MP4 files.
   Picture subtitles inside a video on either server can only be read from MKV files. An MKV file's
@@ -247,8 +256,8 @@ Mizune's code is under the [Mozilla Public License 2.0](LICENSE). You can use, c
 redistribute it, and combine it with code under other licences. Changed files have to stay under
 MPL-2.0 with their source available. Releases up to 0.4 were GPL-3.0-or-later and stay so.
 
-The mpv and FFmpeg in every build are LGPL builds without their GPL parts. The bundled
-libraries, dictionaries and shaders, and their licences, are listed in
+The mpv and FFmpeg in every build are LGPL builds without their GPL parts. The
+libraries, dictionaries, language models and shaders, and their licences, are listed in
 [THIRD-PARTY.md](THIRD-PARTY.md).
 
 The demo at the top is the browser extension on Netflix, with a few seconds of

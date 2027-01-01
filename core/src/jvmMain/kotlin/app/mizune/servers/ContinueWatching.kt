@@ -1,5 +1,7 @@
 package app.mizune.servers
 
+import app.mizune.library.Titles
+
 /**
  * Where a media server's video starts, in seconds: the later of where it was left [here] and on the
  * server. The server's place is left aside once it says [played] and nothing is kept here.
@@ -46,7 +48,12 @@ interface KeptProgress {
  * continue watching lists, a video in both listed once and a show once. [merged] gives the local
  * folder each server show is under, by account id and item id.
  */
-fun serverStops(catalog: ServerCatalog, kept: KeptProgress, merged: Map<Pair<String, String>, String>): List<ServerStop> =
+fun serverStops(
+    catalog: ServerCatalog,
+    kept: KeptProgress,
+    merged: Map<Pair<String, String>, String>,
+    episodeLabel: (Int) -> String = Titles::defaultEpisodeLabel,
+): List<ServerStop> =
     catalog.accounts.flatMap { account ->
         val theirs = catalog.home(account)?.resume.orEmpty()
         val mine = playedHere(account, kept.recent).mapNotNull { id ->
@@ -63,7 +70,7 @@ fun serverStops(catalog: ServerCatalog, kept: KeptProgress, merged: Map<Pair<Str
                 val length = item.runtime?.takeIf { it > 0 } ?: kept.duration(key)
                 val position = startPosition(kept.position(key), item.position, item.played)
                 if (position <= 0 || length <= 0) return@mapNotNull null
-                val number = item.episodeIndex?.let { if ((item.seasonIndex ?: 1) > 1) "S${item.seasonIndex} E$it" else "Episode $it" }
+                val number = item.episodeIndex?.let { if ((item.seasonIndex ?: 1) > 1) "S${item.seasonIndex} E$it" else episodeLabel(it) }
                 val show = item.seriesName.takeIf { item.type == ItemType.Episode }
                 ServerStop(
                     account, item, show,

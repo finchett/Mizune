@@ -2,6 +2,7 @@
 // with what the browser adds (whether to use the app). With the app in use, lookups and cards
 // are its own, and the player's settings and keys are too. Without it, this is also where the
 // extension's own engine gets its dictionaries and Anki setup.
+import { language, loadLanguage, localise, saveLanguage, tr, website } from './language';
 import { bindingName, capLabel } from './content/keys';
 import { bandColour, frequencyIcon, presets } from './word-colours';
 import { host } from './content/vocabulary';
@@ -9,11 +10,11 @@ import { AnkiWarning } from './content/anki-warning';
 import { h } from './dom';
 import { appInstalled, appVersion, changePlayer as changeSettings, crossFade, drawTheme, isShared, lookOf, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
 import {
-  ANKI_CONNECTING, AnkiState, askAnki, BUILT_IN, builtInInstalled, CatalogEntry, connectAnki as connect, Dictionary, DOWNLOAD_ORIGINS,
-  engine as askOwnEngine, importDictionary, LANGUAGES, themePicker as picker,
+  ANKI_CONNECTING, AnkiState, askAnki, dictionaryDetail, dictionaryName, installName, editions, CatalogEntry, connectAnki as connect, Dictionary, DOWNLOAD_ORIGINS,
+  engine as askOwnEngine, importDictionary, languagePicker, LANGUAGES, themePicker as picker,
 } from './setup';
-import { followInstalls, Installs, requestBuiltIn, requestInstalls, underWay } from './installs';
-import { ANKICONNECT_CODE, api, DEFAULT_SETTINGS, loadSettings, MIZUNE_DECK, MIZUNE_NOTE_TYPE, QuietHelp, quietHelp, saveSettings, Settings, showAllHelp } from './shared';
+import { followInstalls, Installs, requestInstalls, underWay } from './installs';
+import { ANKICONNECT_CODE, api, DEFAULT_SETTINGS, Entry, loadSettings, MIZUNE_DECK, MIZUNE_NOTE_TYPE, QuietHelp, quietHelp, saveSettings, Settings, showAllHelp } from './shared';
 import { setUsageOn, USAGE_DETAIL, usageOn } from './usage';
 import { AppCard, PEEKS, Preview, preview } from './previews';
 
@@ -82,7 +83,7 @@ function append(parent: HTMLElement, children: Child[]): HTMLElement {
 }
 
 /** Beside the name of a section whose settings are the app's too, while they're shared: a change in either shows in both. */
-const sharedNote = () => (isShared(app) ? 'Shared with the Mizune app' : null);
+const sharedNote = () => (isShared(app) ? tr('Shared with the Mizune app') : null);
 
 function section(title: string, note: string | null, ...children: Child[]): HTMLElement {
   const label = h('div', 'label');
@@ -228,7 +229,10 @@ function openPane(p: Pane) {
   history.replaceState(null, '', `#${p}`);
   document.querySelector('.scroll')!.scrollTop = 0;
   render();
-  if (p === 'Anki' && app !== undefined) void askAppCard();
+  if (p === 'Anki') {
+    if (app !== undefined) void askAppCard();
+    else void connectAnki(true);
+  }
 }
 
 $('about').addEventListener('click', () => openPane('About'));
@@ -270,7 +274,7 @@ function render() {
 
   const nav = $('nav');
   const items = PANES.map((p) => {
-    const item = h('button', p === pane ? 'nav on' : 'nav', p);
+    const item = h('button', p === pane ? 'nav on' : 'nav', tr(p));
     item.dataset.k = `n:${p}`;
     item.addEventListener('click', () => openPane(p));
     return item;
@@ -282,7 +286,7 @@ function render() {
 
   const name = $('pane-name');
   if (entering) {
-    const title = h('span', 'pane-title', pane);
+    const title = h('span', 'pane-title', tr(pane));
     name.replaceChildren(title);
   }
   const content = $('content');
@@ -304,8 +308,8 @@ function render() {
   // and beside it, how its settings look
   shownPreview?.stop?.();
   shownPreview = preview({
-    pane, settings, player, app, ankiEnabled: read.ankiEnabled, dictionaries, anki, appCard, appAnimated: !!read?.animated, fill, rounded,
-    actions: ACTIONS, fixed: FIXED.filter((f) => f.caps.length),
+    pane, settings, player, app, ankiEnabled: read.ankiEnabled, dictionaries, example, anki, appCard, appAnimated: !!read?.animated, fill, rounded,
+    actions: shortcutActions(), fixed: fixedKeys().filter((f) => f.caps.length),
   });
   const side = $('preview');
   side.classList.remove('entering');
@@ -404,35 +408,40 @@ function carryOver(before: Map<string, Looks>, entering: boolean) {
 // General ----------------------------------------------------------------------------------------
 
 function general(): Child[] {
-  const title = 'Use the Mizune app';
+  const title = tr('Use the Mizune app');
   const using = settings.engine !== 'browser';
   const version = app ?? installed;
-  const useApp = !checked ? row(title, waiting('Finding Mizune…'))
+  const useApp = !checked ? row(title, waiting(tr('Finding Mizune…')))
     : version === undefined && !switching
-      ? row(title, 'Mizune isn’t installed, so the extension keeps its own dictionaries, Anki settings and look')
+      ? row(title, tr('Mizune isn’t installed, so the extension keeps its own dictionaries, Anki settings and look'))
     : toggleRow(
       title,
       using
-        ? `${version ? `Mizune ${version}` : 'Mizune'} is installed. Its dictionaries, Anki settings, look and keys are used here too`
-        : 'The extension keeps its own dictionaries, Anki settings and look',
+        ? tr("{0} is installed. Its dictionaries, Anki settings, look and keys are used here too", version ? `Mizune ${version}` : 'Mizune')
+        : tr('The extension keeps its own dictionaries, Anki settings and look'),
       using,
       setEngine,
     );
   const peekKey = player.keys.Peek?.[0];
-  const peekOptions = [['', 'Off'], ...LANGUAGES];
+  const peekOptions = [['', tr('Off')], ...LANGUAGES.map(([code, name]) => [code, tr(name)])];
   const peek = peekOptions.find(([code]) => code === player.peekLanguage)?.[1] ?? player.peekLanguage;
+  const locale = languagePicker(async code => {
+    await saveLanguage(code, settings.peekLanguage);
+  });
   return [
-    section('App', null,
-      card(useApp),
+    section(tr('App'), null,
+      card(row(tr('Interface language'), null, locale), useApp),
       syncError && below(syncError, true),
     ),
-    section('Languages', sharedNote(),
-      card(row('Peek language',
-        peekKey ? ['Hold', keycap(capLabel(peekKey)), 'to show subtitles in this language'] : 'Hold the line to show subtitles in this language',
+    section(tr('Languages'), sharedNote(),
+      card(row(tr('Peek language'),
+        peekKey ? tr('Hold {0} to show subtitles in this language').split(/(\{0\})/)
+          .map(part => part === '{0}' ? keycap(capLabel(peekKey)) : part)
+          : tr('Hold the line to show subtitles in this language'),
         select(peek, peekOptions.map(([, name]) => name), (i) => changePlayer({ peekLanguage: peekOptions[i][0] }), 150))),
     ),
-    section('Privacy', null,
-      card(toggleRow('Send anonymous usage counts', USAGE_DETAIL, counting, (on) => {
+    section(tr('Privacy'), null,
+      card(toggleRow(tr('Send anonymous usage counts'), tr(USAGE_DETAIL), counting, (on) => {
         setUsageOn(on).then((now) => {
           counting = now;
           render();
@@ -467,6 +476,7 @@ async function findEngine() {
   // (switched off here, the app may still be on this computer, to switch back to)
   const there = version === undefined && settings.engine === 'browser' ? await appInstalled() : undefined;
   if (find !== finds) return;
+  example = null;
   app = version;
   installed = there;
   // (whose settings these are may have changed, and the look with it)
@@ -477,13 +487,13 @@ async function findEngine() {
   switching = false;
   watchAnki();
   crossFade(!!before && lookOf(before) !== lookOf(read), render);
-  if (app !== undefined) void askAppCard();
-  if (app === undefined) {
+  if (app !== undefined) {
+    void askAppCard();
+    void loadExample();
+  } else {
     await loadDictionaries();
     // with cards off too, for the preview: Anki's note type, or Mizune's own while Anki's away
     await connectAnki();
-    // last: while a dictionary goes in, the engine answers nothing else
-    installMissingBuiltIn();
   }
 }
 
@@ -493,6 +503,17 @@ async function findEngine() {
 const engine = (message: Record<string, unknown>) => askOwnEngine(settings, message);
 
 let dictionaries: Dictionary[] | null = null;
+let example: Entry | null = null;
+let exampleRequest = 0;
+
+/** Show the same word the player would, with definitions in the installed dictionaries' order. */
+async function loadExample() {
+  const request = ++exampleRequest;
+  const result = await host({ type: 'lookup', text: '天気', start: 0, length: 2 }).catch(() => null);
+  if (request !== exampleRequest) return;
+  example = result?.entries?.find((e: Entry) => e.expression === '天気' && e.reading === 'てんき') ?? null;
+  if (pane === 'Dictionaries' || pane === 'Playback') render();
+}
 let catalog: CatalogEntry[] = [];
 /** What's being downloaded or imported, and how far along, while something is. */
 let importing: { text: string; fraction?: number } | null = null;
@@ -508,18 +529,23 @@ let installerShown = false;
 let installError: string | null = null;
 
 async function loadDictionaries(reply?: any) {
+  if (reply?.type === 'dictionaries' && !reply.imported) void api.runtime.sendMessage({ type: 'settingsChanged' });
   const list = reply?.type === 'dictionaries' ? reply : await engine({ type: 'dictionaries' });
   dictionaries = list?.dictionaries ?? [];
   catalog = (await engine({ type: 'catalog' }))?.entries ?? [];
+  if (app === undefined) {
+    void loadExample();
+    if (pane === 'Anki') void connectAnki(true);
+  }
   render();
 }
 
-const count = (n: number) => n.toLocaleString();
+const count = (n: number) => n.toLocaleString(language());
 
 function dictionariesPane(): Child[] {
   if (app !== undefined) {
-    return [section('Installed dictionaries', null,
-      card(row('The app’s dictionaries', 'Words are looked up in the dictionaries installed in Mizune. Change them in its settings'))),
+    return [section(tr('Installed dictionaries'), null,
+      card(row(tr('The app’s dictionaries'), tr('Words are looked up in the dictionaries installed in Mizune. Change them in its settings')))),
     ];
   }
   const list = dictionaries ?? [];
@@ -534,38 +560,38 @@ function dictionariesPane(): Child[] {
     const words = h('div', 'words');
     words.append(
       h('div', 'title strong', d.title),
-      h('div', 'detail', `${count(d.terms)} ${d.terms === 1 ? 'term' : 'terms'}${d.meta ? ` · ${count(d.meta)} frequency/pitch` : ''}`),
+      h('div', 'detail', `${count(d.terms)} ${tr(d.terms === 1 ? 'term' : 'terms')}${d.meta ? tr(" · {0} frequency/pitch", count(d.meta)) : ''}`),
     );
     const enabled = toggle(d.enabled, async (on) => loadDictionaries(await engine({ type: 'enableDictionary', id: d.id, enabled: on })));
     enabled.dataset.k = `td:${d.id}`;
     enabled.setAttribute('aria-label', d.title);
     line.append(arrows, words, enabled,
-      textAction('Remove', 'error', async () => {
-        if (!confirm(`Remove ${d.title} from this browser?`)) return;
+      textAction(tr('Remove'), 'error', async () => {
+        if (!confirm(tr("Remove {0} from this browser?", d.title))) return;
         await loadDictionaries(await engine({ type: 'deleteDictionary', id: d.id }));
       }));
     return line;
   });
   if (!dictionaries) rows.push(skeleton(), skeleton());
-  else if (!list.length) rows.push(row('No dictionaries yet', 'Download one below, or import a Yomitan dictionary'));
+  else if (!list.length) rows.push(row(tr('No dictionaries yet'), tr('Download one below, or import a Yomitan dictionary')));
   const strip = h('div', 'strip');
-  strip.append(textAction('+ Import Yomitan dictionary…', 'primary', () => $('zip').click(), !importing));
+  strip.append(textAction(tr('+ Import Yomitan dictionary…'), 'primary', () => $('zip').click(), !importing));
   if (importing) {
     strip.append(h('span', 'status', importing.text), bar(importing.fraction));
   }
   return [
-    section('Installed dictionaries', 'Looked up in order, top first',
+    section(tr('Installed dictionaries'), tr('Looked up in order, top first'),
       append(card(...rows), [rows.length ? h('div', 'divider') : null, strip]),
       (importError ?? installError) && below((importError ?? installError)!, true)),
-    catalog.length > 0 && section('Download', null,
-      card(...catalog.map((entry) => {
+    catalog.length > 0 && section(tr('Download'), null,
+      card(...editions(catalog, player.peekLanguage || language()).map((entry) => {
         const now = installs[entry.name];
         return row(
-          entry.name + (entry.recommended ? ' · recommended' : ''),
-          `${entry.description} About ${entry.megabytes} MB.`,
+          dictionaryName(entry),
+          dictionaryDetail(entry),
           underWay(now)
-            ? h('span', 'queued', now!.state === 'queued' ? 'Waiting its turn…' : now!.state === 'downloading' ? 'Downloading…' : 'Setting up…')
-            : smallButton(entry.installed == null ? 'Download' : 'Download again', () => download(entry)),
+            ? h('span', 'queued', now!.state === 'queued' ? tr('Waiting its turn…') : now!.state === 'downloading' ? tr('Downloading…') : tr('Setting up…'))
+            : entry.installed == null ? smallButton(tr('Download'), () => download(entry)) : h('span', 'queued', tr('Installed')),
         );
       }))),
   ];
@@ -575,7 +601,7 @@ function dictionariesPane(): Child[] {
 async function download(entry: CatalogEntry) {
   // asked for here, before anything is awaited, while the click still counts
   const allowed = await api.permissions.request({ origins: DOWNLOAD_ORIGINS });
-  if (!allowed) return failImport(`Mizune needs to reach GitHub to download ${entry.name}`);
+  if (!allowed) return failImport(tr("Mizune needs to reach GitHub to download {0}", dictionaryName(entry)));
   installError = null;
   await requestInstalls([entry]);
 }
@@ -587,17 +613,18 @@ function heardInstalls(said: Installs) {
   const kinds = (all: Installs) => Object.entries(all).map(([name, i]) => `${name}:${i.state}`).join();
   const landed = Object.keys(said).some((name) => said[name].state === 'done' && underWay(before[name]));
   for (const [name, i] of Object.entries(said)) {
-    if (i.state === 'failed' && underWay(before[name])) installError = `Couldn’t ${name === BUILT_IN.name ? 'set up' : 'download'} ${name}: ${i.message}`;
+    if (i.state === 'failed' && underWay(before[name])) installError = tr("Couldn’t download {0}: {1}", installName(catalog, name), i.message);
   }
   const going = Object.entries(said).find(([, i]) => i.state === 'downloading' || i.state === 'importing')
     ?? Object.entries(said).find(([, i]) => i.state === 'queued');
   if (going) {
-    const [name, i] = going;
+    const [key, i] = going;
+    const name = installName(catalog, key);
     installerShown = true;
-    const verb = name === BUILT_IN.name ? 'Setting up' : 'Importing';
-    importing = i.state === 'importing' ? { text: `${verb} ${name}…${i.terms ? ` ${count(i.terms)} terms` : ''}` }
-      : i.state === 'downloading' ? { text: `Downloading ${name}…${i.bytes ? ` ${(i.bytes / 1e6).toFixed(1)} MB` : ''}`, fraction: i.fraction }
-      : { text: `Downloading ${name}…` };
+    const verb = tr('Importing');
+    importing = i.state === 'importing' ? { text: `${verb} ${name}…${i.terms ? tr(" {0} terms", count(i.terms)) : ''}` }
+      : i.state === 'downloading' ? { text: tr("Downloading {0}…{1}", name, i.bytes ? ` ${(i.bytes / 1e6).toFixed(1)} MB` : ''), fraction: i.fraction }
+      : { text: tr("Downloading {0}…", name) };
   } else if (installerShown) {
     installerShown = false;
     importing = null;
@@ -610,20 +637,15 @@ function heardInstalls(said: Installs) {
 }
 
 async function importZip(name: string, data: ArrayBuffer) {
-  progress(`Importing ${name}…`);
+  progress(tr("Importing {0}…", name));
   let reply: any;
   try {
-    reply = await importDictionary(name, data, (terms) => progress(`Importing ${name}… ${count(terms)} terms`));
+    reply = await importDictionary(name, data, (terms) => progress(tr("Importing {0}… {1} terms", name, count(terms))));
   } catch (e) {
     return failImport((e as Error).message);
   }
   importing = null;
   await loadDictionaries(reply);
-}
-
-/** The built-in JMdict, when it hasn't gone in yet (the welcome page asks for it first). */
-async function installMissingBuiltIn() {
-  if (!(await builtInInstalled())) await requestBuiltIn();
 }
 
 /**
@@ -714,9 +736,9 @@ function wordColour(name: string, index: number, v: Vocabulary) {
     closeMenus();
     void changeWords({ colours: v.colours.map((c, i) => i === index ? rgb : c) });
   }
-  return wordPicker(`${name} word colour`, frequencyIcon(index, colour), 56, (menu) => {
+  return wordPicker(tr("{0} word colour", name), frequencyIcon(index, colour), 56, (menu) => {
     const swatches = h('div', 'swatches');
-    const labels = ['Lavender', 'Blue', 'Jade', 'Amber', 'Rose', light ? 'Black' : 'White'];
+    const labels = [tr('Lavender'), tr('Blue'), tr('Jade'), tr('Amber'), tr('Rose'), light ? tr('Black') : tr('White')];
     presets(light).forEach((value, i) => {
       const button = h('button');
       button.title = labels[i];
@@ -727,17 +749,17 @@ function wordColour(name: string, index: number, v: Vocabulary) {
     });
     const custom = h('div', 'custom-colour');
     const hex = h('input', 'input word-hex');
-    hex.setAttribute('aria-label', 'Hex colour');
+    hex.setAttribute('aria-label', tr('Hex colour'));
     hex.placeholder = '#RRGGBB';
     hex.value = colour.toUpperCase();
-    const save = textAction('Apply', '', () => apply(parseInt(hex.value.replace('#', ''), 16)));
+    const save = textAction(tr('Apply'), '', () => apply(parseInt(hex.value.replace('#', ''), 16)));
     hex.oninput = () => {
       hex.value = hex.value.trim();
       save.disabled = !/^#?[0-9a-f]{6}$/i.test(hex.value);
     };
     hex.onkeydown = (e) => { if (e.key === 'Enter') save.click(); };
     custom.append(hex, save);
-    const reset = h('button', '', 'Use theme default');
+    const reset = h('button', '', tr('Use theme default'));
     reset.onclick = () => apply(null);
     menu.append(swatches, custom, reset);
   });
@@ -757,14 +779,14 @@ async function loadDecks() {
 }
 
 function deckRow(v: Vocabulary) {
-  if (availableDecks === undefined) return row('Decks to check', 'Loading decks from Anki…');
-  if (!availableDecks) return row('Decks to check', 'Mizune could not load your decks. Check that Anki is open.',
-    smallButton('Retry', () => { void loadDecks(); render(); }));
+  if (availableDecks === undefined) return row(tr('Decks to check'), tr('Loading decks from Anki…'));
+  if (!availableDecks) return row(tr('Decks to check'), tr('Mizune could not load your decks. Check that Anki is open.'),
+    smallButton(tr('Retry'), () => { void loadDecks(); render(); }));
   const destination = app === undefined ? settings.deck || MIZUNE_DECK : read.cardDeck;
   const selected = v.decks ?? (destination ? [destination] : []);
-  const label = v.decks == null ? 'Follow card deck' : selected.join(', ') || 'No decks';
+  const label = v.decks == null ? tr('Follow card deck') : selected.join(', ') || tr('No decks');
   const names = [...new Set([...availableDecks, ...selected])];
-  const picker = wordPicker('Decks to check', h('span', 'value', label), 220, (menu) => {
+  const picker = wordPicker(tr('Decks to check'), h('span', 'value', label), 220, (menu) => {
     menu.classList.add('deck-picker');
     function checkbox(name: string, on: boolean, change: () => void) {
       const item = h('button', '', name);
@@ -773,9 +795,9 @@ function deckRow(v: Vocabulary) {
       item.onclick = change;
       menu.append(item);
     }
-    checkbox('Follow card deck', v.decks == null, () => void changeWords({ decks: null }));
+    checkbox(tr('Follow card deck'), v.decks == null, () => void changeWords({ decks: null }));
     if (availableDecks?.length) {
-      const all = h('button', '', 'Select all decks');
+      const all = h('button', '', tr('Select all decks'));
       all.onclick = () => void changeWords({ decks: availableDecks });
       menu.append(all);
     }
@@ -794,42 +816,42 @@ function deckRow(v: Vocabulary) {
       });
     }
   });
-  return row('Decks to check', !selected.length && v.decks != null ? 'Choose at least one deck to check subtitle words.'
-    : 'Mizune includes subdecks. New cards still go to the deck set in Anki settings.', picker);
+  return row(tr('Decks to check'), !selected.length && v.decks != null ? tr('Choose at least one deck to check subtitle words.')
+    : tr('Mizune includes subdecks. New cards still go to the deck set in Anki settings.'), picker);
 }
 
 function highlighting(v: Vocabulary) {
-  const limit = (n: number) => `Up to ${n.toLocaleString('en-GB')}`;
-  const bands = ['Most common', 'Common', 'Less common', 'Rare'].map((name, i) => {
+  const limit = (n: number) => tr("Up to {0}", n.toLocaleString('en-GB'));
+  const bands = [tr('Most common'), tr('Common'), tr('Less common'), tr('Rare')].map((name, i) => {
     const choices = rankChoices[i];
     return row(name, null, choices ? select(limit(v.thresholds[i]), choices.map(limit), (choice) =>
       changeWords({ thresholds: v.thresholds.map((n, j) => j === i ? choices[choice] : n) }), 118)
-      : h('span', 'above-rank', `Above ${v.thresholds[2].toLocaleString('en-GB')}`), wordColour(name, i, v));
+      : h('span', 'above-rank', tr("Above {0}", v.thresholds[2].toLocaleString('en-GB'))), wordColour(name, i, v));
   });
   const nested = v.highlight && read.ankiEnabled ? [
     deckRow(v),
-    toggleRow('Mature cards only', 'A word counts as known if at least one card in the selected decks has a review interval of 21 days or more.',
+    toggleRow(tr('Mature cards only'), tr('A word counts as known if at least one card in the selected decks has a review interval of 21 days or more.'),
       v.matureOnly, (matureOnly) => changeWords({ matureOnly })),
   ] : [];
   nested.forEach((el) => el.classList.add('nested'));
-  return section('Subtitle words', sharedNote(), card(
-    toggleRow('Colour words by frequency', 'Automatic lookup favours the most common words. Words without a rank keep their usual colour.',
+  return section(tr('Subtitle words'), sharedNote(), card(
+    toggleRow(tr('Colour words by frequency'), tr('Automatic lookup favours the most common words. Words without a rank keep their usual colour.'),
       v.frequency, (frequency) => changeWords({ frequency })),
     ...(v.frequency ? bands : []),
-    toggleRow('Highlight words with Anki', read.ankiEnabled
-      ? 'Known words appear dimmer. Automatic lookup prioritises words you’re still learning.'
-      : 'Turn on Anki in Settings to check your decks.', v.highlight, (highlight) => changeWords({ highlight })),
+    toggleRow(tr('Highlight words with Anki'), read.ankiEnabled
+      ? tr('Known words appear dimmer. Automatic lookup prioritises words you’re still learning.')
+      : tr('Turn on Anki in Settings to check your decks.'), v.highlight, (highlight) => changeWords({ highlight })),
     ...nested,
   ));
 }
 
 function playback(): Child[] {
   return [
-    section('Playback', sharedNote(), card(
-      toggleRow('Stop at the end of each line', 'Pauses after every subtitle so you can read it', player.autoPause, (on) => changePlayer({ autoPause: on })),
-      toggleRow('Pause when you look up a word', null, player.pauseOnLookup, (on) => changePlayer({ pauseOnLookup: on })),
-      toggleRow('Simple lookup', 'Shorter entries, and the panel shows the lines around the one playing', player.simpleLookup, (on) => changePlayer({ simpleLookup: on })),
-      toggleRow('Copy each line to the clipboard', null, player.copyLines, (on) => changePlayer({ copyLines: on })),
+    section(tr('Playback'), sharedNote(), card(
+      toggleRow(tr('Stop at the end of each line'), tr('Pauses after every subtitle so you can read it'), player.autoPause, (on) => changePlayer({ autoPause: on })),
+      toggleRow(tr('Pause when you look up a word'), null, player.pauseOnLookup, (on) => changePlayer({ pauseOnLookup: on })),
+      toggleRow(tr('Simple lookup'), tr('Shorter entries, and the panel shows the lines around the one playing'), player.simpleLookup, (on) => changePlayer({ simpleLookup: on })),
+      toggleRow(tr('Copy each line to the clipboard'), null, player.copyLines, (on) => changePlayer({ copyLines: on })),
     )),
     player.vocabulary && highlighting(player.vocabulary),
   ];
@@ -850,23 +872,23 @@ async function changeView(change: { fill?: boolean; rounded?: boolean }) {
 
 function appearance(): Child[] {
   return [
-    section('Theme', sharedNote(), card(
+    section(tr('Theme'), sharedNote(), card(
       themePicker(),
-      toggleRow('Show scrollbars', 'Shows a scrollbar beside lists and pages that scroll', player.scrollbars, (on) => changePlayer({ scrollbars: on })),
+      toggleRow(tr('Show scrollbars'), tr('Shows a scrollbar beside lists and pages that scroll'), player.scrollbars, (on) => changePlayer({ scrollbars: on })),
     )),
-    section('Video', null, card(
-      toggleRow('Fill the video area', 'Crops the edges instead of letterboxing', fill, async (on) => {
+    section(tr('Video'), null, card(
+      toggleRow(tr('Fill the video area'), tr('Crops the edges instead of letterboxing'), fill, async (on) => {
         fill = on;
         await changeView({ fill: on });
         render();
       }),
-      toggleRow('Frame', 'Rounded corners and a gap round the video and panel', rounded, async (on) => {
+      toggleRow(tr('Frame'), tr('Rounded corners and a gap round the video and panel'), rounded, async (on) => {
         rounded = on;
         await changeView({ rounded: on });
         render();
       }),
     )),
-    section('Subtitles', sharedNote(), append(h('div', 'card'), subtitleSize())),
+    section(tr('Subtitles'), sharedNote(), append(h('div', 'card'), subtitleSize())),
   ];
 }
 
@@ -898,7 +920,7 @@ function subtitleSize(): HTMLElement[] {
   small.style.fontSize = '11px';
   const large = h('span', 'a', 'A');
   large.style.fontSize = '17px';
-  line.append(h('span', 'name', 'Size'), small, slider, large, value);
+  line.append(h('span', 'name', tr('Size')), small, slider, large, value);
   return [line, preview];
 }
 
@@ -931,7 +953,8 @@ async function askAppCard() {
   if (!same && pane === 'Anki') render();
 }
 
-/** Asks AnkiConnect for the collection again; [quietly], what's shown stays until it answers. */
+let ankiRequest = 0;
+/** Asks AnkiConnect for the collection again. With [quietly], the current preview stays until it answers. */
 async function connectAnki(quietly = false) {
   if (!quietly || !anki?.connected) {
     anki = ANKI_CONNECTING;
@@ -939,8 +962,9 @@ async function connectAnki(quietly = false) {
   }
   const find = finds;
   const current = settings;
+  const request = ++ankiRequest;
   const result = await connect(current, PEEKS[current.peekLanguage] ?? '');
-  if (find !== finds || current.ankiUrl !== settings.ankiUrl || current.noteType !== settings.noteType) return;
+  if (request !== ankiRequest || find !== finds || current.ankiUrl !== settings.ankiUrl || current.noteType !== settings.noteType) return;
   anki = result;
   await keepFormat();
   render();
@@ -964,11 +988,11 @@ async function saveFormat(format: Record<string, string>) {
 }
 
 async function allowInAnki() {
-  anki = { ...anki!, status: 'Answer the question in Anki…' };
+  anki = { ...anki!, status: tr('Answer the question in Anki…') };
   render();
   const reply = await askAnki(settings);
   if (reply.granted) return connectAnki();
-  anki = { ...anki!, status: reply.message ?? 'Anki didn’t allow it' };
+  anki = { ...anki!, status: reply.message ?? tr('Anki didn’t allow it') };
   render();
 }
 
@@ -989,9 +1013,8 @@ let quiet: QuietHelp[] = [];
 /** The hidden card dialogs back, while any are. */
 function helpSection(): Child {
   if (!quiet.length) return null;
-  const which = quiet.length === 1 ? 'one of the dialogs' : `${quiet.length} of the dialogs`;
-  return section('Help with cards', null, card(row('Card help', `You’ve hidden ${which} that explain what a card needs`,
-    smallButton('Show them again', async () => {
+  return section(tr('Help with cards'), null, card(row(tr('Card help'), tr('Hidden messages about creating cards ({0})', quiet.length),
+    smallButton(tr('Show them again'), async () => {
       await showAllHelp();
       quiet = [];
       render();
@@ -1001,26 +1024,26 @@ function helpSection(): Child {
 function ankiPane(): Child[] {
   const warning = availability.items[0];
   if (app !== undefined) {
-    return [section('Anki cards', null,
-      card(row('From the Mizune app', 'Cards are made by the app, with its own Anki settings. Change them in its settings'),
-        !syncError && read.ankiEnabled && player.vocabulary && row('AnkiConnect', warning?.title ?? (availability.checking ? waiting('Connecting…') : 'Connected'),
+    return [section(tr('Anki cards'), null,
+      card(row(tr('From the Mizune app'), tr('Cards are made by the app, with its own Anki settings. Change them in its settings')),
+        !syncError && read.ankiEnabled && player.vocabulary && row('AnkiConnect', warning?.title ?? (availability.checking ? waiting(tr('Connecting…')) : tr('Connected')),
           warning && smallButton(warning.action, warning.run)))),
     helpSection()];
   }
   const on = settings.anki;
   const failed = on && anki && (warning || !anki.connected) && anki.status !== 'Connecting…';
   const out: Child[] = [
-    section('Anki cards', null,
+    section(tr('Anki cards'), null,
       card(
-        toggleRow('Make Anki cards', 'Press A in the player, or + on a word. Anki has to be open', on, async (next) => {
+        toggleRow(tr('Make Anki cards'), tr('Press A in the player, or + on a word. Anki has to be open'), on, async (next) => {
           await changeAnki({ anki: next }, next);
         }),
-        on && row('AnkiConnect', warning && !anki?.refused ? warning.title : !anki || anki.status === 'Connecting…' || anki.status.endsWith('…') ? waiting(anki?.status ?? 'Connecting…') : anki.status,
+        on && row('AnkiConnect', warning && !anki?.refused ? warning.title : !anki || anki.status === 'Connecting…' || anki.status.endsWith('…') ? waiting(tr(anki?.status ?? 'Connecting…')) : anki.status,
           textInput('ankiUrl', settings.ankiUrl, (url) => changeAnki({ ankiUrl: url.trim() || DEFAULT_SETTINGS.ankiUrl }, true), 190, DEFAULT_SETTINGS.ankiUrl),
-          anki?.refused && smallButton('Allow in Anki', allowInAnki),
-          smallButton('Retry', warning?.run ?? connectAnki)),
+          anki?.refused && smallButton(tr('Allow in Anki'), allowInAnki),
+          smallButton(tr('Retry'), warning?.run ?? connectAnki)),
       ),
-      failed && !anki!.refused && below(`Cards are added through Anki, so it has to be open, with the AnkiConnect add-on (code ${ANKICONNECT_CODE}, under Tools › Add-ons › Get Add-ons).`),
+      failed && !anki!.refused && below(tr("Cards are added through Anki, so it has to be open, with the AnkiConnect add-on (code {0}, under Tools › Add-ons › Get Add-ons).", ANKICONNECT_CODE)),
     ),
   ];
   if (!on || warning || !anki?.connected) return [...out, helpSection()];
@@ -1028,44 +1051,44 @@ function ankiPane(): Child[] {
   const decks = [...new Set([...anki.decks, MIZUNE_DECK])];
   const noteTypes = [...new Set([...anki.noteTypes, MIZUNE_NOTE_TYPE])];
   out.push(
-    section('Cards', null, card(
-      row('Note type', null, select(settings.noteType || MIZUNE_NOTE_TYPE, noteTypes, (i) => {
+    section(tr('Cards'), null, card(
+      row(tr('Note type'), null, select(settings.noteType || MIZUNE_NOTE_TYPE, noteTypes, (i) => {
         // the old note type's fields go until the new one's come
         anki = { ...anki!, fields: null, format: null, suggested: null };
         changeAnki({ noteType: noteTypes[i] }, 'quietly');
       }, 220)),
-      row('Deck', null, select(settings.deck || MIZUNE_DECK, decks, (i) => changeAnki({ deck: decks[i] }, !anki!.decks.includes(decks[i]) && 'quietly'), 220)),
-      row('Tags', 'Separated by spaces', textInput('tags', settings.tags, (tags) => changeAnki({ tags: tags.trim() }), 220)),
-      toggleRow('Warn about duplicates', 'Ask before adding a card the deck already has. Off, it’s added again',
+      row(tr('Deck'), null, select(settings.deck || MIZUNE_DECK, decks, (i) => changeAnki({ deck: decks[i] }, !anki!.decks.includes(decks[i]) && 'quietly'), 220)),
+      row(tr('Tags'), tr('Separated by spaces'), textInput('tags', settings.tags, (tags) => changeAnki({ tags: tags.trim() }), 220)),
+      toggleRow(tr('Warn about duplicates'), tr('Ask before adding a card the deck already has. Off, it’s added again'),
         settings.warnDuplicates, (warn) => changeAnki({ warnDuplicates: warn })),
-    ), below('Mizune makes its own deck and note type in Anki for cards, unless you choose others. Japanese sentences, Lapis, JP Mining Note and Senren are known field by field too.')),
+    ), below(tr('Mizune makes its own deck and note type in Anki for cards, unless you choose others. Japanese sentences, Lapis, JP Mining Note and Senren are known field by field too.'))),
   );
   // what goes into each of the note type's fields, as in the app
   const { fields, format, suggested } = anki;
   const sources = anki.sources ?? [];
   if (settings.noteType && fields?.length && format) {
-    const label = (name: string) => sources.find((s) => s.name === name)?.label ?? name;
+    const label = (name: string) => tr(sources.find((s) => s.name === name)?.label ?? name);
     const strip = h('div', 'strip');
     if (suggested) {
-      strip.append(textAction(anki.preset ? `Reset to the ${settings.noteType} defaults` : 'Reset to the suggested fields', 'primary',
+      strip.append(textAction(anki.preset ? tr("Reset to the {0} defaults", settings.noteType) : tr('Reset to the suggested fields'), 'primary',
         () => saveFormat({ ...suggested })));
     }
-    out.push(section('Fields', anki.preset ? 'A known format: set up already' : 'Guessed from the field names',
+    out.push(section(tr('Fields'), anki.preset ? tr('A known format: set up already') : tr('Guessed from the field names'),
       card(
         ...fields.map((field) => {
           const source = format[field] ?? 'None';
-          return row(field, null, select(label(source), sources.map((s) => s.label), (i) => saveFormat({ ...format, [field]: sources[i].name }), 240, source === 'None'));
+          return row(field, null, select(label(source), sources.map((s) => tr(s.label)), (i) => saveFormat({ ...format, [field]: sources[i].name }), 240, source === 'None'));
         }),
         strip,
       )));
   }
   out.push(
-    section('Media', null, card(
-      row('Audio around the line', 'Kept before and after it, so the first and last sounds aren’t cut',
+    section(tr('Media'), null, card(
+      row(tr('Audio around the line'), tr('Kept before and after it, so the first and last sounds aren’t cut'),
         select(seconds(settings.audioPadding), PADDINGS.map(seconds), (i) => changeAnki({ audioPadding: PADDINGS[i] }), 100)),
-      row('Screenshot', settings.imageAnimated ? 'The whole line, moving, like a GIF' : 'The frame on screen when you add the card',
-        select(settings.imageAnimated ? 'Animated' : 'Still', ['Animated', 'Still'], (i) => changeAnki({ imageAnimated: i === 0 }), 100)),
-      row('Screenshot height', settings.imageAnimated ? 'WebP: around 55 KB a second at 360 px, by motion' : 'WebP: about 10 KB at 360 px',
+      row(tr('Screenshot'), settings.imageAnimated ? tr('The whole line, moving, like a GIF') : tr('The frame on screen when you add the card'),
+        select(settings.imageAnimated ? tr('Animated') : tr('Still'), [tr('Animated'), tr('Still')], (i) => changeAnki({ imageAnimated: i === 0 }), 100)),
+      row(tr('Screenshot height'), settings.imageAnimated ? tr('WebP: around 55 KB a second at 360 px, by motion') : tr('WebP: about 10 KB at 360 px'),
         select(`${settings.imageHeight} px`, HEIGHTS.map((px) => `${px} px`), (i) => changeAnki({ imageHeight: HEIGHTS[i] }), 100)),
     )),
   );
@@ -1078,25 +1101,25 @@ const HEIGHTS = [240, 360, 480, 720];
 // Keyboard ---------------------------------------------------------------------------------------
 
 /** The player's actions that work in the browser, in the app's order, with its words (KeyMap.kt). */
-const ACTIONS: { name: string; label: string; note?: string }[] = [
-  { name: 'PreviousLineAsSet', label: 'Previous line', note: 'stops at its end while stopping at every line is on' },
-  { name: 'NextLineAsSet', label: 'Next line', note: 'while paused, carries on playing first' },
-  { name: 'PreviousLine', label: 'Previous line, then keep playing' },
-  { name: 'NextLine', label: 'Next line, then keep playing', note: 'while paused, carries on playing first' },
-  { name: 'PreviousLineStop', label: 'Previous line, stop at its end' },
-  { name: 'NextLineStop', label: 'Next line, stop at its end', note: 'while paused, carries on playing first' },
-  { name: 'ReplayLine', label: 'Replay this line, stop at its end' },
-  { name: 'PreviousWord', label: 'Look up the previous word' },
-  { name: 'NextWord', label: 'Look up the next word' },
-  { name: 'Peek', label: 'Show the peek language', note: 'hold, or hold the line' },
-  { name: 'SeekBack', label: 'Seek 5 s back' },
-  { name: 'SeekForward', label: 'Seek 5 s forward' },
-  { name: 'SubtitlesEarlier', label: 'Shift subtitles 0.1 s earlier' },
-  { name: 'SubtitlesLater', label: 'Shift subtitles 0.1 s later' },
-  { name: 'StopEveryLine', label: 'Stop at the end of every line, on or off', note: 'or the button under the panel' },
-  { name: 'Panel', label: 'Put the panel away, or bring it back', note: 'the line then goes over the video' },
-  { name: 'FillFit', label: 'Fill the area, or fit the whole picture' },
-  { name: 'AddCard', label: 'Add the looked-up word to Anki', note: 'when Anki cards are on' },
+const shortcutActions = (): { name: string; label: string; note?: string }[] => [
+  { name: 'PreviousLineAsSet', label: tr('Previous line'), note: tr('stops at its end while stopping at every line is on') },
+  { name: 'NextLineAsSet', label: tr('Next line'), note: tr('while paused, carries on playing first') },
+  { name: 'PreviousLine', label: tr('Previous line, then keep playing') },
+  { name: 'NextLine', label: tr('Next line, then keep playing'), note: tr('while paused, carries on playing first') },
+  { name: 'PreviousLineStop', label: tr('Previous line, stop at its end') },
+  { name: 'NextLineStop', label: tr('Next line, stop at its end'), note: tr('while paused, carries on playing first') },
+  { name: 'ReplayLine', label: tr('Replay this line, stop at its end') },
+  { name: 'PreviousWord', label: tr('Look up the previous word') },
+  { name: 'NextWord', label: tr('Look up the next word') },
+  { name: 'Peek', label: tr('Show the peek language'), note: tr('hold, or hold the line') },
+  { name: 'SeekBack', label: tr('Seek 5 s back') },
+  { name: 'SeekForward', label: tr('Seek 5 s forward') },
+  { name: 'SubtitlesEarlier', label: tr('Shift subtitles 0.1 s earlier') },
+  { name: 'SubtitlesLater', label: tr('Shift subtitles 0.1 s later') },
+  { name: 'StopEveryLine', label: tr('Stop at the end of every line, on or off'), note: tr('or the button under the panel') },
+  { name: 'Panel', label: tr('Put the panel away, or bring it back'), note: tr('the line then goes over the video') },
+  { name: 'FillFit', label: tr('Fill the area, or fit the whole picture') },
+  { name: 'AddCard', label: tr('Add the looked-up word to Anki'), note: tr('when Anki cards are on') },
 ];
 /** The app's actions the browser leaves to the site, which a key map file from the app has too. */
 const APP_ONLY = new Set(['PlayPause', 'FullScreen', 'PlayNext']);
@@ -1111,11 +1134,11 @@ const KEPT: Record<string, string> = {
 };
 
 /** Keys that stay as they are, with the app's words where it has them. */
-const FIXED: { caps: string[]; action: string; note?: string }[] = [
-  { caps: ['Space'], action: 'Play / pause' },
-  { caps: ['F'], action: 'Full screen', note: 'the site’s own' },
-  { caps: ['Esc'], action: 'Close the menu or a lookup over the video' },
-  { caps: [], action: 'Look up a word', note: 'click or drag it; over the video, point at it' },
+const fixedKeys = (): { caps: string[]; action: string; note?: string }[] => [
+  { caps: ['Space'], action: tr('Play / pause') },
+  { caps: ['F'], action: tr('Full screen'), note: tr('the site’s own') },
+  { caps: ['Esc'], action: tr('Close the menu or a lookup over the video') },
+  { caps: [], action: tr('Look up a word'), note: tr('click or drag it; over the video, point at it') },
 ];
 
 let tutorialSeen = false;
@@ -1124,31 +1147,31 @@ let recording: { action: string; slot: number } | null = null;
 let said: { action: string; text: string } | null = null;
 let imported: string[] | null = null;
 
-const label = (action: string) => ACTIONS.find((a) => a.name === action)?.label ?? action;
+const label = (action: string) => shortcutActions().find((a) => a.name === action)?.label ?? action;
 
 function keyboard(): Child[] {
-  const isDefault = ACTIONS.every(({ name }) => (player.keys[name] ?? []).join() === (DEFAULT_SETTINGS.keys[name] ?? []).join());
+  const isDefault = shortcutActions().every(({ name }) => (player.keys[name] ?? []).join() === (DEFAULT_SETTINGS.keys[name] ?? []).join());
   const buttons = h('div', 'buttons');
   append(buttons, [
-    smallButton('Export…', exportKeys),
-    smallButton('Import…', () => $('key-file').click()),
-    !isDefault && smallButton('Reset to defaults', () => {
+    smallButton(tr('Export…'), exportKeys),
+    smallButton(tr('Import…'), () => $('key-file').click()),
+    !isDefault && smallButton(tr('Reset to defaults'), () => {
       said = null;
       imported = null;
       changePlayer({ keys: { ...DEFAULT_SETTINGS.keys } });
     }),
   ]);
   return [
-    section('Getting started', null, card(row('Welcome and setup', 'The steps shown when the extension was installed',
-      smallButton('Open', () => api.tabs.create({ url: api.runtime.getURL('welcome.html') }))), row('Player tutorial',
-      tutorialSeen ? 'The short tour of the player shown the first time a video opens' : 'Shows the next time a video opens',
-      tutorialSeen && smallButton('Show again', async () => {
+    section(tr('Getting started'), null, card(row(tr('Welcome and setup'), tr('The steps shown when the extension was installed'),
+      smallButton(tr('Open'), () => api.tabs.create({ url: api.runtime.getURL('welcome.html') }))), row(tr('Player tutorial'),
+      tutorialSeen ? tr('The short tour of the player shown the first time a video opens') : tr('Shows the next time a video opens'),
+      tutorialSeen && smallButton(tr('Show again'), async () => {
         await api.storage.local.set({ tutorialSeen: false });
         tutorialSeen = false;
         render();
       })))),
-    section('In the player', sharedNote(),
-      card(...ACTIONS.map(({ name, label: text, note }) => {
+    section(tr('In the player'), sharedNote(),
+      card(...shortcutActions().map(({ name, label: text, note }) => {
         const message = said?.action === name ? said.text : null;
         const keys = player.keys[name] ?? [];
         return keyRow(text, message ?? note, !!message, [
@@ -1157,9 +1180,9 @@ function keyboard(): Child[] {
         ]);
       })),
       buttons,
-      imported && below(imported.length ? `Imported, except: ${imported.join('; ')}.` : 'Imported.'),
+      imported && below(imported.length ? tr("Imported, except: {0}.", imported.join('; ')) : tr('Imported.')),
     ),
-    section('Always', null, card(...FIXED.map(({ caps, action, note }) => keyRow(action, note, false, caps.map(keycap))))),
+    section(tr('Always'), null, card(...fixedKeys().map(({ caps, action, note }) => keyRow(action, note, false, caps.map(keycap))))),
   ];
 }
 
@@ -1174,8 +1197,8 @@ function keyRow(action: string, note: string | undefined | null, highlight: bool
 function keyButton(action: string, slot: number, binding: string | null): HTMLElement {
   const waiting = recording?.action === action && recording.slot === slot;
   const button = h('button', `key-button${binding ? '' : ' add'}${waiting ? ' recording' : ''}`);
-  button.append(waiting ? h('span', 'plain', 'Press a key…') : binding ? keycap(capLabel(binding)) : h('span', 'plain', '+'));
-  button.title = binding ? 'Change this key' : 'Add a key';
+  button.append(waiting ? h('span', 'plain', tr('Press a key…')) : binding ? keycap(capLabel(binding)) : h('span', 'plain', '+'));
+  button.title = binding ? tr('Change this key') : tr('Add a key');
   button.addEventListener('click', () => {
     recording = { action, slot };
     said = null;
@@ -1183,7 +1206,7 @@ function keyButton(action: string, slot: number, binding: string | null): HTMLEl
   });
   if (binding) {
     const remove = h('span', 'remove', '×');
-    remove.title = 'Remove this key';
+    remove.title = tr('Remove this key');
     remove.addEventListener('click', (event) => {
       event.stopPropagation();
       said = null;
@@ -1208,7 +1231,7 @@ addEventListener('keydown', (event) => {
   if (!name) return;
   recording = null;
   if (KEPT[name]) {
-    said = { action, text: KEPT[name] };
+    said = { action, text: tr(KEPT[name]) };
     return render();
   }
   // as in the app, a key another action had moves here, and the row says so
@@ -1222,13 +1245,13 @@ addEventListener('keydown', (event) => {
   if (slot < own.length) own[slot] = name;
   else own.push(name);
   keys[action] = own.slice(0, MAX_KEYS);
-  said = from ? { action, text: `${capLabel(name)} was ${label(from)}` } : null;
+  said = from ? { action, text: tr("{0} was {1}", capLabel(name), label(from)) } : null;
   changePlayer({ keys });
 }, true);
 
 /** The keys as the app's key map file has them (KeyMap.toJson), for the app or another browser. */
 function exportKeys() {
-  const keys = Object.fromEntries(ACTIONS.map(({ name }) => [name, player.keys[name] ?? []]));
+  const keys = Object.fromEntries(shortcutActions().map(({ name }) => [name, player.keys[name] ?? []]));
   const file = new Blob([JSON.stringify({ mizune: 'keys', version: 1, keys }, null, 2)], { type: 'application/json' });
   const link = h('a');
   link.href = URL.createObjectURL(file);
@@ -1241,20 +1264,20 @@ function exportKeys() {
 function readKeys(text: string): { keys: Record<string, string[]>; problems: string[] } {
   let json: any;
   try { json = JSON.parse(text); } catch { json = null; }
-  if (typeof json?.keys !== 'object' || !json.keys) return { keys: player.keys, problems: ['This isn’t a Mizune key map file'] };
+  if (typeof json?.keys !== 'object' || !json.keys) return { keys: player.keys, problems: [tr('This isn’t a Mizune key map file')] };
   const problems: string[] = [];
-  const known = new Set(ACTIONS.map((a) => a.name));
-  for (const name of Object.keys(json.keys).sort()) if (!known.has(name) && !APP_ONLY.has(name)) problems.push(`Unknown action "${name}"`);
+  const known = new Set(shortcutActions().map((a) => a.name));
+  for (const name of Object.keys(json.keys).sort()) if (!known.has(name) && !APP_ONLY.has(name)) problems.push(tr("Unknown action \"{0}\"", name));
   const keys: Record<string, string[]> = {};
   const taken = new Map<string, string>();
-  for (const { name, label: text } of ACTIONS) {
+  for (const { name, label: text } of shortcutActions()) {
     keys[name] = [];
     const names = json.keys[name];
     if (!Array.isArray(names)) continue;
     for (const binding of names.map(String)) {
-      if (KEPT[binding]) problems.push(`${text}: ${KEPT[binding]}`);
-      else if (taken.has(binding)) problems.push(`${text}: ${capLabel(binding)} is already ${label(taken.get(binding)!)}`);
-      else if (keys[name].length === MAX_KEYS) problems.push(`${text}: only ${MAX_KEYS} keys, so ${capLabel(binding)} is left out`);
+      if (KEPT[binding]) problems.push(`${text}: ${tr(KEPT[binding])}`);
+      else if (taken.has(binding)) problems.push(tr("{0}: {1} is already {2}", text, capLabel(binding), label(taken.get(binding)!)));
+      else if (keys[name].length === MAX_KEYS) problems.push(tr("{0}: only {1} keys, so {2} is left out", text, MAX_KEYS, capLabel(binding)));
       else {
         keys[name].push(binding);
         taken.set(binding, name);
@@ -1296,24 +1319,21 @@ function about(): Child[] {
   const words = h('div', 'words');
   words.append(
     h('div', 'name', 'Mizune'),
-    h('div', 'line', `Extension version ${api.runtime.getManifest().version}`),
+    h('div', 'line', tr("Extension version {0}", api.runtime.getManifest().version)),
     h('div', 'line', app !== undefined
-      ? `Working with the Mizune app ${app}, which looks words up and makes the cards.`
-      : checked ? 'Working on its own, with its own dictionaries and Anki through AnkiConnect.' : ''),
-    h('div', 'line', 'Mizune’s player and dictionary, over Netflix and YouTube.'),
+      ? tr("Working with the Mizune app {0}, which looks words up and makes the cards.", app)
+      : checked ? tr('Working on its own, with its own dictionaries and Anki through AnkiConnect.') : ''),
+    h('div', 'line', tr('Mizune’s player and dictionary, over Netflix and YouTube.')),
   );
   hero.append(icon, words);
   const links = append(h('section', 'about-links'), [
     linkButton('GitHub', REPO_PAGE),
-    linkButton('Report an issue', `${REPO_PAGE}/issues`),
-    app === undefined && linkButton('Get the Mizune app', 'https://mizune.app'),
+    linkButton(tr('Report an issue'), `${REPO_PAGE}/issues`),
+    app === undefined && linkButton(tr('Get the Mizune app'), website()),
   ]);
   links.dataset.k = 's:about-links';
   const credits = h('section', 'about-credits',
-    'Free and open source under the Mozilla Public License 2.0. The built-in dictionary is JMdict, © the Electronic Dictionary '
-    + 'Research and Development Group, used under CC BY-SA 4.0 (edrdg.org/edrdg/licence.html), in its Yomitan conversion by '
-    + 'rikaitan-import. The dictionaries you add are their makers’ own. Netflix and YouTube are '
-    + 'trademarks of their owners; their logos here only say which site a shortcut opens. Thank you for using it.');
+    tr('Mizune is free software under the Mozilla Public License 2.0. JMdict © Electronic Dictionary Research and Development Group, CC BY-SA 4.0 (edrdg.org/edrdg/licence.html). Netflix and YouTube are trademarks of their owners.'));
   credits.dataset.k = 's:about-credits';
   return [hero, links, credits];
 }
@@ -1321,10 +1341,19 @@ function about(): Child[] {
 // ---- starting ----------------------------------------------------------------------------------
 
 async function start() {
+  // Recreate the panes and previews for local changes and changes from other tabs.
+  let loaded = false;
+  await loadLanguage(false, () => { if (loaded) location.reload(); });
+  loaded = true;
+  localise(document.documentElement);
+  document.title = tr('Mizune settings');
+  document.querySelector('.head')!.textContent = tr('Settings');
+  document.querySelector('.preview-pane header')!.textContent = tr('Preview');
+  $('about').title = tr('About Mizune');
   settings = await loadSettings();
   counting = await usageOn();
   use(ownPlayer(settings));
-  $('version').textContent = `Version ${api.runtime.getManifest().version}`;
+  $('version').textContent = tr("Version {0}", api.runtime.getManifest().version);
   const stored = (await api.storage.local.get(['tutorialSeen', 'view'])) as { tutorialSeen?: boolean; view?: { fill?: boolean; rounded?: boolean } };
   tutorialSeen = !!stored.tutorialSeen;
   quiet = await quietHelp();

@@ -3,6 +3,7 @@ package app.mizune
 import android.content.Context
 import app.mizune.library.LibraryFile
 import app.mizune.library.NaturalOrder
+import app.mizune.ui.episodeLabel
 import app.mizune.library.Titles
 import app.mizune.library.isVideoName
 import app.mizune.servers.LocalLibrary
@@ -55,6 +56,7 @@ fun App.showPages(library: PhoneLibrary): ShowPages<LibraryFile, LibraryFile> = 
     mixed = prefs::serverShowsMixed,
     title = ::title,
     tidy = { prefs.tidyNames },
+    episodeLabel = ::episodeLabel,
     device = "this phone",
 )
 

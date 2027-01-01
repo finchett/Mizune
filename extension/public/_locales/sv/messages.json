@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Slå upp ord i japanska undertexter på Netflix, YouTube och andra sajter och spara dem i Anki. Med eller utan Mizune-appen."
+  },
+  "title": {
+    "message": "Mizune: klicka för att slå på det i den här fliken"
+  },
+  "toggle": {
+    "message": "Slå på eller stäng av Mizune på den här fliken"
+  }
+}

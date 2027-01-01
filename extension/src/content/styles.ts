@@ -174,7 +174,7 @@ ${SCROLLERS}::-webkit-scrollbar-corner { background: transparent; }
 }
 .prompt button.main, .prompt a.button.main { background: var(--primary); color: var(--onPrimary); }
 .prompt .buttons { align-items: center; }
-.prompt .buttons button, .prompt .buttons a.button, .prompt .tick { white-space: nowrap; }
+.prompt .buttons button, .prompt .buttons a.button, .prompt .tick { overflow-wrap: anywhere; }
 
 /* a card's dialog: what it's waiting for, a code to copy, the steps, and "Don't show this again" */
 .spin {

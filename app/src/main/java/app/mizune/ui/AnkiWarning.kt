@@ -93,8 +93,8 @@ internal fun AnkiBanner(warning: AnkiWarning, onSettings: (() -> Unit)? = null) 
             }.padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(problem.message, Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium, color = ink)
+        Text(tr(problem.message), Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium, color = ink)
         if (onSettings != null) Text("›", style = MaterialTheme.typography.titleLarge, color = ink)
-        else Text(problem.action, style = MaterialTheme.typography.labelLarge, color = ink)
+        else Text(tr(problem.action), style = MaterialTheme.typography.labelLarge, color = ink)
     }
 }

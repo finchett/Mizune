@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Netflix, YouTube ve başka sitelerde Japonca altyazıdaki sözcüklere bakın, Anki'ye ekleyin. Mizune uygulamasıyla veya bağımsız."
+  },
+  "title": {
+    "message": "Mizune: bu sekmede açmak için tıklayın"
+  },
+  "toggle": {
+    "message": "Bu sekmede Mizune'yi aç veya kapat"
+  }
+}

@@ -1,3 +1,4 @@
+import { tr } from '../language';
 import { host } from './vocabulary';
 import type { MenuItem } from './menu';
 
@@ -80,8 +81,8 @@ export class AnkiWarning {
     const closed = this.state === 'closed';
     return [{
       kind: 'warning',
-      title: closed ? "Anki isn't running" : "AnkiConnect isn't responding",
-      action: !closed ? 'Retry' : this.opening ? 'Opening…' : this.failed ? 'Try again' : 'Open Anki',
+      title: closed ? tr("Anki isn't running") : tr("AnkiConnect isn't responding"),
+      action: !closed ? tr('Retry') : this.opening ? tr('Opening…') : this.failed ? tr('Try again') : tr('Open Anki'),
       run: () => closed ? this.open() : this.check(),
     }];
   }

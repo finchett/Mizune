@@ -1,26 +1,39 @@
 // What the options page and the welcome page both set up: the theme, the languages to peek in,
 // and, without the app, the extension's own engine's dictionaries and its way to Anki.
+import { Choice, interfaceLanguage, language, languageNames, languages, localise, tr } from './language';
 import type { CardLook } from './anki-card';
+import { nativeLanguageNames } from './locales';
 import { h } from './dom';
 import { askEngine } from './engine-client';
 import { PlayerSettings } from './player-settings';
 import { api, Settings } from './shared';
 import { family, FAMILIES, supports, ThemeMode } from './themes';
 
-/** The languages the app offers to peek in (SubtitleFiles.LANGUAGES). */
-export const LANGUAGES: [string, string][] = [
-  ['ar', 'Arabic'], ['zh', 'Chinese'], ['nl', 'Dutch'], ['en', 'English'], ['fr', 'French'], ['de', 'German'],
-  ['hi', 'Hindi'], ['id', 'Indonesian'], ['it', 'Italian'], ['ja', 'Japanese'], ['ko', 'Korean'], ['pl', 'Polish'],
-  ['pt', 'Portuguese'], ['ru', 'Russian'], ['es', 'Spanish'], ['th', 'Thai'], ['tr', 'Turkish'], ['uk', 'Ukrainian'],
-  ['vi', 'Vietnamese'],
-];
+export { LANGUAGES } from './shared';
 
-/** Each language's name in itself, where that's different (SubtitleFiles.LANGUAGES). */
-export const NATIVE: Record<string, string> = {
-  ar: 'العربية', zh: '中文', nl: 'Nederlands', fr: 'Français', de: 'Deutsch', hi: 'हिन्दी', id: 'Indonesia', it: 'Italiano',
-  ja: '日本語', ko: '한국어', pl: 'Polski', pt: 'Português', ru: 'Русский', es: 'Español', th: 'ไทย', tr: 'Türkçe',
-  uk: 'Українська', vi: 'Tiếng Việt',
-};
+export const NATIVE: Record<string, string> = { ...nativeLanguageNames, ja: '日本語' };
+
+export function languagePicker(save: (code: Choice) => Promise<void>): HTMLSelectElement {
+  const select = h('select', 'interface-language');
+  select.setAttribute('aria-label', tr('Interface language'));
+  languageNames().forEach((name, i) => {
+    const option = h('option', undefined, name);
+    const code = languages[i];
+    localise(option, code === 'auto' ? language() : code);
+    select.append(option);
+  });
+  select.selectedIndex = languages.indexOf(interfaceLanguage());
+  select.onchange = async () => {
+    select.disabled = true;
+    try {
+      await save(languages[select.selectedIndex]);
+    } finally {
+      select.disabled = false;
+    }
+  };
+  return select;
+}
+
 
 // ---- the theme -----------------------------------------------------------------------------------
 
@@ -59,7 +72,7 @@ export function themePicker(player: PlayerSettings, change: (change: Partial<Pla
   const modes = h('div', 'modes');
   const current = family(player.themeFamily);
   for (const [mode, label] of MODES) {
-    const button = h('button', mode === player.themeMode ? 'on' : undefined, label);
+    const button = h('button', mode === player.themeMode ? 'on' : undefined, tr(label));
     button.dataset.k = `mode:${mode}`;
     button.disabled = !supports(current, mode);
     button.addEventListener('click', () => change({ themeMode: mode }));
@@ -78,9 +91,31 @@ export async function engine(settings: Settings, message: Record<string, unknown
 }
 
 export interface Dictionary { id: number; title: string; terms: number; meta: number; enabled: boolean }
-export interface CatalogEntry { name: string; url: string; description: string; megabytes: number; recommended?: boolean; installed?: unknown }
+export interface CatalogEntry { language?: string; name: string; url: string; description: string; megabytes: number; recommended?: boolean; installed?: unknown }
 
-export { BUILT_IN, builtInInstalled, DOWNLOAD_ORIGINS, importDictionary } from './installs';
+/** Show the preferred edition first and English as an optional second dictionary. */
+export function editions(catalog: CatalogEntry[], preferred: string): CatalogEntry[] {
+  if (!catalog.some(entry => entry.language === preferred)) preferred = language();
+  const rank = (entry: CatalogEntry) => entry.language === preferred ? 0 : entry.language === 'en' ? 1 : entry.language ? 3 : 2;
+  return [...catalog].sort((a, b) => rank(a) - rank(b));
+}
+
+export function installName(catalog: CatalogEntry[], name: string) {
+  const entry = catalog.find(item => item.name === name);
+  return entry ? dictionaryName(entry) : name;
+}
+
+export function dictionaryName(entry: CatalogEntry) {
+  return entry.language ? 'JMdict · ' + tr(entry.name.split(' · ')[1]) : tr(entry.name);
+}
+
+export function dictionaryDetail(entry: CatalogEntry) {
+  const edition = entry.language && tr(entry.name.split(' · ')[1]);
+  const details = edition ? tr('Japanese–{0} dictionary.', language() === 'es' ? edition.toLowerCase() : edition) : tr(entry.description);
+  return tr('{0} About {1} MB.', details, entry.megabytes.toLocaleString(language()));
+}
+
+export { DOWNLOAD_ORIGINS, importDictionary } from './installs';
 
 
 // ---- Anki, through AnkiConnect -----------------------------------------------------------------
@@ -111,16 +146,16 @@ export const ANKI_CONNECTING: AnkiState = { connected: false, status: 'Connectin
 /** Whether AnkiConnect answers, and if so, the collection's decks and note types. */
 /** [translation] is the sample card's, in the peek language. */
 export async function connectAnki(settings: Settings, translation = ''): Promise<AnkiState> {
-  const reply = await engine(settings, { type: 'anki', noteType: settings.noteType, translation });
+  const reply = await engine(settings, { type: 'anki', noteType: settings.noteType, translation, translationHint: tr('Show translation') });
   if (reply?.type === 'anki') {
     const { decks, noteTypes, fields, format, suggested, preset, sources, look } = reply;
-    return { connected: true, status: 'Connected', decks, noteTypes, fields, format, suggested, preset, sources, look };
+    return { connected: true, status: tr('Connected'), decks, noteTypes, fields, format, suggested, preset, sources, look };
   }
-  const message: string = reply?.message ?? 'Couldn’t connect';
+  const message: string = reply?.message ?? tr('Couldn’t connect');
   // AnkiConnect refuses an origin it hasn't been told to trust
   const refused = /403|forbidden|origin|permission/i.test(message);
   // Mizune's own note type's look comes without Anki, for the preview
-  return { connected: false, status: refused ? 'Anki hasn’t allowed this browser yet' : message, refused, decks: [], noteTypes: [], look: reply?.look };
+  return { connected: false, status: refused ? tr('Anki hasn’t allowed this browser yet') : message, refused, decks: [], noteTypes: [], look: reply?.look };
 }
 
 /** Asks Anki to trust this browser; it asks the person at the computer. */

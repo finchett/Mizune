@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -57,7 +58,7 @@ private fun ServerIcon(app: DesktopApp, account: ServerAccount, color: Color, ho
     Box {
         IconAction(
             onClick = { open = true },
-            modifier = Modifier.semantics { contentDescription = "${account.name}, ${account.kind.name} server" },
+            modifier = Modifier.semantics { contentDescription = tr("{0}, {1} server", account.name, account.kind.name) },
             color = color,
             hoverColor = hoverColor,
         ) {

@@ -88,6 +88,38 @@ class AutomaticTranslationTest {
     }
 
     @Test
+    fun choosingTheStudyFileForTranslationClearsItsStudyChoice() = withSession { settings, _ ->
+        setTracks(listOf(japanese))
+        addChosen(english, asTranslation = false)
+        val translation = addChosen(english.copy(), asTranslation = true)
+        assertSame(japanese, primary.value)
+        assertSame(translation, secondary.value)
+        assertNull(settings.trackChoice(timingKey, "primary"))
+
+        setTracks(listOf(translation.copy(), japanese))
+        assertEquals(japanese, primary.value)
+        assertEquals(translation, secondary.value)
+        setTracks(listOf(translation.copy()))
+        assertNull(primary.value)
+        assertEquals(translation, secondary.value)
+    }
+
+    @Test
+    fun bothManualChoicesSurviveReorderedTracksWithTheSameTitle() = withSession { _, _ ->
+        val study = japanese.copy(name = "Dialogue")
+        val translation = english.copy(name = "Dialogue")
+        setTracks(listOf(study, translation))
+        selectPrimary(study)
+        selectSecondary(translation)
+        setTracks(listOf(translation, study))
+        assertSame(study, primary.value)
+        assertSame(translation, secondary.value)
+        setTracks(listOf(study, translation))
+        assertSame(study, primary.value)
+        assertSame(translation, secondary.value)
+    }
+
+    @Test
     fun pickingTheSameFileForStudyDoesNotTranslateItWithItself() = withSession { _, _ ->
         setTracks(listOf(japanese))
         addChosen(english, asTranslation = true)

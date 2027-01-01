@@ -78,7 +78,7 @@ interface TimedPlayer {
 
 /** What a track is called in the Timing group: its language, or its name when that isn't known. */
 fun timingTitle(track: SubtitleTrack): String =
-    SubtitleFiles.effectiveLanguage(track)?.let { SubtitleFiles.language(it)?.name } ?: track.shortName
+    SubtitleFiles.effectiveLanguage(track)?.let(SubtitleFiles::language)?.let { languageLabel(it.code) } ?: track.shortName
 
 /** How the Timing group shows a track: what's said under its name, in which tone, and what can be done. */
 data class TimingRow(
@@ -91,7 +91,17 @@ data class TimingRow(
     val correction: SubtitleSync.Result? = null,
 ) {
     enum class Tone { Quiet, Done, Doubt }
-    enum class Action(val label: String) { LineUp("Line up"), SyncToStudy("Sync to study"), Stop("Stop"), Undo("Undo"), TryAgain("Try again") }
+    enum class Action {
+        LineUp, SyncToStudy, Stop, Undo, TryAgain;
+
+        val label: String get() = when (this) {
+            LineUp -> tr("Line up")
+            SyncToStudy -> tr("Sync to study")
+            Stop -> tr("Stop")
+            Undo -> tr("Undo")
+            TryAgain -> tr("Try again")
+        }
+    }
 }
 
 /** [track]'s row; [waitsFor] names the track lined up first, while that's being done. */
@@ -103,7 +113,7 @@ fun timingRow(sources: SubtitleSources, key: String, track: SubtitleTrack, waits
     val waiting = waitsFor != null && sources.liningUp(key, waitsFor.key)
     val settled = settledTimingRow(sources, key, track, title, actionEnabled = !busy && !waiting)
     if (showTimingProgress(busy, key to track.key)) {
-        val detail = if (syncToStudy) "Syncing to study…" else "Listening…"
+        val detail = if (syncToStudy) tr("Syncing to study…") else tr("Listening…")
         return TimingRow(track, title, detail, TimingRow.Tone.Quiet, TimingRow.Action.Stop, correction = settled.correction)
     }
     if (syncToStudy && settled.action != null) return settled.copy(action = TimingRow.Action.SyncToStudy)
@@ -117,12 +127,12 @@ private fun settledTimingRow(
     title: String,
     actionEnabled: Boolean = true,
 ): TimingRow {
-    if (track.pictures != null) return TimingRow(track, title, "Image-based subtitles", TimingRow.Tone.Quiet, null)
+    if (track.pictures != null) return TimingRow(track, title, tr("Image-based subtitles"), TimingRow.Tone.Quiet, null)
     return when (val timing = sources.timings.get(key, track.key)) {
-        TrackTimings.Timing.NotTried -> TimingRow(track, title, "Original timing", TimingRow.Tone.Quiet, TimingRow.Action.LineUp, actionEnabled)
-        TrackTimings.Timing.Unsure -> TimingRow(track, title, "No clear match", TimingRow.Tone.Doubt, TimingRow.Action.TryAgain, actionEnabled)
+        TrackTimings.Timing.NotTried -> TimingRow(track, title, tr("Original timing"), TimingRow.Tone.Quiet, TimingRow.Action.LineUp, actionEnabled)
+        TrackTimings.Timing.Unsure -> TimingRow(track, title, tr("No clear match"), TimingRow.Tone.Doubt, TimingRow.Action.TryAgain, actionEnabled)
         is TrackTimings.Timing.Moved ->
-            TimingRow(track, title, timing.result.describe(), TimingRow.Tone.Done, TimingRow.Action.Undo, actionEnabled, timing.result)
+            TimingRow(track, title, timing.result.describe { tr(it) }, TimingRow.Tone.Done, TimingRow.Action.Undo, actionEnabled, timing.result)
     }
 }
 
@@ -132,12 +142,12 @@ fun timingStatus(sources: SubtitleSources, player: TimedPlayer, primary: Subtitl
     val tracks = listOfNotNull(primary, secondary)
     val key = player.timingKey
     val busy = tracks.any { sources.liningUp(key, it.key) }
-    if (showTimingProgress(busy, key)) return "Listening…"
+    if (showTimingProgress(busy, key)) return tr("Listening…")
     val track = tracks.firstOrNull() ?: return null
     val row = settledTimingRow(sources, key, track, timingTitle(track))
     return when (row.action) {
         TimingRow.Action.LineUp -> "Original"
-        TimingRow.Action.TryAgain -> "Try again"
+        TimingRow.Action.TryAgain -> tr("Try again")
         else -> row.detail
     }
 }
@@ -378,7 +388,7 @@ internal fun TimingNudge(offset: Double, enabled: Boolean = true, onShift: (Doub
         style = MaterialTheme.typography.labelLarge,
         color = scheme.onSurfaceVariant,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).semantics {
-            contentDescription = if (delta < 0) "Shift subtitles earlier" else "Shift subtitles later"
+            contentDescription = if (delta < 0) tr("Shift subtitles earlier") else tr("Shift subtitles later")
         }.clickable(enabled = enabled, role = Role.Button) { onShift(delta) }.padding(horizontal = 10.dp, vertical = 5.dp),
     )
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {

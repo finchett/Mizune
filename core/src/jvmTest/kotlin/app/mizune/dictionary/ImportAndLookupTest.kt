@@ -52,6 +52,18 @@ class ImportAndLookupTest {
     }
 
     @Test
+    fun incompleteBanksAreInvisibleToLookup() {
+        val sql = JdbcSql("jdbc:sqlite::memory:")
+        val db = DictionaryDatabase { sql }
+        val info = YomitanImporter(db).import("test.zip", {}) { ByteArrayInputStream(dictionary) }
+        // Simulate the gap between committing a bank and marking the import complete.
+        sql.execute("UPDATE dictionaries SET complete = 0 WHERE id = ?", info.id)
+        assertTrue(db.findTerms(listOf("食べる")).isEmpty())
+        assertTrue(db.findMeta(listOf("食べる")).isEmpty())
+        assertTrue(db.frequencyDictionaryIds().isEmpty())
+    }
+
+    @Test
     fun importsAndDeinflects() {
         val db = database()
         val info = YomitanImporter(db).import("test.zip", {}) { ByteArrayInputStream(dictionary) }
@@ -87,6 +99,34 @@ class ImportAndLookupTest {
         assertEquals("その儀", lookup.lookup(line, 0, 3)!!.entries.first().expression)
         assertEquals("その儀", lookup.lookup("ソノギ", 0)!!.entries.first().expression)
         assertEquals("おススメ", lookup.lookup("おススメメニュー", 0)!!.entries.first().expression)
+    }
+
+    @Test
+    fun translatedEditionsComeBeforeEnglishRegardlessOfDownloadOrder() {
+        for (order in listOf(listOf("en", "es", "jitendex"), listOf("jitendex", "es", "en"), listOf("es", "jitendex", "en"))) {
+            val db = database()
+            fun install(title: String, gloss: String) {
+                val data = zip(
+                    "index.json" to """{"title":"$title","revision":"1","format":3}""",
+                    "term_bank_1.json" to """[["食べる","たべる","v1","v1",0,["$gloss"],1,""]]""",
+                )
+                val info = YomitanImporter(db).import("terms.zip", {}) { ByteArrayInputStream(data) }
+                DictionaryCatalog.place(db, info)
+            }
+            install("JMnedict", "name")
+            for (item in order) when (item) {
+                "es" -> install("JMdict (Spanish)", "comer")
+                "en" -> install("JMdict [2026-09-18]", "to eat")
+                "jitendex" -> install("Jitendex.org", "to eat something")
+            }
+            val all = db.dictionaries()
+            assertEquals(listOf("JMdict (Spanish)", "Jitendex.org", "JMnedict"), all.filter { it.enabled }.map { it.title })
+            assertEquals("JMdict [2026-09-18]", all.single { !it.enabled }.title)
+            fun meaning() = PlainWords.plainEntry(DictionaryLookup(db).lookup("食べた", 0)!!, null)!!.meaning
+            assertEquals("comer", meaning())
+            db.setEnabled(all.first().id, false)
+            assertEquals("to eat something", meaning())
+        }
     }
 
     @Test

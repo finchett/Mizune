@@ -14,12 +14,12 @@ class ChosenSubtitles(private val folder: File) {
         .filter { it.isFile && !it.name.startsWith(".") }
         .sortedWith(compareBy<File> { it.lastModified() }.thenBy { it.name })
 
-    /** Keeps [bytes] as the file [name] chosen for the video, over one of that name already there. */
+    /** Replaces a file of the same name unless it belongs to a different language. */
     @Synchronized
-    fun add(videoKey: String, name: String, bytes: ByteArray): File {
+    fun add(videoKey: String, name: String, bytes: ByteArray, languages: List<String> = emptyList()): File {
         val dir = dir(videoKey)
         dir.mkdirs()
-        val target = File(dir, safeName(name))
+        val target = destination(File(dir, safeName(name)), bytes, languages)
         val latest = files(videoKey).lastOrNull()?.lastModified() ?: 0L
         val part = File(dir, ".${target.name}.part")
         part.writeBytes(bytes)
@@ -30,6 +30,20 @@ class ChosenSubtitles(private val folder: File) {
         // Consecutive picks can land in the same millisecond.
         target.setLastModified(maxOf(System.currentTimeMillis(), latest + 1))
         return target
+    }
+
+    // Different language folders often contain identically named files. Keep the first one's
+    // name (and its saved choice and timing) and label the new copy only on a collision.
+    private fun destination(file: File, bytes: ByteArray, languages: List<String>): File {
+        if (!file.isFile) return file
+        fun language(content: ByteArray): String? {
+            val track = read(file.name, content, languages) ?: return null
+            return SubtitleFiles.effectiveLanguage(track) ?: LanguageDetector.shortLanguage(track)
+        }
+        val incoming = language(bytes) ?: return file
+        val existing = language(file.readBytes()) ?: return file
+        if (incoming == existing) return file
+        return File(file.parentFile, safeName("${file.nameWithoutExtension}.$incoming.${file.extension}"))
     }
 
     fun remove(videoKey: String, name: String) {

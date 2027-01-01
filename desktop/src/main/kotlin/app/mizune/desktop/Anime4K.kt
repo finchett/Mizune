@@ -1,6 +1,7 @@
 package app.mizune.desktop
 
 import app.mizune.desktop.mpv.OffscreenGl
+import app.mizune.ui.tr
 import java.io.File
 
 /**
@@ -12,23 +13,35 @@ import java.io.File
  * video's resolution unless one is picked under Advanced.
  */
 object Anime4K {
-    enum class Mode(val label: String, val detail: String) {
-        A("Mode A", "For 1080p video, or blurry 720p"),
-        B("Mode B", "For 720p video, or sharper 1080p"),
-        C("Mode C", "For 480p video, or noisy footage"),
-        AA("Mode A+A", "Mode A, restored twice"),
-        BB("Mode B+B", "Mode B, restored twice"),
-        CA("Mode C+A", "Mode C, then restored as A"),
+    enum class Mode(private val code: String) {
+        A("A"), B("B"), C("C"), AA("A+A"), BB("B+B"), CA("C+A");
+
+        val label: String get() = tr("Mode {0}", code)
+        val detail: String get() = when (this) {
+            A -> tr("For 1080p video, or blurry 720p")
+            B -> tr("For 720p video, or sharper 1080p")
+            C -> tr("For 480p video, or noisy footage")
+            AA -> tr("Mode A, restored twice")
+            BB -> tr("Mode B, restored twice")
+            CA -> tr("Mode C, then restored as A")
+        }
     }
 
-    enum class Preset(val label: String) {
-        OFF("Off"),
+    enum class Preset {
+        OFF,
         /** Best if this GPU should keep up with it, else Fast: see [Hardware]. */
-        AUTO("Auto"),
+        AUTO,
         /** The smaller networks: what most GPUs keep up with. */
-        FAST("Fast"),
+        FAST,
         /** The largest networks, Anime4K's own HQ setup. */
-        BEST("Best"),
+        BEST;
+
+        val label: String get() = when (this) {
+            OFF -> tr("Off")
+            AUTO -> tr("Auto")
+            FAST -> tr("Fast")
+            BEST -> tr("Best")
+        }
     }
 
     /**

@@ -122,9 +122,9 @@ private fun ModeSwitch(family: ThemeFamily, mode: ThemeMode, onMode: (ThemeMode)
             val fill by animateColorAsState(if (selected) scheme.background else Color.Transparent, label = "mode")
             Text(
                 when (option) {
-                    ThemeMode.Auto -> "Auto"
-                    ThemeMode.Light -> "Light"
-                    ThemeMode.Dark -> "Dark"
+                    ThemeMode.Auto -> tr("Auto")
+                    ThemeMode.Light -> tr("Light")
+                    ThemeMode.Dark -> tr("Dark")
                 },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,

@@ -257,12 +257,12 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
     }
 
     val cancel: @Composable () -> Unit = {
-        views.SecondaryAction("Cancel", servers::closeSignIn)
+        views.SecondaryAction(tr("Cancel"), servers::closeSignIn)
     }
 
     when (val now = step) {
         Step.Start -> views.Dialog(
-            title = if (again == null) "Add a media server" else "Sign in to ${again.name}",
+            title = if (again == null) tr("Add a media server") else tr("Sign in to {0}", again.name),
             mark = again?.kind,
             subtitle = null,
             onDismiss = servers::closeSignIn,
@@ -270,9 +270,9 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                 Spacer(Modifier.weight(1f))
                 cancel()
                 if (kind == ServerKind.Jellyfin) {
-                    views.MainAction("Continue", !busy && (address.isNotBlank() || picked != null), ::next)
+                    views.MainAction(tr("Continue"), !busy && (address.isNotBlank() || picked != null), ::next)
                 } else {
-                    views.MainAction("Sign in with Plex", !busy, ::startPlex)
+                    views.MainAction(tr("Sign in with Plex"), !busy, ::startPlex)
                 }
             },
         ) {
@@ -298,11 +298,11 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                     )
                 }
                 if (found.isEmpty()) {
-                    Lead("Enter the Jellyfin server's address.")
+                    Lead(tr("Enter the Jellyfin server's address."))
                     Spacer(Modifier.height(12.dp))
                     field()
                 } else {
-                    Lead("Choose a Jellyfin server on this network, or enter a server's address.")
+                    Lead(tr("Choose a Jellyfin server on this network, or enter a server's address."))
                     Spacer(Modifier.height(12.dp))
                     views.Choices {
                         Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -318,7 +318,7 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                     }
                 }
             } else {
-                Lead("Mizune opens the Plex sign-in page in your browser. Your password goes to Plex, not to Mizune.")
+                Lead(tr("Mizune opens the Plex sign-in page in your browser. Your password goes to Plex, not to Mizune."))
             }
             Problem(error, views)
         }
@@ -331,26 +331,26 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                 }.getOrDefault(false)
             }
             views.Dialog(
-                title = "Sign in to ${now.server.name}",
+                title = tr("Sign in to {0}", now.server.name),
                 mark = ServerKind.Jellyfin,
-                subtitle = "Jellyfin at ${now.server.address.substringAfter("://")}",
+                subtitle = "Jellyfin · ${now.server.address.substringAfter("://")}",
                 onDismiss = servers::closeSignIn,
                 actions = {
-                    if (quickConnect) views.TextAction("Use Quick Connect", Modifier) { go(Step.Quick(now.server)) }
+                    if (quickConnect) views.TextAction(tr("Use Quick Connect"), Modifier) { go(Step.Quick(now.server)) }
                     Spacer(Modifier.weight(1f))
                     cancel()
-                    views.MainAction("Sign in", !busy && user.isNotBlank()) { signInWithPassword(now.server) }
+                    views.MainAction(tr("Sign in"), !busy && user.isNotBlank()) { signInWithPassword(now.server) }
                 },
             ) {
                 val first = remember { FocusRequester() }
                 val second = remember { FocusRequester() }
                 LaunchedEffect(Unit) { (if (user.isEmpty()) first else second).requestFocus() }
-                FieldLabel("User name", first = true)
+                FieldLabel(tr("User name"), first = true)
                 views.Input(
                     user, { user = it; error = null }, placeholder = "", password = false,
                     modifier = Modifier.focusRequester(first), onSubmit = { signInWithPassword(now.server) },
                 )
-                FieldLabel("Password")
+                FieldLabel(tr("Password"))
                 views.Input(
                     password, { password = it; error = null }, placeholder = "", password = true,
                     modifier = Modifier.focusRequester(second), onSubmit = { signInWithPassword(now.server) },
@@ -382,7 +382,7 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                             problem = null
                         } catch (e: ServerUnreachable) {
                             // the network may only be away for a moment
-                            problem = "Mizune couldn't reach the Jellyfin server and is still trying."
+                            problem = tr("Mizune couldn't reach the Jellyfin server and is still trying.")
                         }
                     }
                     finish(signedIn.account, signedIn.token)
@@ -395,18 +395,18 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                 }
             }
             views.Dialog(
-                title = "Sign in with Quick Connect",
+                title = tr("Sign in with Quick Connect"),
                 mark = ServerKind.Jellyfin,
-                subtitle = "${now.server.name} at ${now.server.address.substringAfter("://")}",
+                subtitle = "${now.server.name} · ${now.server.address.substringAfter("://")}",
                 onDismiss = servers::closeSignIn,
                 actions = {
-                    views.TextAction("Use a password", Modifier) { go(Step.Password(now.server)) }
+                    views.TextAction(tr("Use a password"), Modifier) { go(Step.Password(now.server)) }
                     Spacer(Modifier.weight(1f))
                     cancel()
-                    if (!waiting) views.MainAction("Get a new code", true) { attempts++ }
+                    if (!waiting) views.MainAction(tr("Get a new code"), true) { attempts++ }
                 },
             ) {
-                Lead("In Jellyfin on a device where you're signed in, open your profile, choose Quick Connect and enter this code.")
+                Lead(tr("In Jellyfin on a device where you're signed in, open your profile, choose Quick Connect and enter this code."))
                 if (waiting) {
                     Spacer(Modifier.height(16.dp))
                     views.Panel {
@@ -422,7 +422,7 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
                         )
-                        Waiting("Waiting for Jellyfin", Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
+                        Waiting(tr("Waiting for Jellyfin"), Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
                     }
                 }
                 Problem(problem, views)
@@ -442,7 +442,7 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                             token = io { plex.poll(now.pin) }
                             problem = null
                         } catch (e: ServerUnreachable) {
-                            problem = "Mizune couldn't reach plex.tv and is still trying."
+                            problem = tr("Mizune couldn't reach plex.tv and is still trying.")
                         }
                     }
                     val signedIn: String = token
@@ -464,15 +464,15 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                 }
             }
             views.Dialog(
-                title = "Continue in your browser",
+                title = tr("Continue in your browser"),
                 mark = ServerKind.Plex,
                 subtitle = null,
                 onDismiss = servers::closeSignIn,
                 actions = {
-                    if (waiting) views.TextAction("Open the page again", Modifier) { openPlexPage(now.pin) }
+                    if (waiting) views.TextAction(tr("Open the page again"), Modifier) { openPlexPage(now.pin) }
                     Spacer(Modifier.weight(1f))
                     cancel()
-                    if (!waiting) views.MainAction("Start again", true) { go(Step.Start) }
+                    if (!waiting) views.MainAction(tr("Start again"), true) { go(Step.Start) }
                 },
             ) {
                 Lead(views.continueInBrowser)
@@ -482,7 +482,7 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             Text(
-                                "Waiting for Plex",
+                                tr("Waiting for Plex"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 10.dp),
@@ -495,34 +495,34 @@ private fun SignInSteps(servers: MediaServers, again: ServerAccount?, views: Sig
         }
 
         is Step.Choose -> views.Dialog(
-            title = "Choose a Plex server",
+            title = tr("Choose a Plex server"),
             mark = ServerKind.Plex,
             subtitle = null,
             onDismiss = servers::closeSignIn,
             actions = {
                 Spacer(Modifier.weight(1f))
                 cancel()
-                views.MainAction("Add", !busy && chosen != null) { chosen?.let { addPlex(now.user, it) } }
+                views.MainAction(tr("Add"), !busy && chosen != null) { chosen?.let { addPlex(now.user, it) } }
             },
         ) {
-            if (again != null) DialogParagraph("This Plex account can't use ${again.name}. You can add another of its servers.")
+            if (again != null) DialogParagraph(tr("This Plex account can't use {0}. You can add another of its servers.", again.name))
             if (now.resources.isEmpty()) {
-                DialogParagraph("This Plex account has no servers that Mizune can use.")
+                DialogParagraph(tr("This Plex account has no servers that Mizune can use."))
             } else {
                 Spacer(Modifier.height(16.dp))
                 views.Choices {
                     Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         now.resources.forEach { resource ->
                             val detail = listOfNotNull(
-                                "On this network".takeIf { resource.connections.any { it.local } },
-                                "Shared with you".takeIf { !resource.owned },
+                                tr("On this network").takeIf { resource.connections.any { it.local } },
+                                tr("Shared with you").takeIf { !resource.owned },
                             ).joinToString(" · ")
                             views.Choice(ServerKind.Plex, resource.name, detail, resource === chosen, mono = false) { chosen = resource }
                         }
                     }
                 }
                 Text(
-                    "Plex asks for Plex Pass or Remote Watch Pass to play from a server away from your network.",
+                    tr("Plex asks for Plex Pass or Remote Watch Pass to play from a server away from your network."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
@@ -538,27 +538,27 @@ private fun unreachable(e: ServerUnreachable, otherwise: String) =
     if (e.message?.contains("certificate") == true) "${e.message?.removeSuffix(".")}." else otherwise
 
 private fun addressProblem(e: Exception) = when (e) {
-    is ServerUnreachable -> unreachable(e, "Mizune couldn't reach a Jellyfin server at that address.")
-    else -> "The server at that address isn't a Jellyfin server."
+    is ServerUnreachable -> unreachable(e, tr("Mizune couldn't reach a Jellyfin server at that address."))
+    else -> tr("The server at that address isn't a Jellyfin server.")
 }
 
 private fun passwordProblem(e: Exception, save: String) = when (e) {
-    is ServerSignedOut -> "The user name or password isn't right."
-    is ServerUnreachable -> unreachable(e, "Mizune couldn't reach the Jellyfin server.")
-    is ServerError -> "Jellyfin couldn't sign you in: ${e.message?.removeSuffix(".")}."
+    is ServerSignedOut -> tr("The user name or password isn't right.")
+    is ServerUnreachable -> unreachable(e, tr("Mizune couldn't reach the Jellyfin server."))
+    is ServerError -> tr("Jellyfin couldn't sign you in: {0}.", e.message?.removeSuffix("."))
     else -> save
 }
 
 private fun quickConnectProblem(e: Exception, save: String) = when (e) {
-    is ServerSignedOut -> "Jellyfin didn't accept the Quick Connect code."
-    is ServerUnreachable -> unreachable(e, "Mizune couldn't reach the Jellyfin server.")
-    is ServerError -> "Quick Connect didn't work: ${e.message?.removeSuffix(".")}."
+    is ServerSignedOut -> tr("Jellyfin didn't accept the Quick Connect code.")
+    is ServerUnreachable -> unreachable(e, tr("Mizune couldn't reach the Jellyfin server."))
+    is ServerError -> tr("Quick Connect didn't work: {0}.", e.message?.removeSuffix("."))
     else -> save
 }
 
 private fun plexProblem(e: Exception, save: String) = when (e) {
-    is ServerSignedOut -> "Plex didn't accept the sign-in."
-    is ServerUnreachable -> unreachable(e, "Mizune couldn't reach plex.tv.")
+    is ServerSignedOut -> tr("Plex didn't accept the sign-in.")
+    is ServerUnreachable -> unreachable(e, tr("Mizune couldn't reach plex.tv."))
     is ServerError -> "${e.message?.removeSuffix(".")}."
     else -> save
 }

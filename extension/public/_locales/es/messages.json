@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Consulta palabras en subtítulos japoneses de Netflix y YouTube y crea tarjetas de Anki, con la aplicación Mizune o sin ella."
+  },
+  "title": {
+    "message": "Activa Mizune en esta pestaña"
+  },
+  "toggle": {
+    "message": "Activa o desactiva Mizune en esta pestaña"
+  }
+}

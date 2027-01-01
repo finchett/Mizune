@@ -30,7 +30,9 @@ time), then esbuild. The results are:
 - `extension/dist/chrome/` and `extension/dist/firefox/`, the unpacked extensions
 - `extension/dist/mizune-<version>-chrome.zip` and `-firefox.zip`, the store packages
 
-The version is `appVersion` in `gradle.properties`.
+The version is `appVersion` in `gradle.properties`. After building, run `node --test test/*.mjs`
+from `extension/` to check the language files, settings and subtitle requests in both packages. The tests simulate the two
+players locally and do not contact the streaming services.
 
 The same source always builds the same files, with one exception. `background.js` carries
 the measurement id and API secret for the anonymous daily usage count (`src/usage.ts`). They
@@ -46,7 +48,6 @@ two values in the published `background.js`.
 | `background.js`, `content.js`, `page.js`, `note.js`, `options.js`, `welcome.js`, `card.js`, `offscreen.js` (Chrome only) | `extension/src/`, bundled by esbuild, not minified |
 | `engine.js` | `extension/src/engine.ts`, with `core/` (Kotlin, compiled to JavaScript) and the npm packages `@sqlite.org/sqlite-wasm` and `fflate` |
 | `sqlite3.wasm` | copied unchanged from `@sqlite.org/sqlite-wasm` |
-| `dictionaries/JMdict_english.zip` | copied from `app/src/main/assets/dictionaries/` |
 | `manifest.json` | `extension/manifest.json`, with its `chrome` or `firefox` part merged in |
 | everything else | copied from `extension/public/` |
 

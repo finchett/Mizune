@@ -2,6 +2,7 @@
 // (background.ts and offscreen.ts), once the toolbar button's been clicked on it; till then, and
 // in Firefox, which can't record the tab, the video element's own sound is recorded, which
 // works for video without DRM (YouTube): Netflix won't give it up.
+import { tr } from '../language';
 import { api, blobBase64, isGecko, StillFormat, TabVideo, ToBackground } from '../shared';
 
 export interface Recording {
@@ -41,14 +42,14 @@ export async function startRecording(video: HTMLVideoElement, tabVideo?: TabVide
           // as if it had been asked for the tab
         }
       }
-      throw new NoAudio('Chrome lets Mizune record this tab once its toolbar button’s been clicked here');
+      throw new NoAudio(tr('Chrome lets Mizune record this tab once its toolbar button’s been clicked here'));
     }
     throw new NoAudio(started.message);
   }
   return {
     async stop() {
       const recorded: any = await send({ type: 'recordStop' });
-      if (recorded?.type !== 'recorded') throw new NoAudio(recorded?.message ?? 'nothing was recorded');
+      if (recorded?.type !== 'recorded') throw new NoAudio(recorded?.message ?? tr('nothing was recorded'));
       return recorded as Recording;
     },
     async grab(format) {
@@ -59,21 +60,21 @@ export async function startRecording(video: HTMLVideoElement, tabVideo?: TabVide
 
 /** [sound]: the video's sound as Mizune already has it, if it does, rather than a stream of its own. */
 async function startElementRecording(video: HTMLVideoElement, sound?: () => MediaStreamTrack[]): Promise<Recorder> {
-  if (video.mediaKeys) throw new NoAudio("Firefox can't record video with DRM");
+  if (video.mediaKeys) throw new NoAudio(tr("Firefox can't record video with DRM"));
   const copies = sound?.() ?? [];
   if (copies.length) return recordTracks(new MediaStream(copies), false);
   // the standard call leaves the sound playing; older Firefox only has its own, which takes it away
   const standard = typeof (video as any).captureStream === 'function';
   const capture = standard ? (video as any).captureStream : (video as any).mozCaptureStream;
-  if (!capture) throw new NoAudio("this browser can't record the video");
+  if (!capture) throw new NoAudio(tr("this browser can't record the video"));
   let stream: MediaStream;
   try {
     stream = capture.call(video);
   } catch {
-    throw new NoAudio("the site doesn't let its video be recorded");
+    throw new NoAudio(tr("the site doesn't let its video be recorded"));
   }
   const tracks = stream.getAudioTracks();
-  if (!tracks.length) throw new NoAudio('the video has no sound to record');
+  if (!tracks.length) throw new NoAudio(tr('the video has no sound to record'));
   // (its picture isn't wanted)
   stream.getVideoTracks().forEach((t) => t.stop());
   return recordTracks(new MediaStream(tracks), !standard);

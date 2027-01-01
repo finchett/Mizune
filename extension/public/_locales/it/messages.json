@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Cerca parole nei sottotitoli giapponesi di Netflix, YouTube e altri siti e salvale in Anki. Con o senza l’app Mizune."
+  },
+  "title": {
+    "message": "Mizune: fai clic per attivarlo in questa scheda"
+  },
+  "toggle": {
+    "message": "Attiva o disattiva Mizune in questa scheda"
+  }
+}

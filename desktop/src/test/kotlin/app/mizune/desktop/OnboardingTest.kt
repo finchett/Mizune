@@ -8,6 +8,8 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -79,21 +81,21 @@ class OnboardingTest {
                     assertTrue(it.name, onAllNodesWithText(headlines.getValue(it)).fetchSemanticsNodes().isNotEmpty())
                     shoot(it.name.lowercase())
                 }
-                // the peek step: a language with no OCR model says so; no peeking turns it off
+                // the peek step offers picture reading separately; no peeking turns it off
                 step = OnboardingStep.Peek
                 mainClock.advanceTimeBy(600)
-                assertTrue(onAllNodesWithText("Japanese").fetchSemanticsNodes().isEmpty())
+                assertTrue(onAllNodes(hasText("Japanese") and hasClickAction()).fetchSemanticsNodes().isEmpty())
                 onNodeWithText("Thai").performClick()
                 mainClock.advanceTimeBy(300)
                 assertEquals("th", settings.peekLanguage)
-                assertTrue(onAllNodesWithText("Thai ones need to be in the video", substring = true).fetchSemanticsNodes().isNotEmpty())
-                assertTrue(onAllNodesWithText("can only be read in English and Japanese", substring = true).fetchSemanticsNodes().isNotEmpty())
+                assertTrue(onAllNodesWithText("To peek in Thai", substring = true).fetchSemanticsNodes().isNotEmpty())
+                assertTrue(onAllNodesWithText("Text subtitles work without a download", substring = true).fetchSemanticsNodes().isNotEmpty())
                 shoot("peek-thai")
                 onNodeWithText("No peeking").performClick()
                 mainClock.advanceTimeBy(300)
                 assertNull(settings.peekLanguage)
                 assertTrue(settings.peekLanguageChosen)
-                onNodeWithText("English").performClick()
+                onNode(hasText("English") and hasClickAction()).performClick()
                 theme = AppTheme.Jade
                 step = OnboardingStep.Peek
                 mainClock.advanceTimeBy(600)

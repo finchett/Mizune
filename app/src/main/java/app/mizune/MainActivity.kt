@@ -1,8 +1,10 @@
 package app.mizune
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import app.mizune.ui.InterfaceLanguage
 import android.view.MotionEvent
 import app.mizune.library.LibraryFile
 import app.mizune.triggers.ShoulderTriggers
@@ -17,10 +19,13 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import app.mizune.ui.Motion
 import app.mizune.ui.PhoneTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import app.mizune.ui.AnkiStatus
 import app.mizune.ui.CheckServers
 import app.mizune.ui.LibraryScreen
@@ -46,11 +51,21 @@ class MainActivity : ComponentActivity() {
     /** Next screen to show after one frame on the library (lets the old player release mpv first). */
     private var pendingScreen by mutableStateOf<Screen?>(null)
 
+    // A change of language should keep the current screen, including an open video.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val prefs = (application as App).prefs
+        prefs.refreshLanguages()
+        InterfaceLanguage.current = prefs.displayLanguage
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val app = application as App
+        app.prefs.refreshLanguages()
+        InterfaceLanguage.current = app.prefs.displayLanguage
         enableEdgeToEdge()
         hideSystemBars()
-        val app = application as App
         // the welcome again, for trying it: adb shell am start -n app.mizune/.MainActivity --ez welcome true
         if (!app.prefs.onboarded || intent?.getBooleanExtra("welcome", false) == true) screen = Screen.Welcome
         if (savedInstanceState == null) handleViewIntent(intent)
@@ -81,25 +96,29 @@ class MainActivity : ComponentActivity() {
                     },
                     label = "screen",
                 ) { animatedScreen ->
-                when (val s = animatedScreen) {
-                    Screen.Welcome -> Onboarding(app, onFinish = {
-                        app.prefs.onboarded = true
-                        screen = Screen.Library
-                    })
-                    Screen.Library -> LibraryScreen(
-                        app = app,
-                        onOpenVideo = { video -> screen = Screen.Player(video) },
-                        onOpenSettings = { screen = Screen.Settings() },
-                        onOpenServerSettings = { screen = Screen.Settings(servers = true) },
-                    )
-                    is Screen.Settings -> SettingsScreen(app = app, onBack = { screen = Screen.Library }, showServers = s.servers)
-                    is Screen.Player -> {
-                        PlayerScreen(
+                // Video controls and time axes keep their physical left-to-right order.
+                val direction = if (animatedScreen is Screen.Player) LayoutDirection.Ltr else InterfaceLanguage.direction
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    when (val s = animatedScreen) {
+                        Screen.Welcome -> Onboarding(app, onFinish = {
+                            app.prefs.onboarded = true
+                            screen = Screen.Library
+                        })
+                        Screen.Library -> LibraryScreen(
                             app = app,
-                            video = s.video,
-                            onBack = { screen = Screen.Library },
-                            onNextEpisode = { switchTo(Screen.Player(it)) },
+                            onOpenVideo = { video -> screen = Screen.Player(video) },
+                            onOpenSettings = { screen = Screen.Settings() },
+                            onOpenServerSettings = { screen = Screen.Settings(servers = true) },
                         )
+                        is Screen.Settings -> SettingsScreen(app = app, onBack = { screen = Screen.Library }, showServers = s.servers)
+                        is Screen.Player -> {
+                            PlayerScreen(
+                                app = app,
+                                video = s.video,
+                                onBack = { screen = Screen.Library },
+                                onNextEpisode = { switchTo(Screen.Player(it)) },
+                            )
+                        }
                     }
                 }
                 }

@@ -107,7 +107,7 @@ internal fun subtitleFileChoices(app: App, session: PlayerSession, video: Player
     val packPicker = rememberSubtitlePackPicker(PhoneSignInViews)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
-        problem = "Lining it up with the video…"
+        problem = tr("Lining it up with the video…")
         scope.launch {
             val name = withContext(Dispatchers.IO) {
                 runCatching { displayName(context, uri) }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "subtitles.srt"
@@ -115,7 +115,7 @@ internal fun subtitleFileChoices(app: App, session: PlayerSession, video: Player
             problem = packPicker.chooseLocal(
                 sources, session, name,
                 query = { videoQuery(video, session.duration.value) },
-                open = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Cannot open file") },
+                open = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException(tr("Cannot open file")) },
                 reference = syncReference(app, session, video),
             ) { session.addChosen(it) }
         }
@@ -224,7 +224,7 @@ internal fun LinedUpNote(app: App, session: PlayerSession, modifier: Modifier = 
                         androidx.compose.material3.TextButton(onClick = {
                             session.tracks.value.firstOrNull { it.key == announcement.track }?.let { undoLineUp(sources, session, it) }
                             sources.dismiss(key)
-                        }) { Text("Undo") }
+                        }) { Text(tr("Undo")) }
                     }
                 }
             }

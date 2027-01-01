@@ -160,7 +160,7 @@ fun TutorialWords(touch: Boolean) {
                     Text("天気", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
                     Text("てんき", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
-                Text("weather; the elements", style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
+                Text(tr("weather; the elements"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
             }
         }
         if (size == Size.Zero || word == Offset.Zero) return@Box
@@ -215,14 +215,14 @@ internal fun TutorialLookup() {
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("てんき", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 Text("天気", fontSize = 23.sp, color = scheme.onSurface)
-                Text("weather", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                Text(tr("weather"), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
             }
             Column(Modifier.fillMaxSize().offset(y = height * (1f - progress))
                 .background(scheme.surface).padding(12.dp)) {
                 Text("てんき", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 Text("天気", fontSize = 21.sp, color = scheme.onSurface)
                 Text("JMdict", style = MaterialTheme.typography.labelSmall, color = scheme.tertiary)
-                Text("weather, the elements", style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
+                Text(tr("weather, the elements"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
             }
             Finger(
                 pressed = swell(swipe, .13f, .18f, .32f, .37f),
@@ -289,9 +289,9 @@ private fun LinesByKeys() {
 }
 
 /** Each line's looked-up word, as the panel shows it under the line. */
-private val Entries = mapOf(
-    1 to Triple("天気", "てんき", "weather; the elements"),
-    2 to Triple("散歩", "さんぽ", "a walk; a stroll"),
+private val Entries get() = mapOf(
+    1 to Triple("天気", "てんき", tr("weather; the elements")),
+    2 to Triple("散歩", "さんぽ", tr("a walk; a stroll")),
 )
 private val PanelWidth = 250.dp
 private val PanelHeight = 156.dp
@@ -373,7 +373,7 @@ fun TutorialPeek(touch: Boolean) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "Nice weather today, isn't it?",
+            tr("Nice weather today, isn't it?"),
             style = MaterialTheme.typography.bodyLarge,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.alpha(peek).offset(y = (-4).dp * (1 - peek)),
@@ -383,9 +383,9 @@ fun TutorialPeek(touch: Boolean) {
             if (!touch) DemoKey("I", held)
             Text(
                 when {
-                    held -> "holding…"
-                    touch -> "press and hold"
-                    else -> "hold"
+                    held -> tr("holding…")
+                    touch -> tr("press and hold")
+                    else -> tr("hold")
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = if (held) scheme.primary else scheme.onSurfaceVariant,
@@ -414,7 +414,7 @@ private fun VideoBySpace() {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         VideoTile(playing, popped = first > 0.5f || second > 0.5f, progress = 0.12f + played * 0.6f, scene = null) {}
         Spacer(Modifier.height(14.dp))
-        DemoKey("Space", first > 0.5f || second > 0.5f, width = 150.dp)
+        DemoKey(tr("Space"), first > 0.5f || second > 0.5f, width = 150.dp)
     }
 }
 

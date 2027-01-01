@@ -1,5 +1,7 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
+import app.mizune.ui.displayMeaning
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
@@ -154,10 +156,10 @@ internal fun SimpleEntry(
     val fading = fading()
     BottomGlides(modifier) {
         when {
-            !hasDictionaries -> Box(fading) { Note(setupStatus?.let { "$it\nThis only happens once." } ?: "No dictionaries yet. Import a Yomitan dictionary under Settings.") }
+            !hasDictionaries -> Box(fading) { Note(setupStatus?.let { tr("{0}\nThis only happens once.", it) } ?: noDictionariesMessage) }
             // nothing while a lookup runs: it takes milliseconds, and anything shown would only blink
             result == null -> Unit
-            plain == null -> Box(fading) { Note("Nothing to look up here.") }
+            plain == null -> Box(fading) { Note(tr("Nothing to look up here.")) }
             else -> {
                 val entry = plain.entry
                 val styles = LocalSubtitleWords.current
@@ -188,7 +190,7 @@ internal fun SimpleEntry(
                     Text(entry.expression, style = MaterialTheme.typography.headlineMedium, color = scheme.onSurface)
                     // in the transcript's card, at most [MEANING_ROWS] rows, so the card keeps its size; the full lookup has the rest
                     Text(
-                        plain.meaning, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface,
+                        plain.displayMeaning(), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface,
                         maxLines = if (LocalShortMeaning.current) MEANING_ROWS else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 8.dp),
                     )
@@ -304,7 +306,7 @@ private fun Path.lineTo(at: Offset) = lineTo(at.x, at.y)
  */
 @Composable
 internal fun SaveWordButton(added: Boolean, inDeck: Boolean, enabled: Boolean, key: String?, onAdd: () -> Unit, onRemove: () -> Unit) {
-    val label = if (inDeck) "Make Card" else "Save word"
+    val label = if (inDeck) tr("Make Card") else tr("Save word")
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -336,7 +338,7 @@ internal fun SaveWordButton(added: Boolean, inDeck: Boolean, enabled: Boolean, k
             .hoverable(interaction, enabled)
             .clickable(interaction, indication = null, enabled = enabled, onClick = if (added) onRemove else onAdd)
             .pointerHoverIcon(PointerIcon.Hand)
-            .semantics { contentDescription = if (added) "Saved; take it out of Anki" else label }
+            .semantics { contentDescription = if (added) tr("Saved; take it out of Anki") else label }
             .padding(start = MARK_START, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -350,7 +352,7 @@ internal fun SaveWordButton(added: Boolean, inDeck: Boolean, enabled: Boolean, k
         Layout(
             content = {
                 Text(label, style = style, color = faded, maxLines = 1)
-                Text("Saved", style = style, color = if (!enabled) ink else scheme.primary, maxLines = 1)
+                Text(tr("Saved"), style = style, color = if (!enabled) ink else scheme.primary, maxLines = 1)
             },
             // cut off above and below, as they roll, but never at the end, while it narrows or widens
             modifier = Modifier.drawWithContent { clipRect(left = -size.width, right = size.width * 2) { this@drawWithContent.drawContent() } },
@@ -433,7 +435,7 @@ internal fun SaveWordDot(added: Boolean, enabled: Boolean, onAdd: () -> Unit, on
             .hoverable(interaction, enabled)
             .clickable(interaction, indication = null, enabled = enabled, onClick = if (added) onRemove else onAdd)
             .pointerHoverIcon(PointerIcon.Hand)
-            .semantics { contentDescription = if (added) "Saved; take it out of Anki" else "Save word" },
+            .semantics { contentDescription = if (added) tr("Saved; take it out of Anki") else tr("Save word") },
     ) {
         if (hovered && enabled) drawCircle(hoverTint.copy(alpha = hoverTint.alpha * (1f - saved)))
         if (saved > 0f) drawCircle(tint, radius = size.minDimension / 2 * saved)
@@ -795,7 +797,7 @@ internal fun Transcript(
             exit = fadeOut(tween(FADE_MS)),
         ) {
             Text(
-                if (lastSide < 0) "↑  Current line" else "↓  Current line",
+                if (lastSide < 0) tr("↑  Current line") else tr("↓  Current line"),
                 style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurface,
                 modifier = Modifier
@@ -1017,9 +1019,9 @@ private fun CardContent(
                     )
                     // with no translation to show, saying why, only while peeking
                     val english = translation ?: when {
-                        secondary != null -> "Nothing here in your peek language."
+                        secondary != null -> tr("Nothing here in your peek language.")
                         app.settings.peekLanguage == null -> PEEK_OFF
-                        else -> "No subtitles in your peek language. Pick a translation track under ⚙."
+                        else -> tr("No subtitles in your peek language. Pick a translation track under ⚙.")
                     }.takeIf { peeking }
                     if (english != null) {
                         Text(

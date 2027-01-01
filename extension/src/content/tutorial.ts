@@ -2,6 +2,9 @@
 // TutorialPictures.kt): short cards over the paused video, each with a little looping picture of
 // what to do. The browser's has one of its own: the ⚙ menu, for the site's subtitles. → or Enter moves on, ← goes back and Esc skips; while it's up no key
 // reaches the player, and the video underneath takes no clicks.
+import { language, localise, tr } from '../language';
+import { nativeLanguageNames, normaliseLanguage, FirstLanguage } from '../locales';
+import { LINE, PEEKS } from '../peek-example';
 import { CAP_LABELS, capLabel } from './keys';
 import { ICONS } from './controls';
 import { ease, EASE } from './motion';
@@ -16,6 +19,7 @@ export interface TutorialOptions {
   /** Whether the site supports the study panel, even if the user has hidden it. */
   panel: boolean;
   light: boolean;
+  peekLanguage?: string | null;
   /** The site's name, whose subtitles the ⚙ menu has. */
   site: string | null;
 }
@@ -69,7 +73,7 @@ function words(): Picture {
   const entry = h('div', 'demo-entry');
   const head = h('div', 'entry-head');
   head.append(h('span', 'word', '天気'), h('span', 'reading', 'てんき'));
-  entry.append(head, h('div', 'meaning', 'weather; the elements'));
+  entry.append(head, h('div', 'meaning', tr('weather; the elements')));
   column.append(line, entry);
   const arrow = pointer();
   box.append(column, arrow.element);
@@ -142,14 +146,19 @@ function lines(keys: Record<string, string[]>): Picture {
 }
 
 /** Holding I brings the translation up under the line. */
-function peek(keys: Record<string, string[]>): Picture {
+function peek(keys: Record<string, string[]>, code: FirstLanguage): Picture {
   const box = h('div', 'pic peek');
   const column = h('div', 'column');
-  const line = h('div', 'demo-peek-line', '今日はいい天気ですね。');
-  const translation = h('div', 'demo-translation', 'Nice weather today, isn’t it?');
+  const line = h('div', 'demo-peek-line', LINE + '。');
+  line.lang = 'ja';
+  line.dir = 'ltr';
+  const translation = h('div', 'demo-translation', PEEKS[code]);
+  localise(translation, code);
   const row = h('div', 'demo-hold');
   const key = demoKey(keys.Peek?.[0] ? capLabel(keys.Peek[0]) : 'I');
-  const word = h('span', 'hold-word', 'hold');
+  const word = h('span', 'hold-word', tr('hold'));
+  const holding = tr('holding…');
+  const hold = word.textContent;
   row.append(key.element, word);
   column.append(line, translation, row);
   box.append(column);
@@ -162,7 +171,7 @@ function peek(keys: Record<string, string[]>): Picture {
       translation.style.opacity = String(shown);
       translation.style.transform = `translateY(${-4 * (1 - shown)}px)`;
       key.press(held);
-      word.textContent = held ? 'holding…' : 'hold';
+      word.textContent = held ? holding : hold;
       word.classList.toggle('held', held);
     },
   };
@@ -200,7 +209,7 @@ function pointAt(arrow: ReturnType<typeof pointer>, box: HTMLElement, from: { x:
 }
 
 /** ⚙ in the bar opens the menu, and another of the site's subtitles is chosen to study. */
-function menu(): Picture {
+function menu(code: FirstLanguage): Picture {
   const box = h('div', 'pic menu-pic');
   const cog = h('span', 'cog');
   cog.innerHTML = ICONS.cog();
@@ -211,11 +220,13 @@ function menu(): Picture {
     row.append(h('span', '', text), h('span', 'tick', '✓'));
     return row;
   };
-  const japanese = choice('Japanese');
-  const cc = choice('Japanese [CC]');
-  const english = choice('English');
-  english.classList.add('on');
-  card.append(h('div', 'group', 'Subtitles to study'), japanese, cc, h('div', 'group', 'Translation'), english);
+  const japanese = choice(tr('Japanese'));
+  const cc = choice(tr('Japanese [CC]'));
+  const translation = choice(nativeLanguageNames[code]);
+  localise(translation.firstElementChild as HTMLElement, code);
+  localise(card);
+  translation.classList.add('on');
+  card.append(h('div', 'group', tr('Subtitles to study')), japanese, cc, h('div', 'group', tr('Translation')), translation);
   tile.append(card);
   const arrow = pointer();
   box.append(tile, arrow.element);
@@ -301,8 +312,8 @@ export class Tutorial {
   private dots = h('div', 'dots');
   private count = h('span', 'count');
   private words = h('div', 'step-words');
-  private skip = h('button', 'text-action', 'Skip');
-  private back = h('button', 'text-action', '‹  Back');
+  private skip = h('button', 'text-action');
+  private back = h('button', 'text-action');
   private next = h('button', 'next');
   private step = 0;
   private picture: Picture | null = null;
@@ -360,15 +371,30 @@ export class Tutorial {
     this.element.hidden = false;
     this.element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: EASE });
     this.step = -1;
-    this.go(0);
+    this.localise();
     this.loop();
+  }
+
+  localise() {
+    localise(this.element);
+    this.skip.textContent = tr('Skip');
+    this.back.textContent = (this.element.dir === 'rtl' ? '›  ' : '‹  ') + tr('Back');
+    if (this.isOpen) {
+      const step = Math.max(0, this.step);
+      this.step = -1;
+      this.stage.replaceChildren();
+      this.words.replaceChildren();
+      this.go(step);
+    }
   }
 
   /** The keys while it's up: → or Enter on, ← back, Esc skips; none of them reach the player. */
   key(event: KeyboardEvent) {
     if (event.type === 'keydown' && !event.repeat) {
-      if (event.code === 'ArrowRight' || event.code === 'Enter' || event.code === 'NumpadEnter') this.forward();
-      else if (event.code === 'ArrowLeft') this.go(this.step - 1);
+      const next = this.element.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      const back = this.element.dir === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
+      if (event.code === next || event.code === 'Enter' || event.code === 'NumpadEnter') this.forward();
+      else if (event.code === back) this.go(this.step - 1);
       else if (event.code === 'Escape') this.finish();
     }
     event.preventDefault();
@@ -411,15 +437,16 @@ export class Tutorial {
       dot.classList.toggle('current', i === to);
       dot.classList.toggle('reached', i <= to);
     });
-    this.count.textContent = `${to + 1} of ${this.steps.length}`;
+    this.count.textContent = tr("{0} of {1}", to + 1, this.steps.length);
     this.skip.style.visibility = last ? 'hidden' : '';
     this.back.hidden = to === 0;
-    this.next.textContent = last ? 'Start watching' : 'Next  →';
+    this.next.textContent = last ? tr('Start watching') : tr('Next  →').replace('→', this.element.dir === 'rtl' ? '←' : '→');
 
     // the picture: the old one fades away as the new one comes in
     const keys = this.options.keys;
-    const picture = step === 'words' ? words() : step === 'lines' ? lines(keys) : step === 'peek' ? peek(keys)
-      : step === 'menu' ? menu() : playback();
+    const example = normaliseLanguage(this.options.peekLanguage) ?? language();
+    const picture = step === 'words' ? words() : step === 'lines' ? lines(keys) : step === 'peek' ? peek(keys, example)
+      : step === 'menu' ? menu(example) : playback();
     const old = [...this.stage.children] as HTMLElement[];
     for (const el of old) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: first ? 0 : 160, fill: 'forwards' }).finished.then(() => el.remove(), () => el.remove());
     this.stage.append(picture.element);
@@ -430,7 +457,7 @@ export class Tutorial {
 
     // the words slide a little the way it's going
     const text = this.stepText(step);
-    const sign = forward ? 1 : -1;
+    const sign = (forward ? 1 : -1) * (this.element.dir === 'rtl' ? -1 : 1);
     const width = this.words.offsetWidth || 444;
     for (const el of [...this.words.children] as HTMLElement[]) {
       el.classList.add('leaving');
@@ -451,19 +478,19 @@ export class Tutorial {
     const nextWord = (keys.NextWord ?? []).map(capLabel);
     const peekKey = keys.Peek?.[0] ? capLabel(keys.Peek[0]) : null;
     const [title, body] = {
-      words: ['Look up any word',
-        'Click a word to see its meaning, or drag to look up a selection.' +
-        (panel ? ' When the panel is open, Mizune looks up a word on each new line.' : '') +
-        (previousWord.length || nextWord.length ? ' You can move word by word across line breaks.' : '')],
-      lines: ['Move line by line', 'Missed something? Jump straight back to the line instead of hunting for it.'],
-      peek: ['Peek at the translation',
-        (peekKey ? `Hold ${peekKey}, or press and hold the line` : 'Press and hold the line') +
-        ', and the translation appears under the Japanese. Let go and it’s gone, so you only look when you need to.'],
-      menu: ['Choose the subtitles',
-        `⚙ opens ${site ? `${site}’s` : 'the site’s'} subtitles: the Japanese to study, and the language to peek in. ` +
-        (panel ? 'Fill and Frame, for the picture, are there too.' : 'Fill, for the picture, is there too.')],
-      playback: ['Play, pause and the rest',
-        'A few more you’ll reach for. Every shortcut is in the extension’s options.'],
+      words: [tr('Look up any word'),
+        tr('Click a word to see its meaning, or drag to look up a selection.') +
+        (panel ? tr(' When the panel is open, Mizune looks up a word on each new line.') : '') +
+        (previousWord.length || nextWord.length ? tr(' You can move word by word across line breaks.') : '')],
+      lines: [tr('Move line by line'), tr('Missed something? Jump straight back to the line instead of hunting for it.')],
+      peek: [tr('Peek at the translation'),
+        (peekKey ? tr("Hold {0}, or press and hold the line", peekKey) : tr('Press and hold the line')) +
+        tr(', and the translation appears under the Japanese. Let go and it’s gone, so you only look when you need to.')],
+      menu: [tr('Choose the subtitles'),
+        tr("⚙ opens {0} subtitles: the Japanese to study, and the language to peek in. ", site ? tr("{0}’s", site) : tr('the site’s')) +
+        (panel ? tr('Fill and Frame, for the picture, are there too.') : tr('Fill, for the picture, is there too.'))],
+      playback: [tr('Play, pause and the rest'),
+        tr('A few more you’ll reach for. Every shortcut is in the extension’s options.')],
     }[step];
     const box = h('div', 'step-text');
     box.append(h('div', 'step-title', title), h('div', 'step-body', body));
@@ -478,29 +505,29 @@ export class Tutorial {
     };
     switch (step) {
       case 'words':
-        hint(hints, previousWord, 'Look up the previous word');
-        hint(hints, nextWord, 'Look up the next word');
-        if (anki) hint(hints, caps('AddCard'), 'Save the word as an Anki card');
+        hint(hints, previousWord, tr('Look up the previous word'));
+        hint(hints, nextWord, tr('Look up the next word'));
+        if (anki) hint(hints, caps('AddCard'), tr('Save the word as an Anki card'));
         break;
       case 'lines':
-        hint(hints, [...caps('PreviousLineAsSet'), ...caps('NextLineAsSet')], 'The previous or next line');
-        hint(hints, [...caps('PreviousLine'), ...caps('NextLine')], 'The same, and keep playing');
-        hint(hints, [...caps('PreviousLineStop'), ...caps('NextLineStop')], 'Previous or next, stopping when it ends');
-        hint(hints, caps('ReplayLine'), 'Hear this line again');
+        hint(hints, [...caps('PreviousLineAsSet'), ...caps('NextLineAsSet')], tr('The previous or next line'));
+        hint(hints, [...caps('PreviousLine'), ...caps('NextLine')], tr('The same, and keep playing'));
+        hint(hints, [...caps('PreviousLineStop'), ...caps('NextLineStop')], tr('Previous or next, stopping when it ends'));
+        hint(hints, caps('ReplayLine'), tr('Hear this line again'));
         break;
       case 'peek':
-        hint(hints, (keys.Peek ?? []).map(capLabel), 'Hold to peek, let go to hide');
+        hint(hints, (keys.Peek ?? []).map(capLabel), tr('Hold to peek, let go to hide'));
         break;
       case 'playback': {
         hints.classList.add('two');
         const left = h('div', 'hints'), right = h('div', 'hints');
-        hint(left, ['Space'], 'Play or pause');
-        hint(left, [...caps('SeekBack'), ...caps('SeekForward')], '5 s back or forward');
-        hint(left, caps('StopEveryLine'), 'Stop after every line');
-        hint(right, caps('Panel'), panel ? 'Put the panel away' : 'Hide the line');
+        hint(left, ['Space'], tr('Play or pause'));
+        hint(left, [...caps('SeekBack'), ...caps('SeekForward')], tr('5 s back or forward'));
+        hint(left, caps('StopEveryLine'), tr('Stop after every line'));
+        hint(right, caps('Panel'), panel ? tr('Put the panel away') : tr('Hide the line'));
         // the site's own key, as the options' Always list has it
-        hint(right, ['F'], 'Full screen');
-        hint(right, caps('FillFit'), 'Fill the area, or fit it all');
+        hint(right, ['F'], tr('Full screen'));
+        hint(right, caps('FillFit'), tr('Fill the area, or fit it all'));
         hints.append(left, right);
         break;
       }
@@ -519,7 +546,7 @@ export const TUTORIAL_STYLES = `
 .tutorial[hidden] { display: none; }
 .tutorial button { font: inherit; border: none; background: transparent; cursor: pointer; color: inherit; }
 .tutorial-card {
-  width: 500px; max-width: calc(100vw - 32px); border-radius: 20px; overflow: hidden; background: var(--surface);
+  width: 500px; max-width: calc(100vw - 32px); border-radius: 20px; max-height: calc(100vh - 24px); overflow: auto; background: var(--surface);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.2);
 }
 .tutorial .stage {
@@ -557,13 +584,13 @@ export const TUTORIAL_STYLES = `
 }
 .tutorial.light .keycap { background: color-mix(in srgb, #fff 75%, var(--surface)); }
 .tutorial-actions { display: flex; align-items: center; padding: 18px 20px; }
-.tutorial .text-action { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--onSurfaceVariant); padding: 8px; white-space: pre; }
+.tutorial .text-action { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--onSurfaceVariant); padding: 8px; white-space: pre-wrap; }
 .tutorial .text-action:hover { color: var(--onSurface); }
-.tutorial .text-action:first-child { margin-left: 0; }
-.tutorial-actions .text-action + .next, .tutorial-actions .gap + .text-action { margin-right: 6px; }
+.tutorial .text-action:first-child { margin-inline-start: 0; }
+.tutorial-actions .text-action + .next, .tutorial-actions .gap + .text-action { margin-inline-end: 6px; }
 .tutorial .text-action[hidden] { display: none; }
 .tutorial .next {
-  height: 40px; padding: 0 30px; border-radius: 10px; white-space: pre;
+  min-height: 40px; padding: 6px clamp(10px, 4vw, 30px); border-radius: 10px; white-space: pre-wrap;
   background: var(--primary); color: var(--onPrimary); font-size: 13px; line-height: 18px; font-weight: 500;
 }
 .tutorial .next:hover { background: color-mix(in srgb, var(--onPrimary) 8%, var(--primary)); }
@@ -591,6 +618,7 @@ export const TUTORIAL_STYLES = `
 .tutorial .demo-menu .choice .tick { color: var(--primary); font-weight: 600; opacity: 0; }
 .tutorial .demo-menu .choice.on { background: color-mix(in srgb, var(--primary) 14%, transparent); }
 .tutorial .demo-menu .choice.on .tick { opacity: 1; }
+.tutorial .demo-line, .tutorial .demo-lines, .tutorial .demo-bar, .tutorial .entry-head { direction: ltr; }
 .tutorial .demo-line { display: flex; font-size: 26px; line-height: 34px; }
 .tutorial .demo-line span { border-radius: 6px; padding: 0 1px; }
 .tutorial .demo-entry {
@@ -632,9 +660,9 @@ export const TUTORIAL_STYLES = `
 .tutorial.light .demo-key .top { background: #fff; border-color: color-mix(in srgb, var(--onSurface) 16%, transparent); }
 .tutorial .demo-key.pressed .top { transform: translateY(3px); background: var(--primary); border-color: var(--primary); color: var(--onPrimary); }
 .tutorial .demo-peek-line { font-size: 25px; line-height: 32px; }
-.tutorial .demo-translation { margin-top: 8px; font-size: 14px; line-height: 21px; color: var(--onSurfaceVariant); }
+.tutorial .demo-translation { margin-top: 8px; font-size: 14px; line-height: 21px; padding-inline: 12px; text-align: center; color: var(--onSurfaceVariant); }
 .tutorial .demo-hold { margin-top: 20px; display: flex; align-items: center; gap: 10px; }
-.tutorial .hold-word { width: 64px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--onSurfaceVariant); }
+.tutorial .hold-word { min-width: 64px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--onSurfaceVariant); }
 .tutorial .hold-word.held { color: var(--primary); }
 .tutorial .demo-video {
   position: relative; width: 184px; height: 98px; border-radius: 12px; overflow: hidden;

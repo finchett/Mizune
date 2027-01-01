@@ -1,5 +1,7 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
+import app.mizune.ui.InterfaceLanguage
 import app.mizune.ui.LocalScrollbars
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -74,9 +76,14 @@ fun main(args: Array<String>) {
     // started by Chrome or Firefox for the browser extension: no window, just messages
     if (BrowserHost.isLaunchedByBrowser(args) || args.firstOrNull() == "--browser-host") return BrowserHost.main()
     val app = DesktopApp()
+    InterfaceLanguage.current = app.settings.displayLanguage
     MacTrafficLights.probe()
     if (isLinux) setLinuxWindowClass()
-    Thread({ app.prepareDictionaries() }, "dictionary-setup").apply { isDaemon = true }.start()
+    Thread({
+        // Preserve the old offline models before the user clears the cache.
+        app.ocrModels.checkInstalled()
+        app.prepareDictionaries()
+    }, "language-resources").apply { isDaemon = true }.start()
     app.updater.start()
     // the app may have moved or updated since: point the browsers at this copy
     if (app.settings.browserExtension) Thread({ runCatching { BrowserRegistration().register() } }, "browser-registration").apply { isDaemon = true }.start()
@@ -169,11 +176,11 @@ fun main(args: Array<String>) {
                 }
                 keys.notice = Notice(
                     when {
-                        mode == null -> "Anime4K off"
-                        !current.player.runsShaders -> "Anime4K needs OpenGL, which isn't available here"
+                        mode == null -> tr("Anime4K off")
+                        !current.player.runsShaders -> tr("Anime4K needs OpenGL, which isn't available here")
                         else -> {
-                            val auto = if (settings.anime4kPreset == Anime4K.Preset.AUTO) " (auto)" else ""
-                            "Anime4K ${mode.label} · ${if (settings.anime4kFast) "Fast" else "Best"}$auto"
+                            val auto = if (settings.anime4kPreset == Anime4K.Preset.AUTO) tr(" (auto)") else ""
+                            "Anime4K ${mode.label} · ${if (settings.anime4kFast) tr("Fast") else tr("Best")}$auto"
                         }
                     },
                 )
@@ -210,7 +217,7 @@ fun main(args: Array<String>) {
                     // as the button does: held off by H or L, stopping comes back on
                     val on = !app.settings.autoPause || current.stopsHeld.value
                     current.setAutoPause(on)
-                    keys.notice = Notice(if (on) "Stopping at the end of every line" else "Playing straight through")
+                    keys.notice = Notice(if (on) tr("Stopping at the end of every line") else tr("Playing straight through"))
                 }
                 PlayerAction.Panel -> app.settings.updatePanelHidden(!app.settings.panelHidden)
                 PlayerAction.FullScreen -> toggleFullscreen()
@@ -468,18 +475,20 @@ private fun Browse(
                 overlaid = app.settings.largePictures,
                 clear = app.pictureUnderHeader != null,
                 header = {
-                    LibraryHeader(
-                        app, library.folder,
-                        onOpenFolder = { navigate(Screen.Library(it)) },
-                        onOpenSettings = { navigate(Screen.Settings(library)) },
-                        place = library.place,
-                        onOpenPlace = { navigate(Screen.Library(it?.localShow?.let(::File), it)) },
-                        onRestartToUpdate = onRestartToUpdate,
-                        onOpenServerSettings = {
-                            pane = SettingsPane.General
-                            navigate(Screen.Settings(library))
-                        },
-                    )
+                    InterfaceLayout {
+                        LibraryHeader(
+                            app, library.folder,
+                            onOpenFolder = { navigate(Screen.Library(it)) },
+                            onOpenSettings = { navigate(Screen.Settings(library)) },
+                            place = library.place,
+                            onOpenPlace = { navigate(Screen.Library(it?.localShow?.let(::File), it)) },
+                            onRestartToUpdate = onRestartToUpdate,
+                            onOpenServerSettings = {
+                                pane = SettingsPane.General
+                                navigate(Screen.Settings(library))
+                            },
+                        )
+                    }
                 },
                 body = {
                     AnimatedContent(
@@ -488,17 +497,19 @@ private fun Browse(
                         transitionSpec = { folderTransition(app, initialState, targetState) },
                         label = "folder",
                     ) { s ->
-                        LibraryBody(
-                            app, s.folder,
-                            onOpenFolder = { navigate(Screen.Library(it)) },
-                            // back from the player comes out in the video's folder, Continue watching's too
-                            onOpenVideo = {
-                                onOpenVideo(it, if (it is LocalVideo && s.place == null) Screen.Library(it.file.parentFile) else s)
-                            },
-                            place = s.place,
-                            // one of the server's places with a local folder is shown from that folder
-                            onOpenPlace = { navigate(Screen.Library(it?.localShow?.let(::File), it)) },
-                        )
+                        InterfaceLayout {
+                            LibraryBody(
+                                app, s.folder,
+                                onOpenFolder = { navigate(Screen.Library(it)) },
+                                // back from the player comes out in the video's folder, Continue watching's too
+                                onOpenVideo = {
+                                    onOpenVideo(it, if (it is LocalVideo && s.place == null) Screen.Library(it.file.parentFile) else s)
+                                },
+                                place = s.place,
+                                // one of the server's places with a local folder is shown from that folder
+                                onOpenPlace = { navigate(Screen.Library(it?.localShow?.let(::File), it)) },
+                            )
+                        }
                     }
                 },
             )

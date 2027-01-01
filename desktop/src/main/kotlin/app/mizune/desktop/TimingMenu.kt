@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -104,7 +105,7 @@ internal fun LinedUpNote(
                 Text(announcement.text, style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, maxLines = 1)
                 if (announcement.canUndo) {
                     Text(
-                        "Undo",
+                        tr("Undo"),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.primary,
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable {
@@ -163,7 +164,7 @@ private fun StudyStrip(app: DesktopApp, session: PlayerSession, row: TimingRow, 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Fine-tune",
+            tr("Fine-tune"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),

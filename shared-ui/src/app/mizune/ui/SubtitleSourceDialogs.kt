@@ -89,10 +89,7 @@ import kotlinx.coroutines.withContext
 private suspend fun <T> io(call: () -> T): T = withContext(Dispatchers.IO) { call() }
 
 /** What Settings says about subtitle sources, under the list of them. */
-const val SUBTITLE_SOURCES_NOTE =
-    "A subtitle source is a site where people share subtitle files. " +
-        "Mizune looks there when a video has no subtitles in the language you're studying, and you can search it " +
-        "from the player. Searches can include the title, season, episode and selected language. Tags stay on this device."
+val SUBTITLE_SOURCES_NOTE: String get() = tr("A subtitle source is a site where people share subtitle files. Mizune looks there when a video has no subtitles in the language you're studying, and you can search it from the player. Searches can include the title, season, episode and selected language. Tags stay on this device.")
 
 /** Adds a subtitle source: its address and the user's token for it, checked before it's kept. */
 @Composable
@@ -119,7 +116,7 @@ fun AddSubtitleSourceDialog(
         val key = token
         val client = sources.client(name, address, key, kind, downloadAddress.trim().ifBlank { null }, parseTags(tags))
         if (client.source.apiBase == null || client.source.fileBase == null) {
-            problem = "Check the API and download addresses."
+            problem = tr("Check the API and download addresses.")
             return
         }
         checking = true
@@ -130,11 +127,11 @@ fun AddSubtitleSourceDialog(
                 problem = when {
                     failure is SourceClient.Refused && failure.unsupportedApi ->
                         if (kind == SourceKind.ShowsAndFiles) {
-                            "No show-list API responded. Check the address or select SubDL API."
+                            tr("No show-list API responded. Check the address or select SubDL API.")
                         } else {
-                            "No SubDL API responded. Check the API address."
+                            tr("No SubDL API responded. Check the API address.")
                         }
-                    else -> SourceClient.explain(failure, client.source.name)
+                    else -> sourceProblem(failure, client.source.name)
                 }
                 checking = false
                 return@launch
@@ -146,29 +143,29 @@ fun AddSubtitleSourceDialog(
                 }
                 .onFailure {
                     sources.logError("add subtitle source", it)
-                    problem = "Mizune couldn't keep the token on this device."
+                    problem = tr("Mizune couldn't keep the token on this device.")
                     checking = false
                 }
         }
     }
 
     views.Dialog(
-        title = "Add a subtitle source",
+        title = tr("Add a subtitle source"),
         onDismiss = onDismiss,
         actions = {
             Spacer(Modifier.weight(1f))
-            views.SecondaryAction("Cancel", onDismiss)
-            views.MainAction(if (checking) "Checking…" else "Add", ready, ::add)
+            views.SecondaryAction(tr("Cancel"), onDismiss)
+            views.MainAction(if (checking) tr("Checking…") else tr("Add"), ready, ::add)
         },
     ) {
-        MenuSegments(listOf("Shows and files", "SubDL API"), kind.ordinal, Modifier.padding(top = 12.dp)) {
+        MenuSegments(listOf(tr("Shows and files"), tr("SubDL API")), kind.ordinal, Modifier.padding(top = 12.dp)) {
             if (!checking) {
                 kind = SourceKind.entries[it]
                 choseKind = true
                 problem = null
             }
         }
-        Label("API address")
+        Label(tr("API address"))
         views.Input(address, {
             if (!checking) {
                 address = it
@@ -176,11 +173,11 @@ fun AddSubtitleSourceDialog(
                 problem = null
             }
         }, if (kind == SourceKind.LanguageSearch) "https://subtitles.example/api/v1" else "https://subtitles.example", false, Modifier, ::add)
-        Label("Download address (optional)")
+        Label(tr("Download address (optional)"))
         val downloadHint = if (kind == SourceKind.LanguageSearch && SubtitleSource.defaultDownloadAddress(address) != null) {
-            "Leave blank for SubDL"
+            tr("Leave blank for SubDL")
         } else {
-            "Only if provided separately"
+            tr("Only if provided separately")
         }
         views.Input(downloadAddress, {
             if (!checking) {
@@ -188,9 +185,9 @@ fun AddSubtitleSourceDialog(
                 problem = null
             }
         }, downloadHint, false, Modifier, ::add)
-        Label("API token or key")
+        Label(tr("API token or key"))
         views.Input(token, { if (!checking) { token = it; problem = null } }, "", true, Modifier, ::add)
-        Label("Name (optional)")
+        Label(tr("Name (optional)"))
         views.Input(name, { if (!checking) name = it }, "", false, Modifier, ::add)
         SourceTagsField(views, tags, { if (!checking) tags = it }, ::add)
         problem?.let {
@@ -203,7 +200,7 @@ private fun parseTags(value: String) = value.split(',').map { it.trim() }.filter
 
 @Composable
 private fun SourceTagsField(views: SignInViews, value: String, onChange: (String) -> Unit, submit: () -> Unit) {
-    Label("Tags (optional, comma-separated)")
+    Label(tr("Tags (optional, comma-separated)"))
     views.Input(value, onChange, "", false, Modifier, submit)
 }
 
@@ -222,8 +219,8 @@ fun EditSubtitleTagsDialog(sources: SubtitleSources, source: SubtitleSource, vie
         onDismiss = onDismiss,
         actions = {
             Spacer(Modifier.weight(1f))
-            views.SecondaryAction("Cancel", onDismiss)
-            views.MainAction("Save", true, ::save)
+            views.SecondaryAction(tr("Cancel"), onDismiss)
+            views.MainAction(tr("Save"), true, ::save)
         },
     ) {
         SourceTagsField(views, tags, { tags = it }, ::save)
@@ -234,15 +231,15 @@ fun EditSubtitleTagsDialog(sources: SubtitleSources, source: SubtitleSource, vie
 @Composable
 fun RemoveSubtitleSourceDialog(source: SubtitleSource, views: SignInViews, onDismiss: () -> Unit, onRemove: () -> Unit) {
     views.Dialog(
-        title = "Remove ${source.name}?",
+        title = tr("Remove {0}?", source.name),
         onDismiss = onDismiss,
         actions = {
             Spacer(Modifier.weight(1f))
-            views.SecondaryAction("Cancel", onDismiss)
-            views.MainAction("Remove", true, onRemove)
+            views.SecondaryAction(tr("Cancel"), onDismiss)
+            views.MainAction(tr("Remove"), true, onRemove)
         },
     ) {
-        DialogParagraph("Mizune forgets this source and your token for it. Subtitles already chosen from it stay with their videos.")
+        DialogParagraph(tr("Mizune forgets this source and your token for it. Subtitles already chosen from it stay with their videos."))
     }
 }
 
@@ -279,7 +276,7 @@ private fun SubtitleSearchBar(
         BasicTextField(
             value = title,
             onValueChange = onTitleChange,
-            modifier = Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = "Show title" },
+            modifier = Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = tr("Show title") },
             enabled = enabled,
             singleLine = true,
             interactionSource = input,
@@ -289,7 +286,7 @@ private fun SubtitleSearchBar(
             keyboardActions = KeyboardActions(onSearch = { submit() }),
             decorationBox = { field ->
                 Box(Modifier.fillMaxSize().padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
-                    if (title.isEmpty()) Text("Show title", style = MaterialTheme.typography.bodyMedium,
+                    if (title.isEmpty()) Text(tr("Show title"), style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     field()
                 }
@@ -300,7 +297,7 @@ private fun SubtitleSearchBar(
                 .background(scheme.primary.copy(alpha = if (canSearch) 0.12f else 0.04f))
                 .clickable(enabled = canSearch, role = Role.Button, onClick = ::submit)
                 .pointerHoverIcon(PointerIcon.Hand)
-                .semantics { contentDescription = "Search" },
+                .semantics { contentDescription = tr("Search") },
             contentAlignment = Alignment.Center,
         ) {
             SearchIcon(if (canSearch) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.5f))
@@ -323,15 +320,15 @@ private fun SourceDropdown(
 ) {
     val scheme = MaterialTheme.colorScheme
     val angle by animateFloatAsState(if (expanded) 270f else 90f, tween(160))
-    val label = current?.name ?: if (sources.isEmpty()) "+ Add source" else "Source"
+    val label = current?.name ?: if (sources.isEmpty()) tr("+ Add source") else tr("Source")
     Box(modifier) {
         Row(
             Modifier.fillMaxSize()
                 .clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
                 .pointerHoverIcon(PointerIcon.Hand)
                 .semantics {
-                    contentDescription = "Subtitle source"
-                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    contentDescription = tr("Subtitle source")
+                    stateDescription = if (expanded) tr("Expanded") else tr("Collapsed")
                 }
                 .padding(horizontal = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -376,7 +373,7 @@ private fun SourceDropdown(
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             DropdownMenuItem(
                 modifier = Modifier.height(LocalMenuRowHeight.current),
-                text = { Text("+ Add a source…", style = MaterialTheme.typography.bodyMedium, color = scheme.primary) },
+                text = { Text(tr("+ Add a source…"), style = MaterialTheme.typography.bodyMedium, color = scheme.primary) },
                 onClick = onAdd,
             )
         }
@@ -408,7 +405,7 @@ private fun LanguageFilter(checked: Boolean, enabled: Boolean, onChange: (Boolea
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         SwitchIndicator(checked, pressed = pressed)
-        Text("Filter by language", style = MaterialTheme.typography.bodySmall, color = ink)
+        Text(tr("Filter by language"), style = MaterialTheme.typography.bodySmall, color = ink)
     }
 }
 
@@ -435,7 +432,7 @@ private fun SubtitlePickerDialog(
                 @Composable
                 fun heading() {
                     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Find subtitles", style = MaterialTheme.typography.titleMedium)
+                        Text(tr("Find subtitles"), style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.weight(1f))
                         Text(context, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
                     }
@@ -610,7 +607,7 @@ fun UseSubtitleSourceDialog(
                 }
             }.onSuccess { track ->
                 if (track == null) {
-                    trouble = "Mizune couldn't read ${file.name}."
+                    trouble = tr("Mizune couldn't read {0}.", file.name)
                     request = null
                 } else {
                     // Fine tuning is shared. Adding the translation must not move the study track.
@@ -618,7 +615,7 @@ fun UseSubtitleSourceDialog(
                     lineUp(pick, onTrack(track, pick.asTranslation))
                 }
             }.onFailure {
-                trouble = if (it is SubtitlePack.Invalid) it.message else SourceClient.explain(it, sourceName)
+                trouble = if (it is SubtitlePack.Invalid) it.message?.let { message -> tr(message) } else sourceProblem(it, sourceName)
                 request = null
             }
         }
@@ -638,19 +635,19 @@ fun UseSubtitleSourceDialog(
     }
 
     val episode = query.episode.takeUnless { query.movie }
-    val emptyMessage = if (selectedLanguage == null) "No readable subtitle files found."
-        else "No ${languageName(selectedLanguage)} files found. Turn off Filter by language to see all files."
+    val emptyMessage = if (selectedLanguage == null) tr("No readable subtitle files found.")
+        else tr("No {0} files found. Turn off Filter by language to see all files.", languageLabel(selectedLanguage))
     val scroll = remember(lookup, name, selectedLanguage, attempt) { ScrollState(0) }
     SubtitlePickerDialog(
         context = listOfNotNull(
-            query.season?.takeIf { !query.movie }?.let { "Season $it" },
-            episode?.let { "Episode $it" },
+            query.season?.takeIf { !query.movie }?.let { tr("Season {0}", it) },
+            episode?.let { tr("Episode {0}", it) },
         ).joinToString(" · "),
         onDismiss = onDismiss,
         actions = {
             LanguageFilter(filter, enabled = request == null) { filter = it }
             Spacer(Modifier.weight(1f))
-            views.MainAction("Done", true, onDismiss)
+            views.MainAction(tr("Done"), true, onDismiss)
         },
         controls = {
             SubtitleSearchBar(typed, { typed = it }, request == null, expanded, ::search) { modifier ->
@@ -666,7 +663,7 @@ fun UseSubtitleSourceDialog(
 
             if (translationLanguage != null) {
                 MenuSegments(
-                    listOf("Study · ${languageName(studyLanguage)}", "Translation · ${languageName(translationLanguage)}"),
+                    listOf(tr("Study · {0}", languageLabel(studyLanguage)), tr("Translation · {0}", languageLabel(translationLanguage))),
                     if (asTranslation) 1 else 0,
                     Modifier.padding(top = 8.dp),
                     completed = listOf(hasStudy, hasTranslation),
@@ -685,20 +682,20 @@ fun UseSubtitleSourceDialog(
                             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         if (canChangeShow) {
-                            views.TextAction(if (changingShow) "Hide shows" else "Other shows", Modifier) {
+                            views.TextAction(if (changingShow) tr("Hide shows") else tr("Other shows"), Modifier) {
                                 if (request == null) changingShow = !changingShow
                             }
                         }
                     }
                 }
-                if (tokenProblem) Note("Can't read the token for $sourceName. Add the source again.")
-                if (current == null) Note("Add a source to search.")
+                if (tokenProblem) Note(tr("Can't read the token for {0}. Add the source again.", sourceName))
+                if (current == null) Note(tr("Add a source to search."))
                 MenuExpansion(current != null && !tokenProblem && (chosen == null || changingShow)) {
                     Crossfade(shows, animationSpec = tween(180)) { entries ->
                         when {
-                            entries == null -> Note("Looking…")
+                            entries == null -> Note(tr("Looking…"))
                             entries.isEmpty() -> if (trouble == null) {
-                                Note(if (searchQuery.language != null) emptyMessage else "No results for “$name” on $sourceName.")
+                                Note(if (searchQuery.language != null) emptyMessage else tr("No results for “{0}” on {1}.", name, sourceName))
                             }
                             else -> Column(Modifier.padding(top = 6.dp)) {
                                 views.Choices {
@@ -706,7 +703,7 @@ fun UseSubtitleSourceDialog(
                                         val title = entry.japaneseName ?: entry.name
                                         val detail = listOfNotNull(
                                             (entry.englishName ?: entry.name).takeIf { it != title && it.isNotBlank() },
-                                            "Film".takeIf { entry.movie },
+                                            tr("Film").takeIf { entry.movie },
                                         ).joinToString(" · ")
                                         views.Choice(title, detail, entry.id == chosen?.id, false) {
                                             if (request == null && entries === shows) {
@@ -729,12 +726,12 @@ fun UseSubtitleSourceDialog(
 
                 if (chosen != null) {
                     when {
-                        episode != null && choices?.wholeSeason == true -> Label("Showing all files · No match for episode $episode")
-                        changingShow -> Label("Files")
+                        episode != null && choices?.wholeSeason == true -> Label(tr("Showing all files · No match for episode {0}", episode))
+                        changingShow -> Label(tr("Files"))
                     }
                     Crossfade(files, animationSpec = tween(180)) { found ->
                         when {
-                            found == null -> Note("Looking…")
+                            found == null -> Note(tr("Looking…"))
                             found.isEmpty() -> Note(emptyMessage)
                             else -> {
                                 val candidates = remember(found, language, selectedLanguage) {
@@ -746,12 +743,12 @@ fun UseSubtitleSourceDialog(
                                     candidates.forEach { (file, tag) ->
                                         val checked = selected?.url == file.url || (showProgress && pending?.url == file.url && pending.track != null)
                                         val detail = listOfNotNull(
-                                            tag?.let(::languageName),
-                                            file.episode?.let { "Episode $it" },
+                                            tag?.let(::languageLabel),
+                                            file.episode?.let { tr("Episode {0}", it) },
                                             when {
-                                                file.archive && file.pack != null -> "Season ZIP"
+                                                file.archive && file.pack != null -> tr("Season ZIP")
                                                 file.archive -> "ZIP"
-                                                file.pack != null -> "Season pack"
+                                                file.pack != null -> tr("Season pack")
                                                 else -> null
                                             },
                                             size(file.size).ifEmpty { null },
@@ -785,8 +782,8 @@ fun UseSubtitleSourceDialog(
                     correction = (choice?.timing as? TrackTimings.Timing.Moved)?.result.takeIf { running == null || pending === choice?.pick },
                     signal = choice?.signal.takeIf { running == null || pending?.url == choice?.url },
                     detail = when {
-                        running != null -> "Lining up…"
-                        showProgress -> "Downloading…"
+                        running != null -> tr("Lining up…")
+                        showProgress -> tr("Downloading…")
                         else -> choice?.detail.orEmpty()
                     },
                     action = action,
@@ -828,9 +825,9 @@ private data class SourceSelection(
     val url get() = pick.url
     val canUndo get() = (timing as? TrackTimings.Timing.Moved)?.result?.unmoved == false
     val detail get() = when (val value = timing) {
-        is TrackTimings.Timing.Moved -> if (value.result.unmoved) "Already in time" else "Lined up · ${value.result.describe()}"
-        TrackTimings.Timing.Unsure -> "No clear timing match"
-        else -> "Original timing"
+        is TrackTimings.Timing.Moved -> if (value.result.unmoved) tr("Already in time") else tr("Lined up · {0}", value.result.describe { tr(it) })
+        TrackTimings.Timing.Unsure -> tr("No clear timing match")
+        else -> tr("Original timing")
     }
 }
 
@@ -853,7 +850,7 @@ private fun SourceTimingPreview(
     val shape = RoundedCornerShape(10.dp)
     HorizontalDivider(Modifier.padding(bottom = 8.dp))
     Column(Modifier.fillMaxWidth().clip(shape).background(scheme.onSurface.copy(alpha = 0.045f))) {
-        TimingActionRow("Subtitle timing", detail, action, actionEnabled, scheme.onSurfaceVariant, onAction)
+        TimingActionRow(tr("Subtitle timing"), detail, action, actionEnabled, scheme.onSurfaceVariant, onAction)
         SpeechStrip(
             speech = signal,
             before = track?.let(player::original)?.cues.orEmpty(),
@@ -864,7 +861,7 @@ private fun SourceTimingPreview(
             onNudge = if (nudgingEnabled) player::shiftOffset else null,
             modifier = Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(6.dp))
                 .background(scheme.onSurface.copy(alpha = 0.055f))
-                .semantics { contentDescription = "Subtitle timing preview" },
+                .semantics { contentDescription = tr("Subtitle timing preview") },
             animateInitialCorrection = true,
             cueIdentity = cueIdentity,
         )
@@ -872,7 +869,7 @@ private fun SourceTimingPreview(
             Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Fine-tune", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            Text(tr("Fine-tune"), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             TimingNudge(offset, enabled = nudgingEnabled, onShift = player::shiftOffset)
         }
     }
@@ -889,7 +886,6 @@ private fun knownFileLanguage(name: String): String? =
 
 private val fileLanguageLabel = Regex("""\[([^\]]+)]|\(([^)]+)\)""")
 
-private fun languageName(code: String): String = SubtitleFiles.language(code)?.name ?: code
 
 private fun size(bytes: Long): String = when {
     bytes <= 0 -> ""

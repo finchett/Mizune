@@ -1,5 +1,6 @@
 package app.mizune.desktop
 
+import app.mizune.ui.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,9 +35,9 @@ fun DuplicateCardDialog(app: DesktopApp) {
     Dialog(onDismissRequest = { app.anki.settleDuplicate(add = false) }) {
         Column(Modifier.width(400.dp).clip(RoundedCornerShape(16.dp)).background(scheme.surface)) {
             Column(Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) {
-                Text("You already have this", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+                Text(tr("You already have this"), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
                 Text(
-                    "“$deck” has a card for ${word.entry.expression} in this line.",
+                    tr("“{0}” has a card for {1} in this line.", deck, word.entry.expression),
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
@@ -48,7 +49,7 @@ fun DuplicateCardDialog(app: DesktopApp) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextAction(
-                    "Never warn me",
+                    tr("Never warn me"),
                     onClick = {
                         app.settings.updateAnkiWarnDuplicates(false)
                         app.anki.settleDuplicate(add = true)
@@ -56,9 +57,9 @@ fun DuplicateCardDialog(app: DesktopApp) {
                     modifier = Modifier.padding(start = 8.dp),
                 )
                 Spacer(Modifier.weight(1f))
-                TextAction("Cancel", onClick = { app.anki.settleDuplicate(add = false) }, modifier = Modifier.padding(end = 6.dp))
+                TextAction(tr("Cancel"), onClick = { app.anki.settleDuplicate(add = false) }, modifier = Modifier.padding(end = 6.dp))
                 Button(onClick = { app.anki.settleDuplicate(add = true) }, shape = RoundedCornerShape(8.dp), elevation = null) {
-                    Text("Add it anyway", style = MaterialTheme.typography.labelLarge)
+                    Text(tr("Add it anyway"), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

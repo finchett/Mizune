@@ -55,16 +55,19 @@ object SubtitleSync {
         val unmoved: Boolean get() = abs(scale - 1) < 1e-6 && parts.all { abs(it.shift) < 0.05 }
 
         /** What it did, for a menu: "2.4 s later", "in 3 parts, up to 20.1 s", "1.3 s earlier, to this video's frame rate". */
-        fun describe(): String {
-            if (unmoved) return "already in time"
+        fun describe(translate: (String) -> String = { it }): String {
+            if (unmoved) return translate("already in time")
             val words = mutableListOf<String>()
             if (parts.size > 1) {
-                words += "in ${parts.size} parts, up to ${format(parts.maxOf { abs(it.shift) })} s"
+                words += translate("in {0} parts, up to {1} s")
+                    .replace("{0}", parts.size.toString())
+                    .replace("{1}", format(parts.maxOf { abs(it.shift) }))
             } else if (abs(parts.single().shift) >= 0.05) {
                 val shift = parts.single().shift
-                words += "${format(abs(shift))} s ${if (shift > 0) "later" else "earlier"}"
+                words += translate(if (shift > 0) "{0} s later" else "{0} s earlier")
+                    .replace("{0}", format(abs(shift)))
             }
-            if (abs(scale - 1) > 1e-6) words += "to this video's frame rate"
+            if (abs(scale - 1) > 1e-6) words += translate("to this video's frame rate")
             return words.joinToString(", ")
         }
 

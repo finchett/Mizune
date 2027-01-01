@@ -21,6 +21,9 @@ import app.mizune.subs.sync.TrackTimings
 import java.io.IOException
 import java.util.UUID
 
+internal fun sourceProblem(error: Throwable, source: String): String =
+    tr(SourceClient.explain(error, "{0}"), source)
+
 /**
  * The subtitle sources the user added, each with their own token (kept in [secrets]), and the
  * files chosen for each video ([chosen]). Calls that go over the network or the disk block, so keep
@@ -103,18 +106,19 @@ class SubtitleSources(
         for (source in sources) {
             val lookup = lookup(source)
             if (lookup == null) {
-                problems[source.id] = "Mizune can't read the token. Remove the source and add it again."
+                problems[source.id] = tr("Mizune can't read the token. Remove the source and add it again.")
                 continue
             }
             runCatching { lookup.client.check() }
                 .onSuccess { problems.remove(source.id) }
-                .onFailure { problems[source.id] = SourceClient.explain(it, source.name) }
+                .onFailure { problems[source.id] = sourceProblem(it, source.name) }
         }
     }
 
     /** Keeps [bytes] as the file [name] chosen for the video, and returns it as a track, as it came, or null when there's nothing in it to show. */
     fun choose(videoKey: String, name: String, bytes: ByteArray, fallbackLanguage: String? = null, fileLanguage: String? = null): SubtitleTrack? {
-        val track = ChosenSubtitles.read(name, bytes, languages()) ?: return null
+        val hints = languages()
+        val track = ChosenSubtitles.read(name, bytes, hints) ?: return null
         val tag = fileLanguage ?: SubtitleFiles.codeForTag(track.language)?.takeIf { SubtitleFiles.language(it) != null }
         // The user chooses the slot. A language label helps identify the file, never rules it out.
         val language = if (fallbackLanguage == null) null else LanguageDetector.effectiveLanguage(track, tag)
@@ -123,10 +127,10 @@ class SubtitleSources(
             "${name.substringBeforeLast('.')}.$language.${name.substringAfterLast('.')}"
         } else name
         separateChosenTimings(videoKey)
-        val kept = chosen.add(videoKey, filename, bytes).name
+        val kept = chosen.add(videoKey, filename, bytes, hints).name
         // how a file of this name was lined up before isn't how this one is
         timings.clear(videoKey, SubtitleTrack.chosenKey(kept))
-        return track.copy(name = kept, language = language ?: track.language)
+        return track.copy(name = kept, language = language ?: SubtitleFiles.sidecarLanguageTag(kept))
     }
 
     /** Local translations follow the study track just like files picked from a source. */
@@ -216,7 +220,7 @@ class SubtitleSources(
 
     private fun announce(videoKey: String, track: String, result: SubtitleSync.Result?) {
         result ?: return
-        val text = if (result.unmoved) "Subtitles already in time" else "Lined up, ${result.describe()}"
+        val text = if (result.unmoved) tr("Subtitles already in time") else tr("Lined up, {0}", result.describe { tr(it) })
         announcements[videoKey] = Announcement(text, track, canUndo = !result.unmoved)
         fresh[videoKey] = true
     }
@@ -269,17 +273,17 @@ class SubtitleSources(
                     }
                     timing?.signal
                 }
-                val kept = choose(videoKey, found.name, found.bytes) ?: throw SourceLookup.NothingThere("Mizune couldn't read ${found.name}.")
+                val kept = choose(videoKey, found.name, found.bytes) ?: throw SourceLookup.NothingThere("Mizune couldn't read {0}.", found.name)
                 timings.set(videoKey, kept.key, found.sync?.copy(against = timing?.against.orEmpty()))
                 announce(videoKey, kept.key, found.sync)
                 chosen.markLooked(videoKey)
                 tell(Finding.Found(source, kept))
                 return
             } catch (e: SourceLookup.NothingThere) {
-                if (note == null) note = e.message
+                if (note == null) note = tr(e.reason, *e.details)
             } catch (e: Exception) {
                 settled = false
-                if (note == null) note = SourceClient.explain(e, source.name)
+                if (note == null) note = sourceProblem(e, source.name)
                 logError("subtitle source ${source.name}", e)
             }
         }

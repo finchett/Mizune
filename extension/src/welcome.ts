@@ -2,14 +2,15 @@
 // to what the browser needs. Whether the app's there to look words up; a look; a language to
 // peek in; without the app, the extension's own dictionaries and its way to Anki; then pinning
 // the button and where to watch.
+import { language, loadLanguage, localise, saveLanguage, stepKeys, tr, website } from './language';
 import { capLabel } from './content/keys';
 import { h } from './dom';
 import { appInstalled, appVersion, changePlayer, crossFade, drawTheme, lookOf, ownPlayer, PlayerSettings, Read, readPlayer, systemDark } from './player-settings';
 import {
-  ANKI_CONNECTING, AnkiState, askAnki, BUILT_IN, builtInInstalled, CatalogEntry, connectAnki, DOWNLOAD_ORIGINS,
-  engine, LANGUAGES, NATIVE, themePicker,
+  ANKI_CONNECTING, AnkiState, askAnki, dictionaryDetail, dictionaryName, installName, editions, CatalogEntry, connectAnki, DOWNLOAD_ORIGINS,
+  Dictionary, engine, languagePicker, LANGUAGES, NATIVE, themePicker,
 } from './setup';
-import { followInstalls, Install, Installs, requestBuiltIn, requestInstalls, underWay } from './installs';
+import { followInstalls, Install, Installs, requestInstalls, underWay } from './installs';
 import { ANKI_DOWNLOAD, ANKICONNECT_CODE, api, loadSettings, MIZUNE_DECK, saveSettings, Settings } from './shared';
 import { siteList, WATCH_SITES } from './sites';
 import { setUsageOn, USAGE_DETAIL, usageOn, welcomed } from './usage';
@@ -148,7 +149,7 @@ function stepOf(): HTMLElement {
   const at = list.indexOf(step) + 1;
   // (its place kept while the app's looked for: how many there are isn't known yet)
   if (installed === null) return eyebrow('\u00a0');
-  return eyebrow(`Step ${at} of ${list.length}${step === 'anki' ? ' · Optional' : ''}`);
+  return eyebrow(tr("Step {0} of {1}{2}", at, list.length, step === 'anki' ? tr(' · Optional') : ''));
 }
 
 const keycap = (text: string) => h('span', 'keycap', text);
@@ -157,13 +158,24 @@ const keyOf = (action: string, fallback: string) => capLabel(player.keys[action]
 // ---- the steps ---------------------------------------------------------------------------------
 
 function welcome(): Child[] {
-  const start = h('button', 'big', 'Let’s get started');
+  const locale = languagePicker(async code => {
+    await saveLanguage(code);
+    settings = await loadSettings();
+    if (app == null) {
+      read = ownPlayer(settings);
+      player = read.player;
+    }
+    draw();
+  });
+  const start = h('button', 'big', tr('Let’s get started'));
   start.addEventListener('click', () => go(1));
   return [
     mascot(),
     eyebrow('ようこそ'),
-    headline('Welcome to Mizune'),
-    body('Watch Netflix and YouTube in Japanese, look up any word with a click, and keep the ones you want as flashcards. A minute of setting up and you’re watching.'),
+    headline(tr('Welcome to Mizune')),
+    body(tr('Watch Netflix and YouTube in Japanese, look up any word with a click, and keep the ones you want as flashcards. A minute of setting up and you’re watching.')),
+    gap(),
+    box(row(tr('Interface language'), null, locale)),
     start,
   ];
 }
@@ -172,31 +184,31 @@ function appStep(): Child[] {
   const looking = installed === null;
   const found = typeof installed === 'string';
   const status = row(
-    looking ? 'Looking for the Mizune app…' : found ? `Mizune ${installed} is on this computer` : 'The Mizune app isn’t on this computer',
-    looking || found ? null : reveal('The extension looks words up itself and adds cards to Anki directly. You’ll set that up next.'),
-    !looking && !found && arriving(action('Check again', findApp), 'fade-in'),
+    looking ? tr('Looking for the Mizune app…') : found ? tr("Mizune {0} is on this computer", installed) : tr('The Mizune app isn’t on this computer'),
+    looking || found ? null : reveal(tr('The extension looks words up itself and adds cards to Anki directly. You’ll set that up next.')),
+    !looking && !found && arriving(action(tr('Check again'), findApp), 'fade-in'),
   );
   status.prepend(h('i', looking ? 'dot looking' : found ? 'dot on' : 'dot off'));
   const withApp = app !== undefined && app !== null;
   return [
     arriving(stepOf(), 'fade-in'),
-    headline('With the app, or on its own'),
-    body('Mizune works in the browser by itself. With the Mizune app installed, the extension can use the app’s dictionaries and Anki settings, so both look words up the same way.'),
+    headline(tr('With the app, or on its own')),
+    body(tr('Mizune works in the browser by itself. With the Mizune app installed, the extension can use the app’s dictionaries and Anki settings, so both look words up the same way.')),
     gap(),
     append(
       box(status),
       // one switch here for what the settings split in two: who looks words up and makes the
       // cards, and whose player settings they are
       found && reveal(h('div', 'line'), append(
-        row('Use the Mizune app', either(withApp,
-          'Its dictionaries, Anki settings, look and keys are used here too. Nothing more to set up.',
-          'The extension keeps its own dictionaries, Anki settings and look. You’ll set those up next.')),
+        row(tr('Use the Mizune app'), either(withApp,
+          tr('Its dictionaries, Anki settings, look and keys are used here too. Nothing more to set up.'),
+          tr('The extension keeps its own dictionaries, Anki settings and look. You’ll set those up next.'))),
         toggle(withApp, useApp),
       )),
     ),
     !looking && !found && reveal(
-      h('div', 'small-note', 'Got the app since? Open it once, then check again. If it’s still not found, turn on Browser extension in its Settings, under General.'),
-      link('Get the Mizune app ↗', 'https://mizune.app'),
+      h('div', 'small-note', tr('Got the app since? Open it once, then check again. If it’s still not found, turn on Browser extension in its Settings, under General.')),
+      link(tr('Get the Mizune app ↗'), website()),
     ),
   ];
 }
@@ -204,8 +216,8 @@ function appStep(): Child[] {
 function look(): Child[] {
   return [
     stepOf(),
-    headline('Pick a look'),
-    body('Your eyes, your call. It’s the player’s look over the video, and these pages’. Auto follows your computer’s light and dark mode.'),
+    headline(tr('Pick a look')),
+    body(tr('Your eyes, your call. It’s the player’s look over the video, and these pages’. Auto follows your computer’s light and dark mode.')),
     gap(),
     append(h('div', 'theme'), themePicker(player, change)),
   ];
@@ -216,28 +228,33 @@ function peek(): Child[] {
   for (const [code, name] of LANGUAGES) {
     if (code === 'ja') continue;
     const tile = h('button', player.peekLanguage === code ? 'lang on' : 'lang');
-    tile.append(h('b', undefined, name));
-    if (NATIVE[code] && NATIVE[code] !== name) tile.append(h('span', undefined, NATIVE[code]));
+    tile.append(h('b', undefined, tr(name)));
+    if (NATIVE[code] && NATIVE[code] !== tr(name)) {
+      const native = h('span', undefined, NATIVE[code]);
+      native.lang = code;
+      native.dir = 'auto';
+      tile.append(native);
+    }
     tile.addEventListener('click', () => change({ peekLanguage: code }));
     tiles.append(tile);
   }
   const none = h('button', player.peekLanguage ? 'lang wide' : 'lang wide on');
-  none.append(h('b', undefined, 'No peeking'), h('span', undefined, `Holding ${keyOf('Peek', 'KeyI')} shows nothing. For the strong-willed.`));
+  none.append(h('b', undefined, tr('No peeking')), h('span', undefined, tr("Holding {0} shows nothing. For the strong-willed.", keyOf('Peek', 'KeyI'))));
   none.addEventListener('click', () => change({ peekLanguage: '' }));
   tiles.append(none);
   return [
     stepOf(),
-    headline('Peek in your language'),
-    body(`Stuck on a line? Hold ${keyOf('Peek', 'KeyI')} and it shows in a language you know, from the site’s own subtitles. Pick yours, or turn peeking off if you’d rather not be tempted.`),
+    headline(tr('Peek in your language')),
+    body(tr("Stuck on a line? Hold {0} and it shows in a language you know, from the site’s own subtitles. Pick yours, or turn peeking off if you’d rather not be tempted.", keyOf('Peek', 'KeyI'))),
     gap(),
     tiles,
-    h('div', 'small-note', 'You can change this any time in the settings, or from the player’s ⚙ menu.'),
+    h('div', 'small-note', tr('You can change this any time in the settings, or from the player’s ⚙ menu.')),
   ];
 }
 
 // Dictionaries ----------------------------------------------------------------------------------
 
-/** What's fetched without being asked for: the catalog's recommended entries (the frequency list and the names). The rest are in the settings. */
+/** The learner chooses what to download. */
 let catalog: CatalogEntry[] = [];
 /**
  * How each dictionary asked for is getting on, as the installer says (installs.ts): it runs
@@ -246,36 +263,23 @@ let catalog: CatalogEntry[] = [];
 let installs = new Map<string, Install>();
 /** Asked for here, and not yet in what the installer's said: shown as waiting meanwhile. */
 const asked = new Set<string>();
-/** The built-in JMdict was in already when this page looked. */
-let builtInThere = false;
 let downloadsRefused = false;
 
 async function loadCatalog() {
   const entries: CatalogEntry[] = (await engine(settings, { type: 'catalog' }))?.entries ?? [];
-  catalog = entries.filter((e) => e.recommended);
+  catalog = entries.filter((e) => e.recommended || e.language);
   draw();
 }
 
-/** Those of them not in yet and not on their way. */
-const toFetch = () => catalog.filter((e) => e.installed == null && (!installs.has(e.name) || installs.get(e.name)!.state === 'failed'));
-
-/** The browser was asked, as the dictionaries' step came, whether Mizune may reach GitHub. */
-let askedBrowser = false;
-
-/**
- * The recommended dictionaries aren't a choice: they're fetched as the dictionaries' step comes. The browser
- * still asks whether Mizune may reach GitHub, which it only does in a click, so this is called
- * in the click that brings the step, and by the row's own Download if that was refused.
- */
-function fetchRecommended(again = false) {
-  const wanted = toFetch();
-  if (!wanted.length || (askedBrowser && !again)) return;
-  askedBrowser = true;
-  api.permissions.request({ origins: DOWNLOAD_ORIGINS }).catch(() => false).then((allowed) => {
-    downloadsRefused = !allowed;
-    if (allowed) install(wanted);
-    draw();
-  });
+/** Permissions must be requested from the click that starts this download. */
+async function request(entry: CatalogEntry) {
+  downloadsRefused = !await api.permissions.request({ origins: DOWNLOAD_ORIGINS }).catch(() => false);
+  if (!downloadsRefused) {
+    asked.add(entry.name);
+    installs.set(entry.name, { state: 'queued' });
+    void requestInstalls([entry]);
+  }
+  draw();
 }
 
 /** What the installer says of them, drawn. */
@@ -286,6 +290,18 @@ function heardInstalls(said: Installs) {
     else installs.set(name, { state: 'queued' });
   }
   drawInstalls();
+  if (step === 'done') void checkDefinitions();
+}
+
+/** Frequency lists can finish installing without adding any words to look up. */
+let hasDefinitions: boolean | undefined;
+
+async function checkDefinitions() {
+  if (typeof app === 'string' || busy()) return;
+  const reply = await engine(settings, { type: 'dictionaries' }).catch(() => null);
+  if (step !== 'done' || busy() || reply?.type !== 'dictionaries') return;
+  hasDefinitions = reply.dictionaries.some((d: Dictionary) => d.enabled && d.terms > 0);
+  draw();
 }
 
 function drawInstalls() {
@@ -302,75 +318,68 @@ function drawInstalls() {
 const busy = () => [...installs.values()].some(underWay);
 const failed = () => [...installs.values()].some((i) => i.state === 'failed');
 
-/** The built-in JMdict, put in as the page opens, unless it's in already. */
-async function startBuiltIn() {
-  if (await builtInInstalled()) {
-    builtInThere = true;
-    return drawInstalls();
-  }
-  await requestBuiltIn();
-}
-
-function install(entries: CatalogEntry[]) {
-  for (const e of entries) {
-    asked.add(e.name);
-    installs.set(e.name, { state: 'queued' });
-  }
-  void requestInstalls(entries);
-}
-
 function installStatus(name: string, installed: boolean): Child {
   const i = installs.get(name);
-  if (!i) return installed ? h('span', 'status done', '✓  Installed') : null;
+  if (!i) return installed ? h('span', 'status done', tr('✓  Installed')) : null;
   switch (i.state) {
-    case 'queued': return h('span', 'status', 'Waiting its turn…');
+    case 'queued': return h('span', 'status', tr('Waiting its turn…'));
     case 'downloading': {
       const bar = h('div', 'bar');
       const track = h('i');
       const fill = h('b');
       fill.style.width = `${(i.fraction ?? 0) * 100}%`;
       track.append(fill);
-      bar.append(h('span', 'status', 'Downloading'), track);
+      bar.append(h('span', 'status', tr('Downloading')), track);
       return bar;
     }
     case 'importing': {
-      if (i.fraction == null) return h('span', 'status', `Setting up… ${i.terms.toLocaleString()}`);
+      if (i.fraction == null) return h('span', 'status', tr("Setting up… {0}", i.terms.toLocaleString(language())));
       const bar = h('div', 'bar');
       const track = h('i');
       const fill = h('b');
       fill.style.width = `${i.fraction * 100}%`;
       track.append(fill);
-      bar.append(h('span', 'status', 'Setting up'), track);
+      bar.append(h('span', 'status', tr('Setting up')), track);
       return bar;
     }
-    case 'done': return h('span', 'status done', '✓  Installed');
+    case 'done': return h('span', 'status done', tr('✓  Installed'));
     case 'failed': {
-      const failed = h('span', 'status error', 'Couldn’t install');
+      const failed = h('span', 'status error', tr('Couldn’t install'));
       failed.title = i.message;
       return failed;
     }
   }
 }
 
+let chosenEdition: string | undefined;
+
 function dictionariesStep(): Child[] {
-  const rows = catalog.map((entry) => row(
-    entry.name,
-    entry.description,
-    // (not on its way: the browser's question went unanswered or was refused; or it didn't come)
-    ...(installs.get(entry.name)?.state === 'failed'
-      ? [installStatus(entry.name, false), action('Try again', () => fetchRecommended(true))]
-      : [installStatus(entry.name, entry.installed != null) ?? action('Download', () => fetchRecommended(true))]),
-  ));
+  const items = editions(catalog, chosenEdition ?? (player.peekLanguage || language()));
+  const languages = items.filter((entry) => entry.language);
+  const choose = h('select');
+  choose.setAttribute('aria-label', tr('Download definitions in'));
+  for (const entry of languages) {
+    const option = h('option', undefined, dictionaryName(entry));
+    option.value = entry.language!;
+    choose.append(option);
+  }
+  choose.onchange = () => { chosenEdition = choose.value; draw(); };
+  const rows = items.filter((e) => !e.language || e.language === choose.value || e.language === 'en' || installs.has(e.name))
+    .map((entry) => row(
+      dictionaryName(entry),
+      dictionaryDetail(entry),
+      installStatus(entry.name, entry.installed != null) ?? action(tr('Download'), () => request(entry)),
+      installs.get(entry.name)?.state === 'failed' && action(tr('Try again'), () => request(entry)),
+    ));
   return [
     stepOf(),
-    headline('Your dictionaries'),
-    body('Words are looked up in dictionaries kept in this browser. JMdict comes built in, and a frequency list and a dictionary of names are downloaded from their makers.'),
+    headline(tr('Your dictionaries')),
+    body(tr('Download a dictionary for lookups and Anki cards. English definitions can fill gaps in other editions.')),
     gap(),
-    box(row([BUILT_IN.name, h('span', 'badge', 'Built in')], BUILT_IN.description, installStatus(BUILT_IN.name, builtInThere)),
-      ...(catalog.length ? rows : [row('Getting the list…', null)])),
+    catalog.length ? box(row(tr('Download definitions in'), null, choose), ...rows) : box(row(tr('Getting the list…'), null)),
     h('div', 'small-note', downloadsRefused
-      ? 'Mizune needs to reach GitHub to download these. Allow it here, or add them later in the settings.'
-      : 'Jitendex and any other Yomitan dictionary can be added in the settings.'),
+      ? tr('Mizune needs to reach GitHub to download these. Allow it here, or add them later in the settings.')
+      : tr('You can change the dictionary order or import Yomitan dictionaries in Settings.')),
   ];
 }
 
@@ -407,12 +416,12 @@ function setupRow(number: number, text: string, ...trailing: Child[]): HTMLEleme
 /** AnkiConnect's code, copied with a click. */
 function codeChip(code: string): HTMLButtonElement {
   const chip = h('button', 'code-chip');
-  const copy = h('span', 'copy', 'Copy');
+  const copy = h('span', 'copy', tr('Copy'));
   chip.append(h('code', undefined, code), copy);
   chip.addEventListener('click', async () => {
     await navigator.clipboard.writeText(code).catch(() => {});
-    copy.textContent = 'Copied';
-    setTimeout(() => (copy.textContent = 'Copy'), 1500);
+    copy.textContent = tr('Copied');
+    setTimeout(() => (copy.textContent = tr('Copy')), 1500);
   });
   return chip;
 }
@@ -422,10 +431,10 @@ function ankiStep(): Child[] {
   const running = anki?.connected;
   const deck = settings.deck || MIZUNE_DECK;
   const cards = row(
-    'Make Anki cards',
-    !settings.anki ? 'Turn them on whenever you like, in Mizune’s settings.'
-      : deck === MIZUNE_DECK ? 'They go in the Mizune deck.'
-      : `They go in ${deck}.`,
+    tr('Make Anki cards'),
+    !settings.anki ? tr('Turn them on whenever you like, in Mizune’s settings.')
+      : deck === MIZUNE_DECK ? tr('They go in the Mizune deck.')
+      : tr("They go in {0}.", deck),
     toggle(settings.anki, async (on) => {
       settings = await saveSettings({ anki: on });
       // turned on: Anki is asked again, which makes Mizune's deck and note type there
@@ -434,17 +443,17 @@ function ankiStep(): Child[] {
     }),
   );
   const status = row(
-    looking ? 'Looking for Anki…' : running ? 'Anki is open and ready' : anki!.refused ? 'Anki hasn’t allowed this browser yet' : 'Anki isn’t answering',
-    looking ? 'Cards go into Anki, a free flashcard app.'
-      : running ? 'Cards go straight into it as you add them.'
-      : anki!.refused ? 'Allow it, and answer the question Anki asks.'
-      : 'Cards need Anki open, with the AnkiConnect add-on. Set it up now, or when you add your first card.',
-    !looking && !running && anki!.refused && action('Allow in Anki', async () => {
-      anki = { ...anki!, status: 'Answer the question in Anki…' };
+    looking ? tr('Looking for Anki…') : running ? tr('Anki is open and ready') : anki!.refused ? tr('Anki hasn’t allowed this browser yet') : tr('Anki isn’t answering'),
+    looking ? tr('Cards go into Anki, a free flashcard app.')
+      : running ? tr('Cards go straight into it as you add them.')
+      : anki!.refused ? tr('Allow it, and answer the question Anki asks.')
+      : tr('Cards need Anki open, with the AnkiConnect add-on. Set it up now, or when you add your first card.'),
+    !looking && !running && anki!.refused && action(tr('Allow in Anki'), async () => {
+      anki = { ...anki!, status: tr('Answer the question in Anki…') };
       draw();
       const reply = await askAnki(settings);
       if (reply.granted) return checkAnki();
-      anki = { ...anki!, status: reply.message ?? 'Anki didn’t allow it' };
+      anki = { ...anki!, status: reply.message ?? tr('Anki didn’t allow it') };
       draw();
     }),
   );
@@ -453,17 +462,17 @@ function ankiStep(): Child[] {
   const setup = settings.anki && !looking && !running && !anki!.refused;
   return [
     stepOf(),
-    headline('Make flashcards with Anki'),
-    body(`Look up a word, press ${keyOf('AddCard', 'KeyA')}, and it becomes an Anki card with the sentence, its audio and a still from the scene.`),
+    headline(tr('Make flashcards with Anki')),
+    body(tr("Look up a word, press {0}, and it becomes an Anki card with the sentence, its audio and a still from the scene.", keyOf('AddCard', 'KeyA'))),
     gap(),
     box(
       cards,
       settings.anki && status,
-      setup && setupRow(1, 'Get Anki, if you haven’t already. It’s free.', link('apps.ankiweb.net ↗', ANKI_DOWNLOAD)),
-      setup && setupRow(2, 'In Anki, choose Tools › Add-ons › Get Add-ons…, paste this code and click OK.', codeChip(ANKICONNECT_CODE)),
-      setup && setupRow(3, 'Close Anki and open it again. This step notices once it’s ready.'),
+      setup && setupRow(1, tr('Get Anki, if you haven’t already. It’s free.'), link('apps.ankiweb.net ↗', ANKI_DOWNLOAD)),
+      setup && setupRow(2, tr('In Anki, choose Tools › Add-ons › Get Add-ons…, paste this code and click OK.'), codeChip(ANKICONNECT_CODE)),
+      setup && setupRow(3, tr('Close Anki and open it again. This step notices once it’s ready.')),
     ),
-    h('div', 'small-note', 'Cards go in a deck called Mizune, with Mizune’s own note type, both made in Anki for you. Choose others in the settings.'),
+    h('div', 'small-note', tr('Cards go in a deck called Mizune, with Mizune’s own note type, both made in Anki for you. Choose others in the settings.')),
   ];
 }
 
@@ -474,24 +483,24 @@ function wordsStep(): Child[] {
   const decks = settings.anki && v.highlight;
   return [
     stepOf(),
-    headline('Word highlighting'),
-    body('Choose which words stand out in Japanese subtitles and which words Mizune looks up first.'),
+    headline(tr('Word highlighting')),
+    body(tr('Choose which words stand out in Japanese subtitles and which words Mizune looks up first.')),
     gap(),
     box(
-      row('Colour words by frequency', 'Less common words appear in blue and rare words in purple. Automatic lookup favours common words.',
+      row(tr('Colour words by frequency'), tr('Less common words appear in blue and rare words in purple. Automatic lookup favours common words.'),
         toggle(v.frequency, (frequency) => update({ frequency }))),
-      settings.anki && row('Highlight words with Anki', 'Dim words you know and look up unfamiliar words first.',
+      settings.anki && row(tr('Highlight words with Anki'), tr('Dim words you know and look up unfamiliar words first.'),
         toggle(v.highlight, (highlight) => update({ highlight }))),
       decks && deckChoices(v.decks, (decks) => update({ decks })),
-      decks && row('Mature cards only', 'Count a word as known when a card has a review interval of at least 21 days.',
+      decks && row(tr('Mature cards only'), tr('Count a word as known when a card has a review interval of at least 21 days.'),
         toggle(v.matureOnly, (matureOnly) => update({ matureOnly }))),
     ),
   ];
 }
 
 function deckChoices(decks: string[] | null, save: (decks: string[] | null) => void): HTMLElement {
-  if (!anki || anki === ANKI_CONNECTING) return row('Decks to check', 'Loading decks from Anki…');
-  if (!anki.connected) return row('Decks to check', 'Open Anki to choose decks, or choose them later in Settings.', action('Retry', checkAnki));
+  if (!anki || anki === ANKI_CONNECTING) return row(tr('Decks to check'), tr('Loading decks from Anki…'));
+  if (!anki.connected) return row(tr('Decks to check'), tr('Open Anki to choose decks, or choose them later in Settings.'), action(tr('Retry'), checkAnki));
   const selected = decks ?? [settings.deck || MIZUNE_DECK];
   const list = h('div', 'deck-list');
   for (const name of new Set([...anki.decks, ...selected])) {
@@ -503,9 +512,9 @@ function deckChoices(decks: string[] | null, save: (decks: string[] | null) => v
   }
   const available = anki.decks;
   return append(h('div'),
-    row('Decks to check', 'Mizune includes subdecks. New cards still go to the deck set in Anki settings.',
-      available.length > 0 && action('Select all decks', () => save(available))),
-    row('Follow the deck for new cards', null, toggle(decks == null, (on) => save(on ? null : selected))),
+    row(tr('Decks to check'), tr('Mizune includes subdecks. New cards still go to the deck set in Anki settings.'),
+      available.length > 0 && action(tr('Select all decks'), () => save(available))),
+    row(tr('Follow the deck for new cards'), null, toggle(decks == null, (on) => save(on ? null : selected))),
     list);
 }
 
@@ -551,7 +560,7 @@ const going = () => {
 
 /** How far along each is, 0 to 1: a downloaded one's download is the first two fifths of it. */
 function fractionOf(name: string, i: Install): number {
-  const download = name === BUILT_IN.name ? 0 : 0.4;
+  const download = 0.4;
   switch (i.state) {
     case 'queued': return 0;
     case 'downloading': return download * (i.fraction ?? 0);
@@ -566,44 +575,45 @@ function fillMeter() {
   const [name, i] = now;
   const all = [...installs];
   const settled = all.filter(([, each]) => !underWay(each)).length;
-  meter.count.textContent = `${settled + 1} of ${all.length}`;
+  meter.count.textContent = tr("{0} of {1}", settled + 1, all.length);
   meter.fill.style.width = `${(all.reduce((sum, [n, each]) => sum + fractionOf(n, each), 0) / all.length) * 100}%`;
-  const doing = i.state === 'downloading' ? `downloading${i.bytes ? `, ${(i.bytes / 1e6).toFixed(1)} MB` : ''}`
-    : i.state === 'importing' ? `setting up${i.terms ? `, ${i.terms.toLocaleString()} terms` : ''}`
-    : 'starting';
-  meter.detail.textContent = `${name}: ${doing}. Keep your browser open until they’re done.`;
+  const doing = i.state === 'downloading' ? `${tr('downloading')}${i.bytes ? `, ${(i.bytes / 1e6).toFixed(1)} MB` : ''}`
+    : i.state === 'importing' ? tr("setting up{0}", i.terms ? tr(", {0} terms", i.terms.toLocaleString(language())) : '')
+    : tr('starting');
+  meter.detail.textContent = tr("{0}: {1}. Keep your browser open until they’re done.", installName(catalog, name), doing);
 }
 
 /** All of them as one: how many are in, a bar for how far along they are together, and what's happening now. */
-function runningBox(): HTMLElement {
+function runningBox(): HTMLElement | null {
   meter = null;
   if (!going()) {
-    const lost = [...installs].filter(([, i]) => i.state === 'failed').map(([name]) => name);
-    return lost.length
-      ? box(row(`Couldn’t install ${lost.join(', ')}`, 'Try again in the settings, under Dictionaries.'))
-      : box(row('Your dictionaries are ready', null, h('span', 'status done', '✓')));
+    const lost = [...installs].filter(([, i]) => i.state === 'failed').map(([name]) => installName(catalog, name));
+    if (lost.length) return box(row(tr("Couldn’t install {0}", lost.join(', ')), tr('Try again in the settings, under Dictionaries.')));
+    if (hasDefinitions === false) return box(row(tr('Mizune needs a dictionary'),
+      tr('Download a dictionary in the extension’s settings, import a Yomitan dictionary or use the Mizune app’s dictionaries.')));
+    return hasDefinitions && installs.size ? box(row(tr('Your dictionaries are ready'), null, h('span', 'status done', '✓'))) : null;
   }
   const count = h('span', 'status');
   const fill = h('b');
   const detail = h('div', 'detail');
   meter = { count, fill, detail };
   fillMeter();
-  const head = append(h('div', 'title'), h('span', 'grow', 'Setting up your dictionaries'), count);
+  const head = append(h('div', 'title'), h('span', 'grow', tr('Setting up your dictionaries')), count);
   return append(h('div', 'box'), append(h('div', 'meter'), head, append(h('i'), fill), detail));
 }
 
 function done(): Child[] {
   // what's on its way, what didn't make it, or that they're all in
-  running = installs.size ? runningBox() : null;
+  running = typeof app === 'string' ? null : runningBox();
   // (what its button does is in the words above, and the keys are in the player's tour)
   const pin = pinned
-    ? row('Mizune’s pinned to the toolbar', null, h('span', 'status done', '✓'))
-    : row('Pin Mizune to the toolbar', 'Click the puzzle piece by the address bar, then the pin beside Mizune.', toolbar());
+    ? row(tr('Mizune’s pinned to the toolbar'), null, h('span', 'status done', '✓'))
+    : row(tr('Pin Mizune to the toolbar'), tr('Click the puzzle piece by the address bar, then the pin beside Mizune.'), toolbar());
   return [
     mascot(true),
     eyebrow('準備完了'),
-    headline('You’re all set!'),
-    body('Open a show with Japanese subtitles and click Mizune’s button. The first time, a short tour shows you round.'),
+    headline(typeof app === 'string' || hasDefinitions ? tr('You’re all set!') : tr('Start watching')),
+    body(tr('Open a show with Japanese subtitles and click Mizune’s button. The first time, a short tour shows you round.')),
     siteList(WATCH_SITES),
     gap(),
     running,
@@ -611,7 +621,7 @@ function done(): Child[] {
     box(pin),
     // the counts start once this is closed, so turning them off here means none are sent
     h('div', 'gap tight'),
-    box(row('Send anonymous usage counts', USAGE_DETAIL, toggle(counting, (on) => {
+    box(row(tr('Send anonymous usage counts'), tr(USAGE_DETAIL), toggle(counting, (on) => {
       setUsageOn(on).then((now) => {
         counting = now;
         draw();
@@ -623,6 +633,9 @@ function done(): Child[] {
 // ---- moving through ----------------------------------------------------------------------------
 
 function draw(direction: -1 | 0 | 1 = 0) {
+  localise(document.documentElement);
+  document.title = tr('Welcome to Mizune');
+  $('back').textContent = tr('Back');
   drawTheme(read);
   const list = steps();
   const at = list.indexOf(step);
@@ -647,10 +660,10 @@ function draw(direction: -1 | 0 | 1 = 0) {
 
 function nextLabel(): string {
   switch (step) {
-    case 'app': return app === null ? 'Skip' : 'Continue';
-    case 'anki': return 'Continue';
-    case 'done': return 'Close';
-    default: return 'Continue';
+    case 'app': return app === null ? tr('Skip') : tr('Continue');
+    case 'anki': return tr('Continue');
+    case 'done': return tr('Close');
+    default: return tr('Continue');
   }
 }
 
@@ -666,13 +679,12 @@ function go(by: -1 | 1) {
   if (step === 'done') {
     confetti();
     checkPinned();
+    void checkDefinitions();
   }
 }
 
 $('back').addEventListener('click', () => go(-1));
 $('next').addEventListener('click', () => {
-  const list = steps();
-  if (list[list.indexOf(step) + 1] === 'dictionaries') fetchRecommended();
   if (step === 'done') {
     welcomed().finally(() => api.tabs.getCurrent().then((tab) => (tab?.id != null ? api.tabs.remove(tab.id) : window.close())));
     return;
@@ -682,8 +694,9 @@ $('next').addEventListener('click', () => {
 
 addEventListener('keydown', (event) => {
   if (event.target instanceof HTMLSelectElement) return;
-  if (event.key === 'ArrowRight' && step !== 'done' && step !== 'welcome') $('next').click();
-  if (event.key === 'ArrowLeft' && step !== 'welcome') go(-1);
+  const { next, back } = stepKeys(document.documentElement.dir);
+  if (event.key === next && step !== 'done' && step !== 'welcome') $('next').click();
+  if (event.key === back && step !== 'welcome') go(-1);
 });
 
 // a pin made while the page is up shows on it
@@ -784,7 +797,7 @@ function show(answers: string | undefined, there: string | undefined, next: Read
 }
 
 /**
- * The extension's own engine, then its list of dictionaries and the one built in. Nothing runs
+ * The extension's own engine, then its list of dictionaries. Nothing runs
  * the engine until the background's asked which engine answers, so that's asked first: the list
  * asked of an engine that isn't there would never come.
  */
@@ -793,7 +806,6 @@ async function startOwn() {
   if (await appVersion() !== undefined) return;
   // the list first: while a dictionary goes in, the engine answers nothing else
   if (!catalog.length) await loadCatalog();
-  startBuiltIn();
 }
 
 /** The latest flip of the app step's switch: one still being answered gives way to it. */
@@ -814,6 +826,9 @@ async function useApp(on: boolean) {
 }
 
 async function start() {
+  await loadLanguage(false, () => {
+    if (settings) draw();
+  });
   settings = await loadSettings();
   counting = await usageOn();
   read = ownPlayer(settings);

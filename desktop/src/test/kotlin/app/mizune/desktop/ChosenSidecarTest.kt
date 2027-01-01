@@ -72,6 +72,20 @@ class ChosenSidecarTest {
         assertEquals(name, app.settings.trackChoice(key, "primary"))
     }
 
+    @Test fun sameNameStudyAndTranslationFromDifferentFoldersSurviveReload() = withVideo { app, session ->
+        val key = session.timingKey
+        val sources = app.subtitleSources
+        app.settings.updatePeekLanguage("es")
+        val study = session.addChosen(sources.choose(key, "Shared.srt", srt("一緒に行こう。"))!!)
+        val translation = session.addChosen(sources.choose(key, "Shared.srt", srt("¿Qué es esto?"))!!)
+        assertSame(study, session.primary.value)
+        assertSame(translation, session.secondary.value)
+        session.setTracks(app.loadSubtitles(session.video))
+        assertEquals(study, session.primary.value)
+        assertEquals(translation, session.secondary.value)
+        assertEquals(listOf("Shared.srt", "Shared.es.srt"), session.chosen.value)
+    }
+
     @Test fun addingATranslationKeepsAnEarlierStudyChoiceAfterReload() = withVideo("Lesson.srt") { app, session ->
         val key = session.timingKey
         val name = session.primary.value!!.name

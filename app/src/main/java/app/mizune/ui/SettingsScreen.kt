@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import app.mizune.App
-import app.mizune.dictionary.BundledDictionaries
 import app.mizune.dictionary.CatalogDictionaries
 import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryInfo
@@ -96,7 +95,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
         dictionaries = list
         frequencyIds = ids
     }
-    val setupStatus by BundledDictionaries.status.collectAsState()
+    val setupStatus by CatalogDictionaries.status.collectAsState()
     val installs by CatalogDictionaries.installs.collectAsState()
     // (read again as each download lands, which only its state going to Done says)
     LaunchedEffect(setupStatus, installs.count { it.value == CatalogDictionaries.Install.Done }) { refresh() }
@@ -105,15 +104,18 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
         if (uri == null) return@rememberLauncherForActivityResult
         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "dictionary.zip"
-        importing = "Importing $name…"
+        importing = tr("Importing {0}…", name)
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    YomitanImporter(app.dictionaryDatabase).import(name, { progress ->
-                        importing = "Importing $name… ${progress.terms} terms"
-                    }) {
-                        context.contentResolver.openInputStream(uri)
-                            ?: throw YomitanImporter.ImportException("Could not open $name")
+                    synchronized(CatalogDictionaries.imports) {
+                        val info = YomitanImporter(app.dictionaryDatabase).import(name, { progress ->
+                            importing = tr("Importing {0}… {1} terms", name, progress.terms)
+                        }) {
+                            context.contentResolver.openInputStream(uri)
+                                ?: throw YomitanImporter.ImportException(tr("Could not open {0}", name))
+                        }
+                        DictionaryCatalog.place(app.dictionaryDatabase, info)
                     }
                 }
             }
@@ -143,20 +145,20 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                         modifier = Modifier.clickable(onClick = onBack),
                     ) {
                         Text(
-                            "‹  Library",
+                            tr("‹  Library"),
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Settings"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 }
 
                 LocalAnkiWarning.current?.let { warning ->
                     AnkiBanner(warning) { scope.launch { ankiSection.bringIntoView() } }
                 }
 
-                SettingsSection("Appearance") {
+                SettingsSection(tr("Appearance")) {
                     // the desktop's picker: each family light beside dark, then Auto, Light or Dark
                     CompositionLocalProvider(LocalMenuRowHeight provides 40.dp) {
                         ThemePicker(
@@ -170,13 +172,13 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingSwitchRow(
-                        title = "Rounded corners",
-                        description = "Show the video and study panel as rounded cards.",
+                        title = tr("Rounded corners"),
+                        description = tr("Show the video and study panel as rounded cards."),
                         initial = app.appearance.roundedCorners,
                     ) { app.appearance.updateRoundedCorners(it) }
                 }
 
-                SettingsSection("Library") {
+                SettingsSection(tr("Library")) {
                     var folderName by remember { mutableStateOf(libraryFolderName(context, app.prefs.libraryTreeUri)) }
                     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                         if (uri != null) {
@@ -189,14 +191,14 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                     }
                     var removingFolder by remember { mutableStateOf(false) }
                     SettingRow(
-                        title = "Media folder",
-                        description = folderName ?: "No folder chosen",
+                        title = tr("Media folder"),
+                        description = folderName ?: tr("No folder chosen"),
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { pickFolder.launch(null) }) {
-                                Text(if (folderName == null) "Choose…" else "Change…")
+                                Text(if (folderName == null) tr("Choose…") else tr("Change…"))
                             }
-                            if (folderName != null) OutlinedButton(onClick = { removingFolder = true }) { Text("Remove…") }
+                            if (folderName != null) OutlinedButton(onClick = { removingFolder = true }) { Text(tr("Remove…")) }
                         }
                     }
                     if (removingFolder) {
@@ -208,77 +210,77 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingSwitchRow(
-                        title = "Number the episodes",
-                        description = "Shows each video's place in its folder on its card.",
+                        title = tr("Number the episodes"),
+                        description = tr("Shows each video's place in its folder on its card."),
                         initial = app.prefs.episodeNumbers,
                     ) { app.prefs.episodeNumbers = it }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingSwitchRow(
-                        title = "Tidy up names",
-                        description = "Hides release tags like [Group] and 1080p, and shows episodes as Episode 1.",
+                        title = tr("Tidy up names"),
+                        description = tr("Hides release tags like [Group] and 1080p, and shows episodes as Episode 1."),
                         initial = app.prefs.tidyNames,
                     ) { app.prefs.tidyNames = it }
                 }
 
                 MediaServersSection(app.servers, Modifier.bringIntoViewRequester(serverSection))
 
-                SettingsSection("Watching") {
+                SettingsSection(tr("Viewing progress")) {
                     SettingSwitchRow(
-                        title = "Continue watching",
-                        description = "Shows the video you stopped partway at the top of the library.",
+                        title = tr("Continue watching"),
+                        description = tr("Shows the video you stopped partway at the top of the library."),
                         initial = app.prefs.continueWatching,
                     ) { app.prefs.continueWatching = it }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     var showProgress by remember { mutableStateOf(app.prefs.showProgress) }
                     SettingSwitchRow(
-                        title = "Show progress",
-                        description = "Shows what you've watched in the library.",
+                        title = tr("Show progress"),
+                        description = tr("Shows what you've watched in the library."),
                         initial = showProgress,
                     ) { app.prefs.showProgress = it; showProgress = it }
                     // what it shows, set in from it, while it's on
                     if (showProgress) Column(Modifier.padding(start = 20.dp)) {
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                         SettingSwitchRow(
-                            title = "Checkmarks",
-                            description = "On watched videos, and on folders once every video in them is watched.",
+                            title = tr("Checkmarks"),
+                            description = tr("On watched videos, and on folders once every video in them is watched."),
                             initial = app.prefs.progressChecks,
                         ) { app.prefs.progressChecks = it }
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                         SettingSwitchRow(
-                            title = "Video progress",
-                            description = "A line along the foot of a video's picture, as far as you've got.",
+                            title = tr("Video progress"),
+                            description = tr("A line along the foot of a video's picture, as far as you've got."),
                             initial = app.prefs.videoProgress,
                         ) { app.prefs.videoProgress = it }
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                         SettingSwitchRow(
-                            title = "Folder progress",
-                            description = "A slice for each video along the foot of a folder's picture.",
+                            title = tr("Folder progress"),
+                            description = tr("A slice for each video along the foot of a folder's picture."),
                             initial = app.prefs.folderProgress,
                         ) { app.prefs.folderProgress = it }
                     }
                 }
 
-                SettingsSection("Playback") {
+                SettingsSection(tr("Playback")) {
                     SettingSwitchRow(
-                        title = "Stop at the end of each line",
-                        description = "Pause when a line finishes. Double-tap the study panel to toggle it while watching.",
+                        title = tr("Stop at the end of each line"),
+                        description = tr("Pause when a line finishes. Double-tap the study panel to toggle it while watching."),
                         initial = app.prefs.autoPause,
                     ) { app.prefs.autoPause = it }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingSwitchRow(
-                        title = "Pause while looking up words",
-                        description = "Tapping a word pauses the video.",
+                        title = tr("Pause while looking up words"),
+                        description = tr("Tapping a word pauses the video."),
                         initial = app.prefs.pauseOnLookup,
                     ) { app.prefs.pauseOnLookup = it }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingSwitchRow(
-                        title = "Copy each line to the clipboard",
-                        description = "For using another dictionary app alongside the player.",
+                        title = tr("Copy each line to the clipboard"),
+                        description = tr("For using another dictionary app alongside the player."),
                         initial = app.prefs.copyLines,
                     ) { app.prefs.copyLines = it }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     var size by remember { mutableStateOf(app.prefs.subtitleSize) }
-                    SettingRow("Subtitle size", "${size.toInt()} pt")
+                    SettingRow(tr("Subtitle size"), "${size.toInt()} pt")
                     Slider(
                         value = size,
                         valueRange = 16f..44f,
@@ -305,49 +307,51 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                         )
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingRow("Player tutorial", "The short tour of the gestures shown the first time you open a video.") {
-                        OutlinedButton(onClick = { app.prefs.gestureGuideSeen = false }) { Text("Show again") }
+                    SettingRow(tr("Player tutorial"), tr("The short tour of the gestures shown the first time you open a video.")) {
+                        OutlinedButton(onClick = { app.prefs.gestureGuideSeen = false }) { Text(tr("Show again")) }
                     }
                 }
 
                 SubtitleSourcesSection(app.subtitleSources)
 
-                SettingsSection("Languages") {
+                SettingsSection(tr("Languages")) {
+                    SettingRow(tr("Interface language")) { InterfaceLanguagePicker(app) }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     LanguageRow(
-                        title = "Studying",
+                        title = tr("Study language"),
                         selected = app.prefs.targetLanguage,
                         allowNone = false,
                     ) { it?.let { code -> app.prefs.targetLanguage = code } }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     LanguageRow(
-                        title = "Peek language",
-                        description = "Hold the line to show subtitles in this language.",
+                        title = tr("Peek language"),
+                        description = tr("Hold the line to show subtitles in this language."),
                         note = { code -> code?.let(::peekLanguageNote) },
                         selected = app.prefs.peekLanguage,
                         allowNone = true,
                     ) { app.prefs.peekLanguage = it }
                 }
 
-                SettingsSection("Word lookup") {
-                    val simple = "Simple lookup"
-                    val full = "Full dictionary"
+                SettingsSection(tr("Word lookup")) {
+                    val simple = tr("Simple lookup")
+                    val full = tr("Full dictionary")
                     val modes = listOf(simple, full)
-                    var panel by remember { mutableStateOf(if (app.prefs.simpleLookup) simple else full) }
-                    var popup by remember { mutableStateOf(if (app.prefs.simplePopupLookup) simple else full) }
-                    ChoiceRow("Study panel", panel, modes, "Swipe up in the panel for the dictionary or down from the top for simple lookup.") {
-                        panel = it
-                        app.prefs.simpleLookup = it == simple
+                    var simplePanel by remember { mutableStateOf(app.prefs.simpleLookup) }
+                    var simplePopup by remember { mutableStateOf(app.prefs.simplePopupLookup) }
+                    ChoiceRow(tr("Study panel"), if (simplePanel) simple else full, modes, tr("Swipe up in the panel for the dictionary or down from the top for simple lookup.")) {
+                        simplePanel = it == simple
+                        app.prefs.simpleLookup = simplePanel
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    ChoiceRow("Fullscreen popup", popup, modes) {
-                        popup = it
-                        app.prefs.simplePopupLookup = it == simple
+                    ChoiceRow(tr("Fullscreen popup"), if (simplePopup) simple else full, modes) {
+                        simplePopup = it == simple
+                        app.prefs.simplePopupLookup = simplePopup
                     }
                 }
 
-                SettingsSection("Dictionaries") {
+                SettingsSection(tr("Dictionaries")) {
                     if (dictionaries.isEmpty()) {
-                        SettingRow("No dictionaries yet", "Import a Yomitan zip below.")
+                        SettingRow(tr("No dictionaries yet"), tr("Download a dictionary or import a Yomitan zip below."))
                     }
                     dictionaries.forEachIndexed { index, dict ->
                         if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -373,8 +377,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            "Yomitan and Rikaitan dictionaries work here: Jitendex, JMdict, frequency lists, " +
-                                "pitch accent. The ones higher up appear first in results.",
+                            tr("Yomitan and Rikaitan dictionaries work here: Jitendex, JMdict, frequency lists, pitch accent. The ones higher up appear first in results."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -389,7 +392,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                                 onClick = {
                                     pickZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
                                 },
-                            ) { Text("Import dictionary (.zip)") }
+                            ) { Text(tr("Import dictionary (.zip)")) }
                         }
                     }
                 }
@@ -397,49 +400,37 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                 val frequencies = dictionaries.filter { frequencyIds?.contains(it.id) == true }
                 val needsList = frequencyIds != null && frequencies.isEmpty()
                 val jpdb = DictionaryCatalog.JPDB
-                // the ones worth having that aren't here, or are on their way
-                val more = DictionaryCatalog.ENTRIES.filter { entry ->
-                    if (entry == jpdb && needsList) return@filter false
-                    CatalogDictionaries.underWay(installs[entry.id]) || DictionaryCatalog.installed(entry, dictionaries) == null
-                }
-                if (more.isNotEmpty()) SettingsSection("More dictionaries") {
-                    more.forEachIndexed { index, entry ->
-                        if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                        CatalogRow(entry, installs[entry.id]) {
-                            CatalogDictionaries.install(context, app.dictionaryDatabase, listOf(entry))
-                        }
-                    }
-                }
+                DictionaryChoices(app, setup = false, hideFrequency = needsList, installed = dictionaries)
 
-                SettingsSection("Word highlighting") {
+                SettingsSection(tr("Word highlighting")) {
                     HighlightSettings(app, app.prefs.ankiEnabled) {
                         when {
-                            needsList -> CatalogRow(jpdb, installs[jpdb.id]) {
+                            needsList -> CatalogRow(jpdb, installs[jpdb.id], fallback = false, installed = null) {
                                 CatalogDictionaries.install(context, app.dictionaryDatabase, listOf(jpdb))
                             }
                             frequencies.isNotEmpty() && frequencies.none { it.enabled } -> {
                                 val list = frequencies.first()
-                                SettingRow(list.title, "Enable a frequency list to colour words and rank them for lookup.") {
+                                SettingRow(list.title, tr("Enable a frequency list to colour words and rank them for lookup.")) {
                                     TextButton(onClick = {
                                         scope.launch {
                                             withContext(Dispatchers.IO) { app.dictionaryDatabase.setEnabled(list.id, true) }
                                             refresh()
                                         }
-                                    }) { Text("Enable") }
+                                    }) { Text(tr("Enable")) }
                                 }
                             }
                         }
                     }
                 }
 
-                SettingsSection("Anki", Modifier.bringIntoViewRequester(ankiSection)) {
+                SettingsSection(tr("Anki"), Modifier.bringIntoViewRequester(ankiSection)) {
                     AnkiSettings(app)
                 }
 
-                SettingsSection("Updates") {
+                SettingsSection(tr("Updates")) {
                     SettingSwitchRow(
-                        title = "Update automatically",
-                        description = "Downloads new versions in the background, over connections that aren't metered.",
+                        title = tr("Update automatically"),
+                        description = tr("Downloads new versions in the background, over connections that aren't metered."),
                         initial = app.prefs.autoUpdate,
                     ) {
                         app.prefs.autoUpdate = it
@@ -447,30 +438,30 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     SettingSwitchRow(
-                        title = "Show updates in the header",
-                        description = "A new version shows at the top of the library, as well as here.",
+                        title = tr("Show updates in the header"),
+                        description = tr("A new version shows at the top of the library, as well as here."),
                         initial = app.prefs.updatesInHeader,
                     ) { app.prefs.updatesInHeader = it }
                 }
 
-                SettingsSection("Privacy") {
+                SettingsSection(tr("Privacy")) {
                     SettingSwitchRow(
-                        title = "Send anonymous usage counts",
-                        description = "Once a day: a random id for this install, your Android version and the app's. Nothing you watch or look up.",
+                        title = tr("Send anonymous usage counts"),
+                        description = tr("Once a day: a random id for this install, your Android version and the app's. Nothing you watch or look up."),
                         initial = app.prefs.usageStats,
                     ) { app.prefs.usageStats = it }
                 }
 
                 SettingsSection(
-                    title = "Advanced",
+                    title = tr("Advanced"),
                     trailing = {
                         TextButton(onClick = { showAdvanced = !showAdvanced }) {
-                            Text(if (showAdvanced) "Hide" else "Show")
+                            Text(if (showAdvanced) tr("Hide") else tr("Show"))
                         }
                     },
                 ) {
                     if (!showAdvanced) {
-                        SettingRow("Shoulder triggers", "For RedMagic phones, via Shizuku.")
+                        SettingRow(tr("Shoulder triggers"), tr("For RedMagic phones, via Shizuku."))
                     }
                     AnimatedVisibility(showAdvanced) {
                         Column { ShoulderTriggerSettings(app) }
@@ -486,9 +477,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                 AppFooter(version, update) { UpdatePill(app) }
 
                 Text(
-                    "Bundled dictionary: JMdict, © Electronic Dictionary Research and Development Group, used " +
-                        "under CC BY-SA 4.0 (edrdg.org/edrdg/licence.html). Yomitan conversion by rikaitan-import. " +
-                        "Playback: libmpv via mpv-android.",
+                    tr("JMdict, © Electronic Dictionary Research and Development Group, used under CC BY-SA 4.0 (edrdg.org/edrdg/licence.html). Yomitan conversion by Yomitan Import. Playback: libmpv via mpv-android."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -500,8 +489,8 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
     confirmDelete?.let { dict ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("Remove ${dict.title}?") },
-            text = { Text("You can import it again later.") },
+            title = { Text(tr("Remove {0}?", dict.title)) },
+            text = { Text(tr("You can import it again later.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = null
@@ -509,38 +498,40 @@ fun SettingsScreen(app: App, onBack: () -> Unit, showServers: Boolean = false) {
                         withContext(Dispatchers.IO) { app.dictionaryDatabase.delete(dict.id) }
                         refresh()
                     }
-                }) { Text("Remove") }
+                }) { Text(tr("Remove")) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(tr("Cancel")) } },
         )
     }
     importError?.let { message ->
         AlertDialog(
             onDismissRequest = { importError = null },
-            title = { Text("Import failed") },
+            title = { Text(tr("Import failed")) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { importError = null }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { importError = null }) { Text(tr("OK")) } },
         )
     }
 }
 
 /** A dictionary that can be downloaded: its size and a button, or how the download's getting on. */
 @Composable
-private fun CatalogRow(entry: DictionaryCatalog.Entry, state: CatalogDictionaries.Install?, onDownload: () -> Unit) {
+internal fun CatalogRow(entry: DictionaryCatalog.Entry, state: CatalogDictionaries.Install?, fallback: Boolean, installed: DictionaryInfo?, onDownload: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(entry.name, style = MaterialTheme.typography.titleSmall)
-            Text(entry.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val status = when (state) {
-                null, CatalogDictionaries.Install.Done -> "${entry.megabytes} MB, from its maker"
-                CatalogDictionaries.Install.Queued -> "Waiting its turn…"
-                is CatalogDictionaries.Install.Downloading -> "Downloading… ${(state.fraction * 100).toInt()}%"
-                is CatalogDictionaries.Install.Importing -> "Setting up… ${"%,d".format(state.terms)} terms"
-                is CatalogDictionaries.Install.Failed -> "Couldn't download"
+            Text(entry.label(), style = MaterialTheme.typography.titleSmall)
+            Text(entry.detail(fallback), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val status = if (installed != null) {
+                if (installed.enabled) tr("Installed") else tr("Turned off")
+            } else when (state) {
+                null, CatalogDictionaries.Install.Done -> tr("{0} MB, from its maker", entry.downloadSize())
+                CatalogDictionaries.Install.Queued -> tr("Waiting its turn…")
+                is CatalogDictionaries.Install.Downloading -> tr("Downloading… {0}%", (state.fraction * 100).toInt())
+                is CatalogDictionaries.Install.Importing -> tr("Installing… {0}", "%,d".format(state.terms))
+                is CatalogDictionaries.Install.Failed -> tr("Couldn't download")
             }
             Text(
                 status,
@@ -552,9 +543,9 @@ private fun CatalogRow(entry: DictionaryCatalog.Entry, state: CatalogDictionarie
                 },
             )
         }
-        if (!CatalogDictionaries.underWay(state)) {
+        if (installed == null && !CatalogDictionaries.underWay(state)) {
             TextButton(onClick = onDownload) {
-                Text(if (state is CatalogDictionaries.Install.Failed) "Try again" else "Download")
+                Text(if (state is CatalogDictionaries.Install.Failed) tr("Try again") else tr("Download"))
             }
         }
     }
@@ -582,10 +573,10 @@ private fun DictionaryRow(
             Text(dict.title, style = MaterialTheme.typography.titleSmall)
             Text(
                 buildString {
-                    if (dict.termCount > 0) append("${"%,d".format(dict.termCount)} terms")
+                    if (dict.termCount > 0) append(tr("{0} terms", "%,d".format(dict.termCount)))
                     if (dict.metaCount > 0) {
                         if (isNotEmpty()) append(" · ")
-                        append("${"%,d".format(dict.metaCount)} frequency/pitch")
+                        append(tr("{0} frequency/pitch", "%,d".format(dict.metaCount)))
                     }
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -593,7 +584,7 @@ private fun DictionaryRow(
             )
         }
         Switch(checked = dict.enabled, onCheckedChange = onEnabled)
-        TextButton(onClick = onRemove) { Text("Remove") }
+        TextButton(onClick = onRemove) { Text(tr("Remove")) }
     }
 }
 
@@ -641,9 +632,8 @@ private fun ShoulderTriggerSettings(app: App) {
 
     Column {
         SettingRow(
-            title = "Shoulder triggers change lines",
-            description = "RedMagic's triggers: left for the previous line, right for the next. The phone only " +
-                "powers them in Game Space, so the app switches them on itself through Shizuku.",
+            title = tr("Shoulder triggers change lines"),
+            description = tr("RedMagic's triggers: left for the previous line, right for the next. The phone only powers them in Game Space, so the app switches them on itself through Shizuku."),
         ) {
             Switch(checked = enabled, onCheckedChange = { enabled = it; app.prefs.shoulderTriggers = it })
         }
@@ -653,38 +643,36 @@ private fun ShoulderTriggerSettings(app: App) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (status) {
                 ShoulderTriggers.Status.NotInstalled -> {
-                    Text("Shizuku isn't installed.", color = MaterialTheme.colorScheme.secondary)
+                    Text(tr("Shizuku isn't installed."), color = MaterialTheme.colorScheme.secondary)
                     Text(
-                        "Shizuku is a free app that grants adb-level access. Install it, open it and follow its " +
-                            "wireless-debugging steps, then come back. Everything else works without it.",
+                        tr("Shizuku is a free app that grants adb-level access. Install it, open it and follow its wireless-debugging steps, then come back. Everything else works without it."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 ShoulderTriggers.Status.NotRunning -> {
-                    Text("Shizuku isn't running.", color = MaterialTheme.colorScheme.secondary)
+                    Text(tr("Shizuku isn't running."), color = MaterialTheme.colorScheme.secondary)
                     Text(
-                        "It stops whenever the phone restarts, so start it again after a reboot. This app's " +
-                            "permission is remembered.",
+                        tr("It stops whenever the phone restarts, so start it again after a reboot. This app's permission is remembered."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedButton(onClick = {
                         context.packageManager.getLaunchIntentForPackage(ShoulderTriggers.SHIZUKU_PACKAGE)
                             ?.let(context::startActivity)
-                    }) { Text("Open Shizuku") }
+                    }) { Text(tr("Open Shizuku")) }
                 }
                 ShoulderTriggers.Status.NeedsPermission -> {
-                    Text("Shizuku is running; allow this app to use it.", color = MaterialTheme.colorScheme.secondary)
+                    Text(tr("Shizuku is running; allow this app to use it."), color = MaterialTheme.colorScheme.secondary)
                     OutlinedButton(onClick = {
                         ShoulderTriggers.requestPermission { granted ->
                             if (granted) status = ShoulderTriggers.Status.Ready
                         }
-                    }) { Text("Grant access") }
+                    }) { Text(tr("Grant access")) }
                 }
                 ShoulderTriggers.Status.Ready -> {
                     Text(
-                        "Ready. The triggers work while a video is open, and switch off when you leave it.",
+                        tr("Ready. The triggers work while a video is open, and switch off when you leave it."),
                         color = MaterialTheme.colorScheme.tertiary,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -692,13 +680,13 @@ private fun ShoulderTriggerSettings(app: App) {
                             testing = !testing
                             ShoulderTriggers.testMode = testing
                             if (testing) ShoulderTriggers.start(context) else ShoulderTriggers.stop()
-                        }) { Text(if (testing) "Stop test" else "Test triggers") }
+                        }) { Text(if (testing) tr("Stop test") else tr("Test triggers")) }
                         if (testing) {
                             Text(
                                 when {
-                                    lastPress != null -> "Pressed: $lastPress"
-                                    running -> "Press a trigger…"
-                                    else -> "Starting…"
+                                    lastPress != null -> tr("Pressed: {0}", lastPress)
+                                    running -> tr("Press a trigger…")
+                                    else -> tr("Starting…")
                                 },
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

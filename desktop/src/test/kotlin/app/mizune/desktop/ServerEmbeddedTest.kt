@@ -195,6 +195,7 @@ class ServerEmbeddedTest {
     /** `vobsub-dvb.mkv` is core's `ffmpeg-vobsub-dvb.mkv` (see its DiscPicturesTest). */
     @Test(timeout = 60_000)
     fun vobSubAndDvbAreTimedThroughTheIndexAndFetchedALineAtATime() {
+        testModels(app.dataDir, "eng")
         fake.file = "/vobsub-dvb.mkv"
         for ((stream, codec) in listOf(1 to "dvd_subtitle", 3 to "dvb_subtitle")) {
             fake.streams = listOf(Triple(stream, codec, "eng"))

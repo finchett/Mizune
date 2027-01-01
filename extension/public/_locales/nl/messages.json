@@ -1,0 +1,11 @@
+{
+  "description": {
+    "message": "Zoek woorden op in Japanse ondertitels van Netflix, YouTube en andere sites en sla ze op in Anki. Met of zonder de Mizune-app."
+  },
+  "title": {
+    "message": "Mizune: klik om het in dit tabblad aan te zetten"
+  },
+  "toggle": {
+    "message": "Mizune in dit tabblad in- of uitschakelen"
+  }
+}
