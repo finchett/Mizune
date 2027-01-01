@@ -608,7 +608,8 @@ fun PlayerScreen(
             if (generation != lookupGeneration) return@launch
             // Leave playback and the current card alone if the tap found no word.
             if (showPopup != null) {
-                if (session.lineIndex.value != line || result.entries.isEmpty()) return@launch
+                if (session.lineIndex.value != line) return@launch
+                if (result.entries.isEmpty() && hasDictionaries && dictionarySetup == null) return@launch
                 showPopup()
                 pinnedLookup = SelectedWord(start, maxLength)
                 if (app.prefs.pauseOnLookup) session.pause()

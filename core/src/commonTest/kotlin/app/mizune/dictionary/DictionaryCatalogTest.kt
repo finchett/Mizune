@@ -45,6 +45,29 @@ class DictionaryCatalogTest {
         assertFalse(plain.inContext)
     }
 
+    @Test
+    fun emptyOrImageOnlyGlossariesDoNotHideTheNextDictionary() {
+        val word = entry("本").copy(definitions = listOf(
+            Definition("Empty", "[]", "", ""),
+            Definition("Blank", """[" "]""", "", ""),
+            Definition("Pictures", """[{"type":"image","path":"book.png"}]""", "", ""),
+            Definition("JMdict (Spanish)", """["libro"]""", "", ""),
+        ))
+        assertEquals("libro", PlainWords.plainEntry(found(word), null)!!.meaning)
+    }
+
+    @Test
+    fun unknownDictionaryLanguagesKeepTheirOwnOrder() {
+        fun lookup(title: String) = found(entry("実").copy(definitions = listOf(
+            Definition(title, """["actual"]""", "", ""),
+            Definition(title, """["real"]""", "", ""),
+        )))
+        val imported = PlainWords.plainEntry(lookup("Mi diccionario"), "It was real.")!!
+        assertEquals("actual", imported.meaning)
+        assertFalse(imported.inContext)
+        assertEquals("real", PlainWords.plainEntry(lookup("Jitendex.org"), "It was real.")!!.meaning)
+    }
+
     private fun entry(expression: String, vararg titles: String, tags: String = "") = TermEntry(
         expression, "", sourceLength = expression.length, reasons = emptyList(),
         definitions = titles.map { Definition(it, "[]", tags, "") }, frequencies = emptyList(), pitchPositions = emptyList(),

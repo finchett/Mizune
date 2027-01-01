@@ -88,7 +88,7 @@ class DictionaryDatabase(connect: () -> Sql) {
 
     /** A metadata count alone can mean a pitch dictionary with no word ranks. */
     fun frequencyDictionaryIds(): Set<Long> =
-        sql.query("SELECT DISTINCT dict_id FROM term_meta WHERE mode = 'freq'") { it.long(0) }.toSet()
+        sql.query("SELECT DISTINCT m.dict_id FROM term_meta m JOIN dictionaries d ON d.id = m.dict_id WHERE d.complete = 1 AND m.mode = 'freq'") { it.long(0) }.toSet()
 
     fun setEnabled(id: Long, enabled: Boolean) {
         sql.execute("UPDATE dictionaries SET enabled = ? WHERE id = ?", if (enabled) 1 else 0, id)
@@ -130,7 +130,7 @@ class DictionaryDatabase(connect: () -> Sql) {
             SELECT t.dict_id, t.expression, t.reading, t.definition_tags, t.rules, t.score,
                    t.glossary, t.sequence, t.term_tags
             FROM terms t JOIN dictionaries d ON d.id = t.dict_id
-            WHERE d.enabled = 1 AND (t.expression IN ($placeholders) OR t.reading IN ($placeholders))
+            WHERE d.complete = 1 AND d.enabled = 1 AND (t.expression IN ($placeholders) OR t.reading IN ($placeholders))
         """
         return sql.query(query, *args) { c ->
             TermRow(
@@ -154,7 +154,7 @@ class DictionaryDatabase(connect: () -> Sql) {
         val query = """
             SELECT m.dict_id, m.expression, m.mode, m.data
             FROM term_meta m JOIN dictionaries d ON d.id = m.dict_id
-            WHERE d.enabled = 1 AND m.expression IN ($placeholders)
+            WHERE d.complete = 1 AND d.enabled = 1 AND m.expression IN ($placeholders)
         """
         return sql.query(query, *expressions.toTypedArray()) { c ->
             Triple(c.long(0), c.string(1), c.string(2) to c.string(3))

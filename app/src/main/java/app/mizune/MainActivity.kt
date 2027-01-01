@@ -1,6 +1,7 @@
 package app.mizune
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import app.mizune.ui.InterfaceLanguage
@@ -46,6 +47,12 @@ class MainActivity : ComponentActivity() {
 
     /** Next screen to show after one frame on the library (lets the old player release mpv first). */
     private var pendingScreen by mutableStateOf<Screen?>(null)
+
+    // A change of language should keep the current screen, including an open video.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        InterfaceLanguage.current = (application as App).prefs.displayLanguage
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

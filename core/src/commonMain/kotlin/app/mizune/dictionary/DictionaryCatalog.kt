@@ -83,6 +83,9 @@ object DictionaryCatalog {
         return JMDICT.firstOrNull { it.titlePrefix == name }
     }
 
+    /** Imported dictionaries without a known definition language keep their own sense order. */
+    fun hasEnglishDefinitions(title: String) = jmdict(title) == ENGLISH || title.startsWith(JITENDEX.titlePrefix)
+
     fun installed(entry: Entry, dictionaries: List<DictionaryInfo>): DictionaryInfo? =
         dictionaries.firstOrNull {
             if (entry.language != null) jmdict(it.title) == entry else it.title.startsWith(entry.titlePrefix)

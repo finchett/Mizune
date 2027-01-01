@@ -52,6 +52,18 @@ class ImportAndLookupTest {
     }
 
     @Test
+    fun incompleteBanksAreInvisibleToLookup() {
+        val sql = JdbcSql("jdbc:sqlite::memory:")
+        val db = DictionaryDatabase { sql }
+        val info = YomitanImporter(db).import("test.zip", {}) { ByteArrayInputStream(dictionary) }
+        // Simulate the gap between committing a bank and marking the import complete.
+        sql.execute("UPDATE dictionaries SET complete = 0 WHERE id = ?", info.id)
+        assertTrue(db.findTerms(listOf("食べる")).isEmpty())
+        assertTrue(db.findMeta(listOf("食べる")).isEmpty())
+        assertTrue(db.frequencyDictionaryIds().isEmpty())
+    }
+
+    @Test
     fun importsAndDeinflects() {
         val db = database()
         val info = YomitanImporter(db).import("test.zip", {}) { ByteArrayInputStream(dictionary) }

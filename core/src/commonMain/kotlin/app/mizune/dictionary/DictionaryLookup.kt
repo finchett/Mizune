@@ -34,7 +34,8 @@ data class TermEntry(
      * An entry listing only alternate spellings shouldn't hide the next dictionary. */
     fun firstMeanings(): List<Definition> {
         val meanings = definitions.filter { "forms" !in it.definitionTags.split(' ') }
-        val first = meanings.firstOrNull()?.dictionaryTitle ?: return emptyList()
+        val first = meanings.firstOrNull { GlossaryHtml.glosses(it.glossaryJson).isNotEmpty() }
+            ?.dictionaryTitle ?: return emptyList()
         return meanings.filter { it.dictionaryTitle == first }
     }
 }

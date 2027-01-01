@@ -114,7 +114,7 @@ object PlainWords {
                 at++
                 continue
             }
-            val english = senseRows(entry).firstOrNull()?.takeUnless { it.first.translated() }
+            val english = senseRows(entry).firstOrNull()?.takeIf { it.first.isEnglish() }
                 ?.second.orEmpty().flatMap { SenseMatch.words(it.replace(NOTE, "")) }.toSet()
             val name = DictionaryCatalog.isOnlyAName(result)
             val suffix = afterName > 0 && DictionaryCatalog.followsAName(result)
@@ -181,11 +181,11 @@ object PlainWords {
         val others = words?.takeIf { it.text == result.text }?.around(result.start, first.sourceLength, first.expression).orEmpty()
         // SenseMatch handles English. Keep the dictionary's own order for translated editions,
         // even if an English-only reading happens to match a word in the subtitle.
-        val english = translation.takeUnless { first.firstMeanings().firstOrNull()?.translated() == true }
+        val english = translation.takeIf { first.firstMeanings().firstOrNull()?.isEnglish() == true }
         val options = result.entries.takeWhile { it.sourceLength == first.sourceLength }.map { entry ->
             val rows = senseRows(entry)
             val senses = rows.map { it.second }
-            val match = if (rows.firstOrNull()?.first?.translated() == true) null else SenseMatch.best(senses, english, others)
+            val match = if (rows.firstOrNull()?.first?.isEnglish() != true) null else SenseMatch.best(senses, english, others)
             Triple(entry, rows, match)
         }
         // the first of the best, so a tie goes to the dictionary's own order
@@ -306,8 +306,7 @@ object PlainWords {
     private fun senseRows(entry: TermEntry): List<Pair<Definition, List<String>>> =
         entry.firstMeanings().flatMap { definition -> senses(definition.glossaryJson).map { definition to it } }
 
-    private fun Definition.translated() =
-        DictionaryCatalog.jmdict(dictionaryTitle)?.let { it != DictionaryCatalog.ENGLISH } == true
+    private fun Definition.isEnglish() = DictionaryCatalog.hasEnglishDefinitions(dictionaryTitle)
 
     /**
      * A glossary's meanings, each as its glosses ("to get up", "to rise"), leaving out notes,

@@ -11,8 +11,8 @@
   supply definitions for words the translation lacks. Installing Jitendex turns off only the
   English edition of JMdict. You can change the order or turn individual dictionaries off.
 - The full entry shows definitions in dictionary order. Simple lookup and Anki use the first
-  dictionary with meanings for the word. The English meaning matcher needs English subtitles
-  and English definitions. In other languages the meanings keep their dictionary order.
+  dictionary with meanings for the word. The meaning matcher uses English subtitles
+  with the English edition of JMdict or Jitendex. Other dictionaries keep their own sense order.
   The translation on a card comes from the peek track even if the definition is in a different
   language.
 - A lookup starts with the longest dictionary match and undoes conjugations such as

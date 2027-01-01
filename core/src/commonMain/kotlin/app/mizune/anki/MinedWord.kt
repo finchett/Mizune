@@ -85,7 +85,7 @@ data class MinedWord(
         }
         val words = picked.values.toList()
         val title = senses.firstOrNull()?.dictionaryTitle ?: return ""
-        val english = DictionaryCatalog.jmdict(title) == DictionaryCatalog.ENGLISH || title.startsWith(DictionaryCatalog.JITENDEX.titlePrefix)
+        val english = DictionaryCatalog.hasEnglishDefinitions(title)
         if (!english || words.size < 2) return words.joinToString(if (words.any { ',' in it }) "; " else ", ")
         return words.dropLast(1).joinToString(", ") + " or " + words.last()
     }

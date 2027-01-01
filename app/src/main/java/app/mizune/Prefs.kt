@@ -132,6 +132,21 @@ class Prefs(private val context: Context) : ServerStore, KeptProgress, SourceSto
 
     private val appLanguage = mutableStateOf(prefs.getString("ui_language", null))
 
+    init {
+        // Carry an explicit choice across a phone upgrade once. After that, the system
+        // setting wins, even if the user changes back to the device language.
+        if (Build.VERSION.SDK_INT >= 33 && prefs.contains("ui_language")) {
+            context.getSystemService(LocaleManager::class.java)?.let { manager ->
+                if (manager.applicationLocales.isEmpty) {
+                    appLanguage.value?.takeIf { it in InterfaceLanguage.options }?.let {
+                        manager.applicationLocales = LocaleList.forLanguageTags(it)
+                    }
+                }
+                prefs.edit { remove("ui_language") }
+            }
+        }
+    }
+
     // Android 13 shares this selection with Settings on the phone.
     var uiLanguage: String?
         get() = if (Build.VERSION.SDK_INT >= 33) {
