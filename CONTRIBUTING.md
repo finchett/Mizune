@@ -37,6 +37,9 @@ the main parts work is in [docs/how-it-works.md](docs/how-it-works.md).
 
 You can use AI tools to write a contribution. It's reviewed the same way as any other.
 
+Only people can take responsibility for a contribution. Please remove any credits for AI tools
+from commit messages and pull requests, including `Co-authored-by` lines that name a tool.
+
 Mizune itself is written with the help of AI tools. Every change is read line by line and tested
 by hand before it's merged.
 
