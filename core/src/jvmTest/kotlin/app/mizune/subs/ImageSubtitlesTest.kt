@@ -59,6 +59,23 @@ class ImageSubtitlesTest {
     }
 
     @Test
+    fun pictureChoicesDistinguishLanguagesAndRestoreEarlierSelections() {
+        fun pictures(tag: String) = ImageSubtitles.open(
+            ImageSubtitleTrack("Dialogue", tag, listOf(show(1.0), clear(2.0))), { error("unused") }, null,
+        )
+        val japanese = pictures("jpn")
+        val spanish = pictures("spa")
+        val both = listOf(japanese, spanish)
+        assertTrue(SubtitleFiles.savedTrack(both, spanish.choiceKey) === spanish)
+        var migrated: String? = null
+        val old = "video/${spanish.name}"
+        assertTrue(SubtitleFiles.savedTrack(both, old) { migrated = it } === japanese)
+        assertNull(migrated)
+        assertTrue(SubtitleFiles.savedTrack(listOf(spanish), old) { migrated = it } === spanish)
+        assertEquals(spanish.choiceKey, migrated)
+    }
+
+    @Test
     fun editingOcrOutputDependsOnLanguage() {
         assertEquals("l'amore", ImageSubtitles.clean("  l'amore ", "it"))
         assertEquals("今天很好", ImageSubtitles.clean("今 天 很 好", "zh"))

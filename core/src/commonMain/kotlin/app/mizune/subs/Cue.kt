@@ -27,8 +27,12 @@ data class SubtitleTrack(
     /** The video's own tracks keep their original timing keys. */
     val key: String get() = if (chosen) chosenKey(name) else name
 
-    /** New selections identify both sources so a bare filename always means an earlier choice. */
-    val choiceKey: String get() = if (chosen) key else "video/$name"
+    /** A disc may call both picture tracks "Dialogue", even across languages. */
+    val choiceKey: String get() = when {
+        chosen -> key
+        pictures != null && language != null -> "picture/$language/$name"
+        else -> "video/$name"
+    }
 
     companion object {
         fun chosenKey(name: String) = "chosen/$name"

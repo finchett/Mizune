@@ -51,7 +51,7 @@ class PlayerSession internal constructor(
     val opening: StateFlow<Opening> = _opening.asStateFlow()
     /** Held while loading and closing, so nothing is loaded once it's closed. */
     private val loading = Any()
-    private var closed = false
+    @Volatile private var closed = false
     /** What the media server is told while its video plays. */
     private val reports = stream?.let(::ProgressReports)
 
@@ -173,6 +173,7 @@ class PlayerSession internal constructor(
 
     /** Called once the player can be seen: plays the video, unless [play] is false (the tutorial holds it). */
     fun start(play: Boolean) {
+        if (closed) return
         val first = !started
         started = true
         if (first) reports?.let(::report)
@@ -201,7 +202,9 @@ class PlayerSession internal constructor(
     }
 
     /** Loads the video's tracks, restoring any earlier choices for this video. */
-    fun setTracks(given: List<SubtitleTrack>) {
+    fun setTracks(given: List<SubtitleTrack>): Unit = synchronized(loading) {
+        // A model download may finish during the animation after leaving the player.
+        if (closed) return
         val all = given.map(::shown)
         _tracks.value = all
         _chosen.value = all.filter { it.chosen }.map { it.name }
@@ -371,12 +374,33 @@ class PlayerSession internal constructor(
         player.togglePause()
     }
 
+    private var choosingModels = false
+    private var resumeAfterModels = false
+
+    /** The prompt can open either before or after the player starts. */
+    fun choosingModels(open: Boolean) {
+        if (closed || choosingModels == open) return
+        choosingModels = open
+        if (open) {
+            resumeAfterModels = started && player.propertyString("pause") == "no"
+            if (resumeAfterModels) player.setPaused(true)
+        } else if (resumeAfterModels) {
+            resumeAfterModels = false
+            play()
+        }
+    }
+
     fun pause() {
+        resumeAfterModels = false
         if (!player.paused.value) _stoppedAtLine.value = false
         player.setPaused(true)
     }
 
     fun play() {
+        if (choosingModels) {
+            resumeAfterModels = true
+            return
+        }
         _stoppedAtLine.value = false
         player.setPaused(false)
     }

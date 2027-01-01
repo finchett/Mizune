@@ -122,7 +122,9 @@ object SubtitleFiles {
     fun savedTrack(tracks: List<SubtitleTrack>, key: String?, saveChoice: (String) -> Unit = {}): SubtitleTrack? {
         if (key.isNullOrEmpty()) return null
         tracks.firstOrNull { it.choiceKey == key }?.let { return it }
-        val matches = tracks.filter { it.name == key }
+        val matches = tracks.filter {
+            it.name == key || (!it.chosen && it.pictures != null && "video/${it.name}" == key)
+        }
         matches.singleOrNull()?.let { saveChoice(it.choiceKey) }
         return matches.firstOrNull()
     }

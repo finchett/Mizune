@@ -138,6 +138,7 @@ import app.mizune.dictionary.DictionaryCatalog
 import app.mizune.dictionary.DictionaryLookup
 import app.mizune.dictionary.LookupResult
 import app.mizune.dictionary.LineWords
+import app.mizune.dictionary.PlainWords
 import app.mizune.dictionary.TermEntry
 import app.mizune.library.formatTime
 import app.mizune.servers.Opening
@@ -214,6 +215,8 @@ internal val noDictionariesMessage: String get() = tr("No dictionaries yet. Down
 
 internal val NO_SUBTITLES: String get() = tr("No text subtitles found for this video.")
 
+private data class SelectedWord(val line: Int, val text: String, val start: Int, val length: Int = Int.MAX_VALUE)
+
 @Composable
 internal fun PlayerScreen(
     app: DesktopApp,
@@ -250,10 +253,19 @@ internal fun PlayerScreen(
     // shown in the panel header when a video's picture subtitles couldn't be opened
     var readingNote by remember { mutableStateOf<String?>(null) }
     var waitingForModels by remember(session) { mutableStateOf(emptyList<SubtitleTrack>()) }
-    PictureDownloads(app, session, waitingForModels) { ready ->
-        waitingForModels = waitingForModels.filterNot { pending -> ready.any { it === pending } }
-        session.setTracks(session.tracks.value + ready)
-        subtitleStatus = null
+    var dismissedModels by remember(session) { mutableStateOf(false) }
+    PictureDownloads(
+        app, session, waitingForModels, dismissedModels,
+        onDismiss = { dismissedModels = true },
+        onFailure = { keys.notice = Notice(tr("Download failed")) },
+    ) { installed ->
+        val current = session.tracks.value
+        val ready = installed.filterNot { it.coveredByText(current) }
+        if (ready.isNotEmpty()) {
+            waitingForModels = waitingForModels - ready.toSet()
+            session.setTracks(current + ready)
+            subtitleStatus = null
+        }
     }
     val opening by session.opening.collectAsState()
     val refusal = (opening as? Opening.Failed)?.displayMessage()
@@ -291,7 +303,7 @@ internal fun PlayerScreen(
             runCatching { app.openPictureTracks(session.video, text, playback) { problems += it } }
         }
         pictures.onSuccess { list ->
-            val (ready, waiting) = list.partition(app.ocrModels::ready)
+            val (ready, waiting) = list.partition { app.ocrModels.ready(it) && !it.coveredByText(session.tracks.value) }
             waitingForModels = waiting
             if (ready.isEmpty()) return@onSuccess
             // Files may have been added or removed while the picture tracks were being read.
@@ -313,7 +325,15 @@ internal fun PlayerScreen(
         }
 
         // Don't start a competing subtitle search while the learner chooses an OCR model.
-        if (waitingForModels.any { SubtitleFiles.isLanguage(it, settings.targetLanguage) }) return@LaunchedEffect
+        val study = waitingForModels.firstOrNull { SubtitleFiles.isLanguage(it, settings.targetLanguage) }
+        if (study != null) {
+            snapshotFlow { dismissedModels || study !in waitingForModels }.first { it }
+            // Closing the dialog leaves a download running. Search only if the learner
+            // skipped the download or it failed. Installed tracks are attached above.
+            val model = OcrModel.forTrack(study.language)
+            val status = app.ocrModels.status.first { it[model] !is OcrStatus.Downloading }
+            if (status[model] == OcrStatus.Installed) return@LaunchedEffect
+        }
         // none in the language studied: the subtitle sources may have some
         val before = subtitleStatus to readingNote
         findChosenSubtitles(app, session) { finding ->
@@ -347,6 +367,9 @@ internal fun PlayerScreen(
         hasDictionaries = withContext(Dispatchers.IO) { app.database.dictionaries().any { it.enabled && it.termCount > 0 } }
     }
 
+    // A dictionary installed while watching changes the results, but the learner's
+    // click, keyboard choice or dragged range still identifies the word to look up.
+    var selection by remember(session) { mutableStateOf<SelectedWord?>(null) }
     var lookup by remember(dictionaryChanges) { mutableStateOf<ActiveLookup?>(null) }
     // each lookup gets a generation so a slow automatic lookup can't overwrite a newer one
     var generation by remember { mutableIntStateOf(0) }
@@ -390,7 +413,10 @@ internal fun PlayerScreen(
                         .getOrNull()?.takeIf { it.entries.isNotEmpty() }?.let { ActiveLookup(line, text, start, it) } to words
                 }
                 keep(words)
-                if (mine == generation && clicked != null) lookup = clicked
+                if (mine == generation && clicked != null) {
+                    selection = SelectedWord(line, text, clicked.start)
+                    lookup = clicked
+                }
             }
             // as the line buttons do, it stops at the line's end if every line stops
             session.playLine(line, stopAtEnd = settings.autoPause)
@@ -408,25 +434,28 @@ internal fun PlayerScreen(
             jumpingTo = -1
         }
     }
+    fun selectedWord(word: SelectedWord): Pair<ActiveLookup, LineWords?> {
+        val (line, text, start, length) = word
+        val result = runCatching {
+            if (length == Int.MAX_VALUE) SubtitleLookup(app.lookup, text).at(start)
+            else app.lookup.lookup(text, start, length)
+        }.onFailure { app.logError("lookup '$text' @$start", it) }.getOrNull()
+        // Punctuation is a finished lookup that found nothing.
+        return ActiveLookup(line, text, start, result ?: LookupResult(text, start, 0, emptyList())) to split(text)
+    }
     fun startLookup(line: Int, text: String, index: Int, maxLength: Int = Int.MAX_VALUE) {
         // A click anywhere in a dimmed word uses the marked span. A drag selects its own range.
         val start = if (maxLength == Int.MAX_VALUE) styles.dimmedWord(text, index)?.start ?: index else index
         if (settings.pauseOnLookup) session.pause()
+        val word = SelectedWord(line, text, start, maxLength)
+        selection = word
         val mine = ++generation
         // within a line the last result stays up until the next arrives, so nothing blinks out between them
         if (lookup?.lineIndex != line || lookup?.text != text) lookup = ActiveLookup(line, text, start)
         scope.launch {
-            val (result, words) = withContext(Dispatchers.IO) {
-                runCatching {
-                    if (maxLength == Int.MAX_VALUE) SubtitleLookup(app.lookup, text).at(start)
-                    else app.lookup.lookup(text, start, maxLength)
-                }
-                    .onFailure { app.logError("lookup '$text' @$start", it) }
-                    .getOrNull() to split(text)
-            }
+            val (found, words) = withContext(Dispatchers.IO) { selectedWord(word) }
             keep(words)
-            // nothing there, as on punctuation, is a finished lookup that found nothing, not one still running
-            if (mine == generation) lookup = ActiveLookup(line, text, start, result ?: LookupResult(text, start, 0, emptyList()))
+            if (mine == generation) lookup = found
         }
     }
 
@@ -455,18 +484,23 @@ internal fun PlayerScreen(
     LaunchedEffect(lineIndex, lookedUpLine, lineText, hasDictionaries, relook, jumpingTo, styles, settings.simpleLookup) {
         if (jumpingTo >= 0 && lineIndex != jumpingTo) return@LaunchedEffect
         val cue = primary?.cues?.getOrNull(lookedUpLine)?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
+        val selected = selection?.takeIf { it.line == lookedUpLine && it.text == cue.text }
+        if (selected == null) selection = null
         val nothing = lookup?.result?.entries?.isEmpty() == true
         val deckReady = deck != null && awaitingDeck == generation
         if (lookup?.lineIndex != lookedUpLine || lookup?.text != cue.text || lookup?.result == null || nothing || deckReady) {
             val mine = ++generation
-            awaitingDeck = if (deck == null) mine else -1
+            awaitingDeck = if (selected == null && deck == null) mine else -1
             val text = cue.text
-            val early = ahead?.takeIf { it.lineIndex == lookedUpLine && it.text == text }
+            val early = ahead?.takeIf { selected == null && it.lineIndex == lookedUpLine && it.text == text }
             if (early != null) {
                 lookup = early
             } else {
-                if (!deckReady) lookup = ActiveLookup(lookedUpLine, text, DictionaryLookup.defaultLookupPositions(text).firstOrNull() ?: 0)
-                val (found, words) = withContext(Dispatchers.IO) { automatic(lookedUpLine, text) }
+                val start = selected?.start ?: DictionaryLookup.defaultLookupPositions(text).firstOrNull() ?: 0
+                if (!deckReady) lookup = ActiveLookup(lookedUpLine, text, start)
+                val (found, words) = withContext(Dispatchers.IO) {
+                    if (selected != null) selectedWord(selected) else automatic(lookedUpLine, text)
+                }
                 keep(words)
                 if (mine == generation) lookup = found
             }
@@ -522,6 +556,7 @@ internal fun PlayerScreen(
 
     // Saving or undoing commits the current pick, even if the first deck read is still pending.
     fun keepCurrentLookup() {
+        if (selection == null) selection = lookup?.let { SelectedWord(it.lineIndex, it.text, it.start) }
         awaitingDeck = -1
         generation++
     }
@@ -539,13 +574,6 @@ internal fun PlayerScreen(
         val position = session.position.value
         val frameAt = if (position in word.start..word.end) position else (word.start + word.end) / 2
         app.anki.add(word, VideoClips.ForCard(settings, source, session.player.propertyString("aid"), frameAt, app.anki.mediaDir))
-    }
-
-    DisposableEffect(keys, settings.ankiEnabled, dictionaryChanges) {
-        keys.onAddCard = {
-            if (settings.ankiEnabled) lookup?.result?.entries?.firstOrNull()?.let(::addCard)
-        }
-        onDispose { keys.onAddCard = {} }
     }
 
     // pan & scan: mpv crops to fill the area instead of letterboxing
@@ -604,6 +632,21 @@ internal fun PlayerScreen(
         val cue = primary?.cues?.getOrNull(at.lineIndex)?.takeIf { it.text == at.text } ?: return null
         return english?.translationFor(cue.start, cue.end)
     }
+    // The keyboard shortcut saves the same reading as the button in the simple entry.
+    val saveCurrent by rememberUpdatedState<() -> Unit> {
+        val at = lookup
+        val result = at?.result
+        if (settings.ankiEnabled && at != null && result != null) {
+            val entry = if (simple) PlainWords.plainEntry(result, translationOf(at), splitLines[at.text])?.entry
+                else result.entries.firstOrNull()
+            entry?.let(::addCard)
+        }
+    }
+    DisposableEffect(keys) {
+        keys.onAddCard = { saveCurrent() }
+        onDispose { keys.onAddCard = {} }
+    }
+
     val simpleEntry: @Composable (ActiveLookup, Modifier) -> Unit = { at, modifier ->
         SimpleEntry(at, translationOf(at), splitLines[at.text], hasDictionaries, setupStatus, saveButton, modifier = modifier)
     }
@@ -674,6 +717,7 @@ internal fun PlayerScreen(
                 return@launch
             }
             if (found != null) {
+                selection = SelectedWord(target, text, found.start)
                 lookup = found
                 stepped = generation to found.start
             }
@@ -744,7 +788,10 @@ internal fun PlayerScreen(
         popupOpen = false
         openedByKey = false
         // a word in another line, or nothing (a pointer on punctuation): the line playing looked up again
-        if (lookup?.lineIndex != lookedUpLine || lookup?.result?.entries?.isEmpty() == true) relook++
+        if (lookup?.lineIndex != lookedUpLine || lookup?.result?.entries?.isEmpty() == true) {
+            selection = null
+            relook++
+        }
         if (resumeAfterPopup) session.play()
         resumeAfterPopup = false
     }.takeIf { popupOpen }

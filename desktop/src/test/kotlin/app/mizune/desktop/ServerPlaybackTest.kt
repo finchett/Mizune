@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import org.jetbrains.skia.Image
 import java.awt.Color
@@ -451,6 +452,41 @@ class ServerPlaybackTest {
     }
 
     @Test(timeout = 60_000)
+    fun thePictureDownloadPromptHoldsPlaybackUntilDismissed() {
+        fake.file = "/pictures.mkv"
+        fake.pictureTrack = "PGSSUB"
+        fake.pictureGate = CountDownLatch(1)
+        withSession { session ->
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                val keys = PlayerKeys()
+                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, keys, {}, {}) } }
+                waitUntil(timeoutMillis = 15_000) { fake.pictureRequested.count == 0L && !session.paused.value }
+                fake.pictureGate.countDown()
+                waitUntil(timeoutMillis = 15_000) {
+                    session.paused.value && onAllNodesWithText("Picture subtitles").fetchSemanticsNodes().isNotEmpty()
+                }
+                onNodeWithText("Close").performClick()
+                waitUntil(timeoutMillis = 5_000) { !session.paused.value }
+            }
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun aModelPromptBeforeStartupHonoursPlaybackAndPauseRequests() = withSession { session ->
+        waitFor("video") { session.duration.value > 0 }
+        session.choosingModels(true)
+        session.start(play = true)
+        assertEquals("yes", session.player.propertyString("pause"))
+        session.choosingModels(false)
+        waitFor("playback") { !session.paused.value }
+        session.pause()
+        waitFor("paused") { session.paused.value }
+        session.choosingModels(true)
+        session.choosingModels(false)
+        assertEquals("yes", session.player.propertyString("pause"))
+    }
+
+    @Test(timeout = 60_000)
     fun latePictureTracksKeepTheChosenFileAndItsTiming() {
         testModels(app.dataDir, "jpn")
         fake.file = "/pictures.mkv"
@@ -476,12 +512,7 @@ class ServerPlaybackTest {
                 assertEquals(later, session.primary.value)
                 val repeated = runOnIdle { session.retime(timed) }
                 fake.pictureGate.countDown()
-                waitUntil(timeoutMillis = 15_000) { session.tracks.value.any { it.pictures != null } }
-                if (runCatching { TesseractLib.INSTANCE }.isSuccess) {
-                    val lines = session.tracks.value.firstNotNullOf { it.pictures }
-                    lines.want(0, ahead = 0)
-                    waitUntil(timeoutMillis = 10_000) { lines.readCount > 0 }
-                }
+                waitUntil(timeoutMillis = 15_000) { app.ocrModels.status.value.isNotEmpty() }
                 assertEquals(later, session.primary.value)
                 assertSame(timed, repeated)
                 assertSame(track, session.original(timed))
@@ -490,6 +521,15 @@ class ServerPlaybackTest {
                 assertFalse(session.tracks.value.any { it.name == saved.name })
                 runOnIdle { session.seekTo(3.5) }
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("こんにちは。").fetchSemanticsNodes().isNotEmpty() }
+                // No reader is needed while the added file supplies Japanese.
+                assertFalse(session.tracks.value.any { it.pictures != null })
+                runOnIdle { session.removeChosen(track.name) }
+                waitUntil(timeoutMillis = 15_000) { session.tracks.value.any { it.pictures != null } }
+                if (runCatching { TesseractLib.INSTANCE }.isSuccess) {
+                    val lines = session.tracks.value.firstNotNullOf { it.pictures }
+                    lines.want(0, ahead = 0)
+                    waitUntil(timeoutMillis = 10_000) { lines.readCount > 0 }
+                }
             }
         }
     }

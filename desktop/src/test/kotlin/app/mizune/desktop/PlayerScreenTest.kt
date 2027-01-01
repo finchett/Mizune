@@ -92,19 +92,19 @@ class PlayerScreenTest {
         return "%02d:%02d:%02d,%03d".format(ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
     }
 
-    private fun dictionaryZip(frequencies: String? = null): ByteArray {
+    private fun dictionaryZip(frequencies: String? = null, title: String = "Test", what: String = "what"): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
             fun put(name: String, content: String) {
                 zip.putNextEntry(ZipEntry(name)); zip.write(content.toByteArray()); zip.closeEntry()
             }
-            put("index.json", """{"title":"Test","revision":"1","format":3}""")
+            put("index.json", """{"title":"$title","revision":"1","format":3}""")
             if (frequencies != null) put("term_meta_bank_1.json", frequencies)
             put(
                 "term_bank_1.json",
                 """[
                 ["今日","きょう","n","",0,["today"],1,""],
-                ["何","なに","pn","",0,["what"],2,""],
+                ["何","なに","pn","",0,["$what"],2,""],
                 ["食べる","たべる","v1","v1",0,["to eat"],3,""],
                 ["勉強","べんきょう","n vs","vs",0,["study"],4,""],
                 ["趣味","しゅみ","n","",0,["hobby"],5,""],
@@ -409,6 +409,30 @@ class PlayerScreenTest {
     }
 
     @Test
+    fun changingDictionariesRefreshesTheSelectedWord() {
+        assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
+        fixture(srt(0.0..30.0 to "今日は何を食べたい？"), srt(0.0..30.0 to "Any plans for lunch?")) {
+            app.settings.updateSimpleLookup(true)
+            val ranks = """[["今日","freq",15000],["何","freq",5000],["食べる","freq",200]]"""
+            val importer = YomitanImporter(app.database)
+            importer.import("test.zip", {}) { dictionaryZip(ranks).inputStream() }
+            val english = app.database.dictionaries().single()
+            val keys = PlayerKeys()
+            runDesktopComposeUiTest(width = 1440, height = 860) {
+                setContent { DesktopTheme(AppTheme.Jade) { PlayerScreen(app, session, keys, {}, {}, deckWords = null) } }
+                waitUntil(timeoutMillis = 15_000) { shows("to eat") && session.lineIndex.value == 0 }
+                session.pause()
+                runOnIdle { keys.onStepWord(false) }
+                waitUntil(timeoutMillis = 5_000) { shows("what") }
+                importer.import("second.zip", {}) { dictionaryZip(ranks, "Spanish", "qué").inputStream() }
+                app.database.setEnabled(english.id, false)
+                runOnIdle { app.dictionaryChanges++ }
+                waitUntil(timeoutMillis = 5_000) { shows("qué") }
+            }
+        }
+    }
+
+    @Test
     fun savingKeepsTheCurrentWordWhenTheDeckArrives() {
         assumeTrue("set MIZUNE_TEST_VIDEO", videoSource?.isFile == true)
         val line = "今日は何を食べたい？"
@@ -434,6 +458,11 @@ class PlayerScreenTest {
                 }
                 mainClock.advanceTimeBy(700)
                 assertEquals(true, shows("to eat"))
+                // A background import also refreshes lookup. The saved word still has its Undo.
+                runOnIdle { app.dictionaryChanges++ }
+                waitUntil(timeoutMillis = 5_000) {
+                    shows("to eat") && onAllNodesWithContentDescription("食べる is already in Anki").fetchSemanticsNodes().isNotEmpty()
+                }
                 session.playLine(1)
                 waitUntil(timeoutMillis = 10_000) { session.lineIndex.value == 1 && shows("what") }
                 session.pause()

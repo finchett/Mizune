@@ -166,12 +166,12 @@ jobs:
           # its trailing blank line would start a second entry
           sed -i '/^$/d' $control
           if grep -q '^Depends:' $control; then
-            sed -i 's/^Depends: \(.*\)$/Depends: \1, libmpv2 | libmpv1/' $control
+            sed -i 's/^Depends: \(.*\)$/Depends: \1, libmpv2 | libmpv1, libtesseract5 | libtesseract4/' $control
           else
-            echo 'Depends: libmpv2 | libmpv1' >> $control
+            echo 'Depends: libmpv2 | libmpv1, libtesseract5 | libtesseract4' >> $control
           fi
           # and WebKitGTK, which draws the Anki pane's card (LinuxCardWebView.kt)
-          echo 'Recommends: libtesseract5, libwebkit2gtk-4.1-0' >> $control
+          echo 'Recommends: libwebkit2gtk-4.1-0' >> $control
           cat $control
           dpkg-deb --root-owner-group -b unpacked "dist/Mizune-$version-linux-x64.deb"
       - name: Install it and play something
